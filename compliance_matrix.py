@@ -13,11 +13,11 @@ Workflow:
      placed in <output_dir>/compliance/
 
 Usage:
-  python compliance_matrix.py -c example.cfg
-  python compliance_matrix.py -c example.cfg --ancestry output/ancestry_trace_new.xlsx
-  python compliance_matrix.py -c example.cfg --output-dir output/compliance/
-  python compliance_matrix.py -c example.cfg --normalized-dir output/normalized_for_trace/
-  python compliance_matrix.py -c example.cfg --fmt xlsx
+  python compliance_matrix.py -c examples/demo.cfg
+  python compliance_matrix.py -c examples/demo.cfg --ancestry output/ancestry_trace_new.xlsx
+  python compliance_matrix.py -c examples/demo.cfg --output-dir output/compliance/
+  python compliance_matrix.py -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
+  python compliance_matrix.py -c examples/demo.cfg --fmt xlsx
 """
 
 import argparse

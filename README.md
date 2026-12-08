@@ -8,7 +8,7 @@ A modular Python project for normalizing requirement documents and tracing paren
 
 ## Important Note About Sample Data
 
-**All content in this repository is generic and fictional.** The requirement documents contain only basic software application requirements created for demonstration purposes. No real project data is included.
+**All content in this repository is generic and fictional.** The only requirement documents are the invented DEMO example set in `examples/` (mission "DEMO", instrument "INS"), with the results the CLI and the GUI should produce for it; `examples/README.md` catalogues every case it covers. No real project data is included.
 
 ## Features
 
@@ -59,7 +59,7 @@ python3 requirements_processor.py input.xlsx
 python3 requirements_processor.py input.csv -o output.csv
 
 # Batch process all files in directory
-python3 requirements_processor.py --batch requirement_documents/
+python3 requirements_processor.py --batch examples/documents/
 
 # Process only PDFs
 python3 requirements_processor.py --batch docs/ --type pdf
@@ -86,7 +86,7 @@ RM/
 ├── requirements_processor.py        # Normalization CLI entry point
 ├── requirements_tracer.py           # Tracer CLI entry point
 ├── compliance_matrix.py             # Splits annotated ancestry back into per-source compliance matrices
-├── example.cfg                      # Example tracer configuration
+├── examples/                        # Invented DEMO example set, demo.cfg, expected results
 ├── utils/
 │   ├── base_processor.py            # Shared processor base class + template generation
 │   ├── cache.py                     # FileCache implementation
@@ -105,7 +105,7 @@ RM/
 │   ├── excel_processor.py           # Excel and CSV normalization
 │   ├── pdf_processor.py             # Keyword-based PDF normalization
 │   └── text_extraction_test.py      # Text Extraction test script
-├── requirement_documents/           # Example and project input documents
+├── requirement_documents/           # Your own input documents (ignored by git)
 ├── templates/
 │   └── requirement_template_gen1.csv
 └── output/                          # Generated outputs, normalized intermediates, trace exports
@@ -120,7 +120,7 @@ Unified entry point for the whole repository.
 ```bash
 python requirements_cli.py manage ...
 python requirements_cli.py trace ...
-python requirements_cli.py pipeline -c example.cfg
+python requirements_cli.py pipeline -c examples/demo.cfg
 ```
 
 Use this when you want one stable command surface for both normalization and tracing.
@@ -147,9 +147,9 @@ Pipeline-specific options:
 Examples:
 
 ```bash
-python requirements_cli.py manage requirement_documents/samples/sample_requirements.csv
-python requirements_cli.py trace -c example.cfg --debug
-python requirements_cli.py pipeline -c example.cfg --output-dir output --normalized-dir output/normalized_for_trace -v
+python requirements_cli.py manage examples/documents/L2_DPU_subsystem_requirements.csv
+python requirements_cli.py trace -c examples/demo.cfg --debug
+python requirements_cli.py pipeline -c examples/demo.cfg --output-dir output --normalized-dir output/normalized_for_trace -v
 ```
 
 ### 2. `requirements_processor.py`
@@ -168,17 +168,17 @@ Examples:
 
 ```bash
 # Single file
-python requirements_processor.py requirement_documents/samples/sample_requirements.csv
+python requirements_processor.py examples/documents/L2_DPU_subsystem_requirements.csv
 
 # Custom output path
-python requirements_processor.py requirement_documents/samples/sample_requirements.csv -o output/sample_normalized.xlsx
+python requirements_processor.py examples/documents/L2_DPU_subsystem_requirements.csv -o output/dpu_normalized.xlsx
 
 # Batch processing
-python requirements_processor.py --batch requirement_documents/samples/
-python requirements_processor.py --batch requirement_documents/ --type pdf
+python requirements_processor.py --batch examples/documents/
+python requirements_processor.py --batch examples/documents/ --type pdf
 
 # Normalize all sources declared in a config file
-python requirements_processor.py -c example.cfg -o output/normalized_from_cfg
+python requirements_processor.py -c examples/demo.cfg -o output/normalized_from_cfg
 
 # Generate a template
 python requirements_processor.py --template templates/requirement_template_gen1.csv
@@ -216,10 +216,10 @@ Standalone tracing entry point. Use this when your requirement sources are alrea
 Examples:
 
 ```bash
-python requirements_tracer.py -c example.cfg
-python requirements_tracer.py -c example.cfg -o output/custom/
-python requirements_tracer.py -c example.cfg --debug
-python requirements_tracer.py -c example.cfg --no-filter -v
+python requirements_tracer.py -c examples/demo.cfg
+python requirements_tracer.py -c examples/demo.cfg -o output/custom/
+python requirements_tracer.py -c examples/demo.cfg --debug
+python requirements_tracer.py -c examples/demo.cfg --no-filter -v
 ```
 
 Standalone tracer options:
@@ -234,36 +234,40 @@ Standalone tracer options:
 
 ## Tracer Configuration Format
 
-The tracer and the pipeline share the same `.cfg` file format. Paths resolve relative to the config file location.
+The tracer and the pipeline share the same `.cfg` file format. Paths resolve relative to the config file location. Shortened from `examples/demo.cfg`:
 
 ```ini
 [general]
-output_dir = output
+output_dir = output/examples
 debug = false
 
 [sources]
 # label = filepath [:: sheet_name]
-Level 1 Req = requirement_documents/Tracing_Examples/Level1Reqs.xlsx
-Level 2 Req = requirement_documents/Tracing_Examples/Level2Reqs.xlsx
-Level 3 Req = requirement_documents/Tracing_Examples/Level3Reqs.csv
+MRD = documents/L0_MRD_mission_requirements.xlsx
+INS = documents/L1_INS_instrument_requirements_revB.xlsx
+ASW = documents/L3_ASW_software_requirements_revB.csv_SEMICOLON
 
 [hierarchy]
 # Ordered from most abstract to most derived
-order = Level 1 Req, Level 2 Req, Level 3 Req
+order = MRD, INS, ASW
+
+[transforms]
+# Optional: build RequirementID from raw columns of a source
+ASW = SW-{Area}-{Num}
 
 [extra_links]
 # Optional non-linear links matched after the main hierarchy is built
-Level 5 Req = requirement_documents/Tracing_Examples/Level5Reqs.xlsx
+OPS = documents/OPS_operations_requirements.xlsx
 
 [export]
-ancestry_xlsx = example_ancestry.csv
+ancestry_xlsx = demo_trace.csv
 ```
 
 Config rules:
 
 - Each label in `[hierarchy]` must appear in `[sources]`.
 - `:: sheet_name` is optional and only applies to spreadsheet sources.
-- `[extra_links]` is optional.
+- `[transforms]` and `[extra_links]` are optional.
 - The pipeline rewrites these inputs into a generated config that points at normalized intermediate files.
 
 ## Pipeline Mode
@@ -280,7 +284,7 @@ What it does:
 Example:
 
 ```bash
-python requirements_cli.py pipeline -c example.cfg --output-dir output
+python requirements_cli.py pipeline -c examples/demo.cfg --output-dir output
 ```
 
 Generated artifacts usually include:
@@ -387,7 +391,7 @@ Tracing:
 from requirements_tracer import run_trace
 from utils.tracer.config import load_config
 
-config = load_config("example.cfg")
+config = load_config("examples/demo.cfg")
 run_trace(config, output_dir="output", debug=True, no_filter=False)
 ```
 
@@ -396,7 +400,7 @@ Pipeline:
 ```python
 from utils.tracer.pipeline import run_normalize_and_trace
 
-run_normalize_and_trace("example.cfg")
+run_normalize_and_trace("examples/demo.cfg")
 ```
 
 ## Compliance Matrix Script
@@ -405,7 +409,7 @@ run_normalize_and_trace("example.cfg")
 
 ### Workflow
 
-1. Run the pipeline to produce a combined ancestry export (e.g. `output/example/example_ancestry.csv`).
+1. Run the pipeline to produce a combined ancestry export (e.g. `output/examples/demo_trace.csv`).
 2. Manually annotate that file in Excel — filling in `Compliance`, `Applicability`, and related columns.
 3. Run `compliance_matrix.py` to split the annotated rows back out into one compliance matrix file per configured source.
 
@@ -415,19 +419,19 @@ Output files are written to `<output_dir>/compliance/` and named `<label>_normal
 
 ```bash
 # Basic usage — reads ancestry path and output dir from the .cfg file
-python compliance_matrix.py -c example.cfg
+python compliance_matrix.py -c examples/demo.cfg
 
 # Point at a specific annotated ancestry file
-python compliance_matrix.py -c example.cfg --ancestry output/example/example_ancestry_annotated.xlsx
+python compliance_matrix.py -c examples/demo.cfg --ancestry output/examples/demo_trace_annotated.xlsx
 
 # Override where compliance matrices are written
-python compliance_matrix.py -c example.cfg --output-dir output/compliance/
+python compliance_matrix.py -c examples/demo.cfg --output-dir output/compliance/
 
 # Override the normalized intermediates directory
-python compliance_matrix.py -c example.cfg --normalized-dir output/normalized_for_trace/
+python compliance_matrix.py -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
 
 # Write .xlsx instead of .csv
-python compliance_matrix.py -c example.cfg --fmt xlsx
+python compliance_matrix.py -c examples/demo.cfg --fmt xlsx
 ```
 
 Options:
