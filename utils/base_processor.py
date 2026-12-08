@@ -3,6 +3,8 @@ Base classes for requirement processors.
 Defines common interface and shared logic for all processor types.
 """
 
+import logging
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +15,31 @@ import csv
 from utils.constants import COLUMNS, COMPLIANCE_MAP
 from utils.io_helpers import write_xlsx
 from utils.text_processing import clean_column, reformat_itemize_in_text
+
+log = logging.getLogger(__name__)
+
+
+def apply_id_template(df: pd.DataFrame, template: str, source_name: str = "") -> pd.DataFrame:
+    """Set RequirementID from raw columns by a template such as ``R-{Cat}-{N}/{Type}``.
+
+    A placeholder names a column, case-insensitively, and takes its stripped
+    cell (a blank cell gives ""). One that names no column gives "" too, and
+    is reported. Runs on the raw headers, before any aliasing: a template may
+    name a column that is itself an alias (Ver -> Verification).
+    """
+    columns = {str(c).lower(): c for c in df.columns}
+    parts = re.split(r"\{[^}]+\}", template)
+    ids = pd.Series(parts[0], index=df.index)
+    for part, name in zip(parts[1:], re.findall(r"\{([^}]+)\}", template)):
+        column = columns.get(name.lower())
+        if column is None:
+            log.warning(
+                "Template placeholder '{%s}' matches no column in %s; IDs will be missing that part",
+                name, source_name or "the file",
+            )
+        ids = ids + (df[column].astype(str).str.strip() if column is not None else "") + part
+    df["RequirementID"] = ids
+    return df
 
 
 @dataclass

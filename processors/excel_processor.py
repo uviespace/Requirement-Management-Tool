@@ -7,7 +7,7 @@ import pandas as pd
 from pathlib import Path
 from typing import List, Tuple, Optional
 
-from utils.base_processor import BaseProcessor, Requirement
+from utils.base_processor import BaseProcessor, Requirement, apply_id_template
 from utils.constants import COLUMNS, COLUMN_MAPPING
 from utils.text_processing import clean_column
 from utils.io_helpers import EXCEL_EXTS, debug_input, read_table
@@ -49,15 +49,7 @@ class ExcelProcessor(BaseProcessor):
         df = self._load_spreadsheet(input_path, sheet_name=sheet_name)
         
         if id_template:
-            col_lk = {c.lower(): c for c in df.columns}
-            import re as _re
-            parts = _re.split(r"\{[^}]+\}", id_template)
-            phs = _re.findall(r"\{([^}]+)\}", id_template)
-            ids = pd.Series([parts[0]] * len(df), index=df.index)
-            for i, ph in enumerate(phs):
-                col = col_lk.get(ph.lower())
-                ids = ids + (df[col].astype(str).str.strip() if col else "") + parts[i + 1]
-            df["RequirementID"] = ids
+            df = apply_id_template(df, id_template, input_path.name)
         
         # Standardize column names
         df = self._standardize_columns(df)
@@ -65,8 +57,7 @@ class ExcelProcessor(BaseProcessor):
         # Map columns to target schema
         df = self._map_columns(df, input_path)
         
-        # Convert to Requirements
-        return self._dataframe_to_requirements(df)
+        return [Requirement.from_row(row) for row in df.to_dict("records")]
     
     def _load_spreadsheet(
         self,
@@ -339,40 +330,3 @@ class ExcelProcessor(BaseProcessor):
             
             print(f"Mapping column '{source_column}' → '{tgt_col}'")
             return tgt_col, False
-
-    def _dataframe_to_requirements(self, df: pd.DataFrame) -> List[Requirement]:
-        """
-        Convert normalized DataFrame to list of Requirement objects.
-        
-        Args:
-            df: DataFrame with COLUMNS schema
-            
-        Returns:
-            List of Requirement objects
-        """
-        requirements = []
-        
-        for _, row in df.iterrows():
-            req = Requirement(
-                requirement_id=row.get("RequirementID", ""),
-                parent_id=row.get("ParentID", ""),
-                type=row.get("Type", ""),
-                sub_type=row.get("SubType", ""),
-                title=row.get("Title", ""),
-                definition=row.get("Definition", ""),
-                notes=row.get("Notes", ""),
-                remarks=row.get("Remarks", ""),
-                responsibility=row.get("Responsibility", ""),
-                subsystem_applicability=row.get("SubSysApplicability", ""),
-                applicability=row.get("Applicability", ""),
-                compliance=row.get("Compliance", ""),
-                compliance_notes=row.get("ComplianceNotes", ""),
-                verification=row.get("Verification", ""),
-                verification_notes=row.get("VerificationNotes", ""),
-                reference_document=row.get("ReferenceDocument", ""),
-                original_esa_identifier=row.get("OriginalESAIdentifier", ""),
-                updates_made=row.get("UpdatesMade", ""),
-            )
-            requirements.append(req)
-        
-        return requirements

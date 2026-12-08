@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 import pandas as pd
 
 from utils.constants import COLUMNS, COLUMN_MAPPING
-from utils.base_processor import Requirement
+from utils.base_processor import Requirement, apply_id_template
 from utils.io_helpers import EXCEL_EXTS, read_table
 
 log = logging.getLogger(__name__)
@@ -128,19 +128,7 @@ def load_requirements(
     # Synthesise RequirementID *before* aliasing: the template refers to raw
     # column names, some of which are themselves aliases (e.g. Ver -> Verification).
     if id_template:
-        col_lk = {str(c).lower(): c for c in df.columns}
-        parts = re.split(r"\{[^}]+\}", id_template)
-        phs = re.findall(r"\{([^}]+)\}", id_template)
-        ids = pd.Series([parts[0]] * len(df), index=df.index)
-        for i, ph in enumerate(phs):
-            col = col_lk.get(ph.lower())
-            if col is None:
-                log.warning(
-                    "  Template placeholder '{%s}' matches no column in %s — "
-                    "IDs will be missing that part", ph, path.name
-                )
-            ids = ids + (df[col].astype(str).str.strip() if col else "") + parts[i + 1]
-        df["RequirementID"] = ids
+        df = apply_id_template(df, id_template, path.name)
         log.info("  Synthesised RequirementID using template: %s", id_template)
 
     if is_excel:
@@ -184,28 +172,8 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
                     "%s of %s holds a line break or control character, kept as written: %r",
                     col, req_id, row[col],
                 )
-        req = Requirement(
-            requirement_id=req_id,
-            parent_id=row["ParentID"],
-            type=row["Type"],
-            sub_type=row["SubType"],
-            title=row["Title"],
-            definition=row["Definition"],
-            notes=row["Notes"],
-            remarks=row["Remarks"],
-            responsibility=row["Responsibility"],
-            subsystem_applicability=row["SubSysApplicability"],
-            applicability=row["Applicability"],
-            compliance=row["Compliance"],
-            compliance_notes=row["ComplianceNotes"],
-            verification=row["Verification"],
-            verification_notes=row["VerificationNotes"],
-            reference_document=row["ReferenceDocument"],
-            original_esa_identifier=row["OriginalESAIdentifier"],
-            updates_made=row["UpdatesMade"],
-        )
         entries.append({
-            "requirement": req,
+            "requirement": Requirement.from_row({**row, "RequirementID": req_id}),
             "deleted": bool(row["_deleted"]),
             "label": label,
         })

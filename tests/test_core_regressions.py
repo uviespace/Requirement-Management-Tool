@@ -572,3 +572,14 @@ def test_5_cli_hands_leading_options_to_the_command(tmp_path):
     import requirements_cli
 
     assert requirements_cli.main(["trace", "-c", str(tmp_path / "missing.cfg")]) == 1
+
+
+def test_5_id_template_with_a_numeric_header(tmp_path, skip_prompts):
+    """The normalizer's copy of the ID template called .lower() on every header
+    and crashed on a numeric one (the loader's copy did not); one function now."""
+    src = tmp_path / "num.xlsx"
+    pd.DataFrame({"Cat": ["GEN"], "N": ["1"], 1: ["x"], "ParentID": [""]}).to_excel(src, index=False)
+    reqs = ExcelProcessor(FileCache(cache_dir=tmp_path / "cache")).extract_requirements(
+        src, id_template="R-{Cat}-{N}"
+    )
+    assert [r.requirement_id for r in reqs] == ["R-GEN-1"]

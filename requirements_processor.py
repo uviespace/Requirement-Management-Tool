@@ -14,7 +14,7 @@ import pandas as pd
 
 from utils import FileCache, detect_file_type, get_output_path, generate_template
 from processors import ExcelProcessor, PDFProcessor
-from utils.tracer.config import load_config, slugify_label
+from utils.tracer.config import SourceEntry, load_config, slugify_label
 
 
 def get_processor(file_path: Path, cache: FileCache):
@@ -183,6 +183,23 @@ def process_batch(
     print(f"BATCH COMPLETE: {success_count}/{len(files)} files processed")
 
 
+def normalize_source(entry: SourceEntry, output_dir: Path, cache: FileCache) -> Optional[Path]:
+    """Normalize one configured source (its sheet and ID template applied) into
+    ``<output_dir>/<label slug>_normalized.xlsx``; the path, or None if its
+    file type is unsupported. Label slugs are unique (load_config checks), so
+    two sources sharing a file get a file each. Used by ``manage -c`` and the
+    pipeline alike."""
+    output_path = Path(output_dir) / f"{slugify_label(entry.label)}_normalized.xlsx"
+    ok = process_single_file(
+        Path(entry.filepath),
+        output_path=output_path,
+        cache=cache,
+        sheet_name=entry.sheet,
+        id_template=entry.id_template,
+    )
+    return output_path if ok else None
+
+
 def process_from_config(
     cfg_path: Path,
     cache: Optional[FileCache] = None,
@@ -209,17 +226,8 @@ def process_from_config(
     print(f"{'-'*60}\n")
 
     for entry in entries:
-        # Label slugs are unique (load_config checks)
-        output_path = resolved_output_dir / f"{slugify_label(entry.label)}_normalized.xlsx"
-
         try:
-            if process_single_file(
-                Path(entry.filepath),
-                output_path=output_path,
-                cache=cache,
-                sheet_name=entry.sheet,
-                id_template=entry.id_template,
-            ):
+            if normalize_source(entry, resolved_output_dir, cache):
                 success_count += 1
         except Exception as e:
             print(f"Error processing source '{entry.label}': {e}")

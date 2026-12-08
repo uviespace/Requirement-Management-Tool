@@ -8,8 +8,8 @@ import os
 from pathlib import Path
 from typing import Optional, Tuple
 
-from requirements_processor import process_single_file
-from utils.tracer.config import SourceEntry, TracerConfig, load_config, slugify_label
+from requirements_processor import normalize_source
+from utils.tracer.config import SourceEntry, TracerConfig, load_config
 from requirements_tracer import run_trace
 from utils import FileCache
 
@@ -62,29 +62,18 @@ def _build_generated_config(
     cache: FileCache,
     debug: Optional[bool] = None,
 ) -> TracerConfig:
-    """Normalize all configured inputs and build a trace config for the outputs.
-
-    Every source gets its own normalized file, named after its label (unique,
-    see config._validate_config), even when two share an input file: their
-    sheet or id_template may differ.
-    """
+    """Normalize all configured inputs (requirements_processor.normalize_source,
+    one file per label) and build a trace config for the outputs."""
 
     def normalize_entry(entry: SourceEntry) -> SourceEntry:
-        output_path = normalized_dir / f"{slugify_label(entry.label)}_normalized.xlsx"
         log.info(
             "Normalizing source '%s' from %s%s",
             entry.label,
             entry.filepath,
             f" [sheet: {entry.sheet}]" if entry.sheet else "",
         )
-        success = process_single_file(
-            Path(entry.filepath),
-            output_path=output_path,
-            cache=cache,
-            sheet_name=entry.sheet,
-            id_template=entry.id_template,
-        )
-        if not success:
+        output_path = normalize_source(entry, normalized_dir, cache)
+        if output_path is None:
             raise ValueError(f"Failed to normalize source '{entry.label}'")
 
         return SourceEntry(
