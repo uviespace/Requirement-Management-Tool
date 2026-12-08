@@ -515,3 +515,45 @@ def test_4b_6_the_pipeline_keeps_and_reports_control_characters_in_verdicts(
     assert any("R-1" in m and "Compliance" in m and "control character" in m for m in messages)
     assert any("R-2" in m and "Applicability" in m for m in messages)
     assert not any("R-3" in m for m in messages)
+
+
+@pytest.mark.parametrize("token", ["1001", "2001", "L1-SYS-001", "S1-REQ-1", "R-XYZ-1.0/A",
+                                   "R_FGS_0100", "RGNC00002", "SYS:12", "5.2"])
+def test_4b_id_shape_is_a_digit_and_id_characters(token):
+    from utils.tracer.loader import looks_like_id
+
+    assert looks_like_id(token)
+
+
+@pytest.mark.parametrize("token", ["TBD", "R-GNC-", "Figure", "EID-A", "(see", "1)", "N/A", "see"])
+def test_4b_a_token_without_a_digit_or_with_other_characters_is_prose(token):
+    from utils.tracer.loader import looks_like_id
+
+    assert not looks_like_id(token)
+
+
+def test_4b_unresolved_numeric_ids_are_external_parents_not_prose(caplog):
+    with caplog.at_level(logging.WARNING):
+        ancestry = _tracer({"L1": [("R-1", "2001 L1-SYS-001 SRD-7")]}).trace()
+    assert set(ancestry["L1"]["R-1"][-1].split("\n")) == {"2001", "L1-SYS-001", "SRD-7"}
+    assert not any("R-1" in r.getMessage() for r in caplog.records)
+
+
+def test_4b_a_cell_with_prose_is_reported_whole_and_its_ids_still_traced(caplog):
+    """Accepted cost of the ruling: the bare number in "see section 5" becomes an
+    external parent, and the warning shows the whole cell so the user sees why."""
+    with caplog.at_level(logging.WARNING):
+        ancestry = _tracer({"L0": [("ALPHA", "")], "L1": [("R-1", "see section 5 alpha")]}).trace()
+    assert ancestry["L1"]["R-1"] == {0: "ALPHA", -1: "5"}  # a known ID needs no digit
+    [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
+    assert "not an identifier" in record.getMessage()
+    assert "see section 5 alpha" in record.getMessage()
+
+
+def test_4b_only_an_id_shaped_trailing_identifier_strips_the_prefix():
+    from utils.tracer.loader import parent_ids, requirement_ids
+
+    assert parent_ids("EID-A IRD 2001") == ["IRD-2001"]
+    assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
+    assert parent_ids("EID-A Section 5") == ["EID-A", "Section", "5"]
+    assert requirement_ids("EID-A IRD 2001") == ["IRD-2001"]

@@ -106,6 +106,10 @@ def test_split_ids_drops_separator_artifacts():
         ("TBD", False),          # placeholder, not a reference
         ("R-GNC-", False),       # truncated id
         ("Figure", False),       # review commentary
+        ("1001", True),          # a digit and ID characters make an ID (4b)
+        ("L1-SYS-001", True),
+        ("R-XYZ-1.0/A", True),
+        ("(see", False),         # other characters: prose
     ],
 )
 def test_looks_like_id(token, is_id):

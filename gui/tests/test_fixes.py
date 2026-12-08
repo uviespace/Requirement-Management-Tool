@@ -519,6 +519,37 @@ def test_prefixed_reference_resolves_or_is_one_external_parent(db, seed_project,
     assert unparsed_parent_refs(db, project) == []
 
 
+# ------------- 4b fix 3: a digit makes an ID; a cell with prose is listed whole
+
+def test_numeric_and_digit_first_ids_are_external_parents(db, seed_project, make_requirement):
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import unparsed_parent_refs
+
+    project, doc = seed_project()
+    make_requirement(doc, "R-1", parent_refs="2001 L1-SYS-001 SRD-7")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert sorted(l.parent_key for l in db.query(RequirementLink)) == ["2001", "L1-SYS-001", "SRD-7"]
+    assert unparsed_parent_refs(db, project) == []
+
+
+def test_a_cell_with_prose_is_listed_whole_and_its_ids_still_traced(db, seed_project, make_requirement):
+    """The accepted cost: "5" in "see section 5" becomes an external parent, and
+    the unparsed list shows the whole cell so the user sees where it came from."""
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import unparsed_parent_refs
+
+    project, doc = seed_project()
+    alpha = make_requirement(doc, "ALPHA")
+    make_requirement(doc, "R-1", parent_refs="see section 5 alpha")
+    importer.rebuild_links(db, project)
+    db.commit()
+    links = {l.parent_key: l for l in db.query(RequirementLink)}
+    assert sorted(links) == ["5", "alpha"]
+    assert links["alpha"].parent is alpha  # a known ID needs no digit
+    assert [ref.text for ref in unparsed_parent_refs(db, project)] == ["see section 5 alpha"]
+
+
 # ---------------------------- 2.7 / 4b: a self-reference is listed as same level
 
 def test_a_self_reference_is_a_same_level_reference_not_prose(db, seed_project, make_requirement):

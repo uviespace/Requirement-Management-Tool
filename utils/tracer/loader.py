@@ -16,7 +16,9 @@ _CSV_ALIASES = {k: v for k, v in COLUMN_MAPPING.items()}
 
 # "EID-A IRD 2001": a reference prefixed by the document that holds it. The
 # requirement is the trailing identifier, its separator a space: IRD-2001.
-_PREFIXED = re.compile(r"(?i)\bEID-A\s+([A-Z]+)\s+(\d+)\b")
+# Only a document code (capitals) and a whole number count, so prose such as
+# "EID-A section 5.2" is left alone.
+_PREFIXED = re.compile(r"\b(?i:EID-A)\s+([A-Z]+)\s+(\d+)(?![\w./:-])")
 _PRD_TBD = re.compile(r"\(PRD\s+TBD\)")
 _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 
@@ -55,18 +57,15 @@ def norm_id(token: str) -> str:
 def looks_like_id(token: str) -> bool:
     """Does an unresolved ParentID token have the shape of a requirement identifier?
 
-    ParentID cells hold more than references: commentary ("See operations
-    concept"), placeholders ("TBD") and truncated identifiers ("R-GNC-"). Only
-    identifier-shaped tokens become (external) parents: alphanumeric segments
-    joined by -, _ or . that start alphabetic and end on a digit-bearing
-    segment (R-GNC-00001, REQ-SYS-001, the separator-less RGNC00002).
+    One rule for CLI and GUI: at least one digit, and nothing but letters,
+    digits and the ID punctuation - _ . / : (1001, L1-SYS-001, R-XYZ-1.0/A).
+    Anything else is prose: commentary ("See operations concept"), placeholders
+    ("TBD"), truncated identifiers ("R-GNC-"). A word without a digit is a
+    reference only when it names a loaded requirement, which the caller checks
+    first. A bare number inside prose ("see section 5") passes: the cell is
+    reported as prose too, so the user sees it.
     """
-    segments = re.split(r"[-_.]", token)
-    if not all(segment.isalnum() for segment in segments):
-        return False
-    if not any(char.isdigit() for char in segments[-1]):
-        return False
-    return segments[0].isalpha() if len(segments) > 1 else segments[0][0].isalpha()
+    return bool(re.fullmatch(r"[\w./:-]+", token)) and any(c.isdigit() for c in token)
 
 
 # A source withdraws a requirement in the row itself rather than removing it.

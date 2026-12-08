@@ -310,7 +310,7 @@ def origin_counts(db: Session, project: Project, reqs: list = None) -> list:
 
 
 def unparsed_parent_refs(db: Session, project: Project, reqs: list = None, links: list = None) -> list:
-    """ParentID cell content the import did not read as a reference, grouped.
+    """ParentID cells holding text the import did not read as a reference, grouped.
 
     Derived by subtracting the link rows from the source cell: the importer
     creates one link per token it accepted, so whatever is left over is the
@@ -318,6 +318,7 @@ def unparsed_parent_refs(db: Session, project: Project, reqs: list = None, links
     ``importer.looks_like_id``). Origin markers are subtracted too — they are
     deliberate content, not something to clean up (see ``origin_counts``) — and
     so is a requirement naming itself, listed by ``same_level_parent_refs``.
+    A cell with anything left over is listed whole.
     """
     if reqs is None:
         reqs = (
@@ -337,13 +338,14 @@ def unparsed_parent_refs(db: Session, project: Project, reqs: list = None, links
     groups: dict[str, UnparsedRef] = {}
     for req in sorted(reqs, key=lambda r: r.req_key):
         known = linked.get(req.id, set())
-        leftover = [
-            token
-            for token in rm().parent_ids(req.parent_refs)
-            if token not in known and not is_origin_marker(token) and not _names_itself(req, token)
-        ]
-        if leftover:
-            text = " ".join(leftover)
+        tokens = rm().parent_ids(req.parent_refs)
+        if any(
+            token not in known and not is_origin_marker(token) and not _names_itself(req, token)
+            for token in tokens
+        ):
+            # the whole cell, as the CLI warning shows it: a number in the prose
+            # ("see section 5") became an external parent, and this is why
+            text = " ".join(tokens)
             groups.setdefault(text, UnparsedRef(text=text)).children.append(req)
     return [groups[text] for text in sorted(groups)]
 
