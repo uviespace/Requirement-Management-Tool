@@ -1,21 +1,11 @@
-#!/usr/bin/env python3
 """
-Requirements Processor - Unified CLI Tool
-==========================================
+Requirements Processor: normalizes requirements from Excel/CSV/PDF into the
+DOORS-ready 18-column format. Run as ``python requirements_cli.py manage``.
 
-Normalizes requirements from Excel/CSV/PDF into DOORS-ready format.
-
-Usage:
-    python requirements_processor_new.py input.xlsx -o output.csv
-    python requirements_processor_new.py --batch archive/ --type pdf
-    python requirements_processor_new.py --template templates/requirements_template.xlsx
-    python requirements_processor_new.py --clear-cache
-    
 Author: Christopher Granabetter Ifa - UVIE
 Date: November 2025
 """
 
-import sys
 import argparse
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -242,6 +232,7 @@ def process_from_config(
 def main(argv: Optional[Sequence[str]] = None):
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
+        prog='requirements_cli.py manage',
         description='Process requirements from Excel/CSV/PDF files',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
@@ -253,7 +244,7 @@ Examples:
   %(prog)s -c examples/demo.cfg
   
   # Process Excel file with custom output
-  %(prog)s archive/requirements.xlsx -o output/normalized.csv
+  %(prog)s examples/documents/L0_MRD_mission_requirements.xlsx -o output/normalized.csv
   
   # Process all files in a directory
   %(prog)s --batch examples/documents/
@@ -385,16 +376,3 @@ Examples:
     # No action specified
     parser.print_help()
     return 0
-
-
-if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        print("\n\nOperation cancelled by user.")
-        sys.exit(130)
-    except Exception as e:
-        print(f"\nUnexpected error: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)

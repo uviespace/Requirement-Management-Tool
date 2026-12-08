@@ -1,108 +1,95 @@
 #!/usr/bin/env python3
-"""Unified CLI for normalization, tracing, and the end-to-end pipeline."""
+"""The RM command line, one entry point for every job:
+
+  python requirements_cli.py manage   ...   normalize requirement documents (Excel, CSV, PDF)
+  python requirements_cli.py trace    ...   trace the sources a .cfg lists
+  python requirements_cli.py pipeline ...   normalize a .cfg's sources, then trace them
+  python requirements_cli.py matrix   ...   split an annotated trace into per-source compliance matrices
+
+Every command takes --help.
+"""
 
 import argparse
 import logging
 import sys
 
+import compliance_matrix
 import requirements_processor
 import requirements_tracer
 from utils.tracer.pipeline import run_normalize_and_trace
 
 
-def main(argv=None):
+def pipeline(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        prog="requirements-cli",
-        description=(
-            "Unified entry point for requirements normalization, tracing, "
-            "and normalize-then-trace workflows."
-        ),
+        prog="requirements_cli.py pipeline",
+        description="Normalize configured sources, then run the tracer on them.",
     )
-    subparsers = parser.add_subparsers(dest="command")
-
-    manage_parser = subparsers.add_parser(
-        "manage",
-        help="Run the requirements normalization tool.",
-    )
-    manage_parser.add_argument(
-        "args",
-        nargs=argparse.REMAINDER,
-        help="Arguments passed through to requirements_processor.py",
-    )
-
-    trace_parser = subparsers.add_parser(
-        "trace",
-        help="Run the requirements tracer.",
-    )
-    trace_parser.add_argument(
-        "args",
-        nargs=argparse.REMAINDER,
-        help="Arguments passed through to requirements_tracer.py",
-    )
-
-    pipeline_parser = subparsers.add_parser(
-        "pipeline",
-        help="Normalize configured sources, then run the tracer on them.",
-    )
-    pipeline_parser.add_argument(
+    parser.add_argument(
         "-c",
         "--config",
         required=True,
         help="Path to the tracer configuration file describing the source hierarchy.",
     )
-    pipeline_parser.add_argument(
+    parser.add_argument(
         "-o",
         "--output-dir",
         help="Override the trace output directory from the config.",
     )
-    pipeline_parser.add_argument(
+    parser.add_argument(
         "--normalized-dir",
         help="Directory for the intermediate normalized files.",
     )
-    pipeline_parser.add_argument(
+    parser.add_argument(
         "--debug",
         action="store_true",
         default=None,
         help="Force tracer debug file output.",
     )
-    pipeline_parser.add_argument(
+    parser.add_argument(
         "--no-filter",
         action="store_true",
         help="Skip redundant-ancestry filtering during trace export.",
     )
-    pipeline_parser.add_argument(
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
         help="Enable INFO/DEBUG logging for the pipeline.",
     )
-
     args = parser.parse_args(argv)
 
-    if args.command == "manage":
-        return requirements_processor.main(args.args)
-
-    if args.command == "trace":
-        return requirements_tracer.main(args.args)
-
-    if args.command == "pipeline":
-        logging.basicConfig(
-            level=logging.DEBUG if args.verbose else logging.INFO,
-            format="%(levelname)-8s %(message)s",
-            stream=sys.stdout,
-        )
-        _, generated_config_path = run_normalize_and_trace(
-            cfg_path=args.config,
-            normalized_dir=args.normalized_dir,
-            output_dir=args.output_dir,
-            debug=args.debug,
-            no_filter=args.no_filter,
-        )
-        print(f"Generated pipeline config: {generated_config_path}")
-        return 0
-
-    parser.print_help()
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)-8s %(message)s",
+        stream=sys.stdout,
+    )
+    _, generated_config_path = run_normalize_and_trace(
+        cfg_path=args.config,
+        normalized_dir=args.normalized_dir,
+        output_dir=args.output_dir,
+        debug=args.debug,
+        no_filter=args.no_filter,
+    )
+    print(f"Generated pipeline config: {generated_config_path}")
     return 0
+
+
+COMMANDS = {
+    "manage": requirements_processor.main,
+    "trace": requirements_tracer.main,
+    "pipeline": pipeline,
+    "matrix": compliance_matrix.main,
+}
+
+
+def main(argv=None) -> int:
+    # The command's own parser reads everything after the command name, options
+    # included (argparse.REMAINDER would refuse a leading "-c").
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if not argv or argv[0] not in COMMANDS:
+        print(__doc__)
+        return 0 if not argv or argv[0] in ("-h", "--help") else 2
+    return COMMANDS[argv[0]](argv[1:]) or 0
 
 
 if __name__ == "__main__":

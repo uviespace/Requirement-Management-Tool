@@ -13,11 +13,11 @@ Workflow:
      placed in <output_dir>/compliance/
 
 Usage:
-  python compliance_matrix.py -c examples/demo.cfg
-  python compliance_matrix.py -c examples/demo.cfg --ancestry output/ancestry_trace_new.xlsx
-  python compliance_matrix.py -c examples/demo.cfg --output-dir output/compliance/
-  python compliance_matrix.py -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
-  python compliance_matrix.py -c examples/demo.cfg --fmt xlsx
+  python requirements_cli.py matrix -c examples/demo.cfg
+  python requirements_cli.py matrix -c examples/demo.cfg --ancestry output/ancestry_trace_new.xlsx
+  python requirements_cli.py matrix -c examples/demo.cfg --output-dir output/compliance/
+  python requirements_cli.py matrix -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
+  python requirements_cli.py matrix -c examples/demo.cfg --fmt xlsx
 """
 
 import argparse
@@ -247,8 +247,9 @@ def run(
         _write(rows, dest, fmt)
 
 
-def main() -> None:
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(
+        prog="requirements_cli.py matrix",
         description="Dissect annotated ancestry back into per-source compliance matrices."
     )
     parser.add_argument("-c", "--config", required=True, help="Path to .cfg file")
@@ -274,15 +275,10 @@ def main() -> None:
         help="Output format (default: csv)",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(message)s",
     )
     run(args.config, args.ancestry, args.output_dir, args.normalized_dir, args.fmt)
-
-
-if __name__ == "__main__":
-    main()
-
