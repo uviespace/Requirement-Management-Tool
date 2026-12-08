@@ -54,7 +54,14 @@ def rm() -> types.SimpleNamespace:
         from processors import ExcelProcessor, pdf_extract
         from utils import COLUMN_MAPPING, COLUMNS, FileCache
         from utils.io_helpers import csvsimple_rows, read_table
-        from utils.tracer.loader import is_marked_deleted, looks_like_id, norm_id, parent_ids
+        from utils.tracer.loader import (
+            has_special_chars,
+            is_marked_deleted,
+            looks_like_id,
+            norm_id,
+            parent_ids,
+            requirement_ids,
+        )
 
         _rm = types.SimpleNamespace(
             ExcelProcessor=ExcelProcessor,
@@ -64,11 +71,14 @@ def rm() -> types.SimpleNamespace:
             COLUMN_MAPPING=dict(COLUMN_MAPPING),
             csvsimple_rows=csvsimple_rows,
             read_table=read_table,
-            # the ID rules CLI and GUI share (ParentID tokens, matching, shape)
+            # the rules CLI and GUI share: RequirementID and ParentID tokens,
+            # matching, ID shape, the deleted marker, special characters
+            requirement_ids=requirement_ids,
             parent_ids=parent_ids,
             norm_id=norm_id,
             looks_like_id=looks_like_id,
             is_marked_deleted=is_marked_deleted,
+            has_special_chars=has_special_chars,
         )
     return _rm
 

@@ -218,8 +218,10 @@ class RequirementsTracer:
             # the whole cell: a number in the prose ("see section 5") is traced
             # as an external parent, and this is where the user sees why
             log.warning(
-                "ParentID of %s holds text that is not an identifier, only its identifiers are traced: '%s'",
-                child_id, " ".join(req.parent_id.split()),
+                "ParentID of %s holds text that is not an identifier, %s: '%s'",
+                child_id,
+                "only its identifiers are traced" if parents else "nothing is traced",
+                " ".join(req.parent_id.split()),
             )
         for p in parents:
             if deleted:

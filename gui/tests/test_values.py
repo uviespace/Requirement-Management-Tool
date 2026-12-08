@@ -17,8 +17,8 @@ from rm_sprint.services.importer import (
     has_special_chars,
     is_origin_marker,
     looks_like_id,
-    split_ids,
 )
+from rm_sprint.rm_bridge import rm
 from rm_sprint.services.rules import is_not_applicable
 from rm_sprint.services.tracing import aggregate_compliance
 
@@ -55,12 +55,16 @@ def test_cleaning_separates_rather_than_welds():
     assert clean_short_value("PC\nTBC") != "PCTBC"
 
 
-def test_has_special_chars_agrees_with_cleaning():
-    """The Resolve list is derived from this predicate. If it disagrees with the
-    cleaner, the page either nags about values that are already fine or stays
-    silent about ones that are not."""
-    for value in ("C", "", "PC\nTBC", "  Y  ", "a b"):
-        assert has_special_chars(value) == (clean_short_value(value) != value)
+@pytest.mark.parametrize(
+    "value, special",
+    [("C", False), ("", False), ("a b", False), ("PC\nTBC", True), ("Y\t", True),
+     ("C\x07", True), ("N/A\u200bX", True)],
+)
+def test_has_special_chars_is_the_cli_rule(value, special):
+    """The Resolve list is derived from this predicate, and the CLI warns by the
+    same one (utils/tracer/loader.has_special_chars): line breaks, tabs, control
+    and zero-width characters. Edge whitespace is trimmed at import, silently."""
+    assert has_special_chars(value) is special
 
 
 # ------------------------------------------------------- applicability rule
@@ -85,17 +89,21 @@ def test_doubled_cell_is_not_treated_as_N():
 
 # ------------------------------------------------------------ ID parsing
 
-def test_split_ids_handles_every_separator():
-    """ParentID cells arrive space-, comma-, semicolon- and newline-separated.
-    Everything downstream — the trace, Resolve, the expandable rows — is built
-    on this one split."""
-    assert split_ids("A-1 B-2,C-3;D-4\nE-5") == ["A-1", "B-2", "C-3", "D-4", "E-5"]
-
-
-def test_split_ids_drops_separator_artifacts():
-    """Table exports leave "-" and "---" cells behind; they are not parents."""
-    assert split_ids("-") == []
-    assert split_ids("A-1 --- B-2") == ["A-1", "B-2"]
+@pytest.mark.parametrize(
+    "cell, keys",
+    [
+        ("A-1 B-2\nC-3", ["A-1", "B-2", "C-3"]),
+        ("R-1,R-2", ["R-1,R-2"]),           # only whitespace separates RequirementIDs
+        ("EID-A IRD 2001", ["IRD-2001"]),   # a prefixed reference is one ID
+        ("-", []),                          # table artifacts are not IDs
+        ("A-1 --- B-2", ["A-1", "B-2"]),
+    ],
+)
+def test_requirement_id_cells_split_as_the_cli_splits_them(cell, keys):
+    """The importer keys requirements by the core's requirement_ids, so a cell
+    gives the same requirements in the GUI as in the CLI trace (it used to split
+    on , and ; too: "EID-A IRD 2001" made three GUI keys, one CLI key)."""
+    assert rm().requirement_ids(cell) == keys
 
 
 @pytest.mark.parametrize(

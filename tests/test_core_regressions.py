@@ -583,3 +583,28 @@ def test_5_id_template_with_a_numeric_header(tmp_path, skip_prompts):
         src, id_template="R-{Cat}-{N}"
     )
     assert [r.requirement_id for r in reqs] == ["R-GEN-1"]
+
+
+def test_5_prefixed_reference_takes_an_id_shaped_identifier():
+    """As before the 4b narrowing: a trailing identifier such as 2001-A, and a
+    sentence's closing period that is not part of it. Prose stays prose."""
+    from utils.tracer.loader import parent_ids
+
+    assert parent_ids("EID-A IRD 2001-A") == ["IRD-2001-A"]
+    assert parent_ids("see EID-A IRD 2001.") == ["see", "IRD-2001"]
+    assert parent_ids("EID-A IRD 2001.5, SRD-1") == ["IRD-2001.5", "SRD-1"]
+    assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
+
+
+def test_5_id_shape_needs_an_ascii_digit():
+    from utils.tracer.loader import looks_like_id
+
+    assert not looks_like_id("m²")
+    assert looks_like_id("R-2")
+
+
+def test_5_prose_only_cell_says_nothing_is_traced(caplog):
+    with caplog.at_level(logging.WARNING):
+        _tracer({"L1": [("R-1", "See operations concept")]}).trace()
+    [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
+    assert "nothing is traced" in record.getMessage()

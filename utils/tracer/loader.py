@@ -13,20 +13,22 @@ log = logging.getLogger(__name__)
 
 # "EID-A IRD 2001": a reference prefixed by the document that holds it. The
 # requirement is the trailing identifier, its separator a space: IRD-2001.
-# Only a document code (capitals) and a whole number count, so prose such as
-# "EID-A section 5.2" is left alone.
-_PREFIXED = re.compile(r"\b(?i:EID-A)\s+([A-Z]+)\s+(\d+)(?![\w./:-])")
+# The document code is capitals, so prose such as "EID-A section 5.2" is left
+# alone; the identifier starts with a digit and may go on in ID characters
+# ("2001-A"); a sentence's closing period is not part of it.
+_PREFIXED = re.compile(r"\b(?i:EID-A)\s+([A-Z]+)\s+([0-9][A-Za-z0-9_./:-]*?)\.?(?![\w./:-])")
 _PRD_TBD = re.compile(r"\(PRD\s+TBD\)")
 _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 
 
 def requirement_ids(cell: str) -> List[str]:
-    """The RequirementIDs in one cell, as the tracer keys them.
+    """The RequirementIDs in one cell, as both the CLI and the GUI key them.
 
     "EID-A IRD 1234" is one ID (IRD-1234); otherwise whitespace separates
-    several IDs sharing one row.
+    several IDs sharing one row ("R-1,R-2" is one). A token without a letter
+    or digit ("-", "---") is a table artifact, not an ID.
     """
-    return _PREFIXED.sub(r"\1-\2", cell).split()
+    return [t for t in _PREFIXED.sub(r"\1-\2", cell).split() if re.search(r"[A-Za-z0-9]", t)]
 
 
 def parent_ids(cell: str) -> List[str]:
@@ -54,15 +56,16 @@ def norm_id(token: str) -> str:
 def looks_like_id(token: str) -> bool:
     """Does an unresolved ParentID token have the shape of a requirement identifier?
 
-    One rule for CLI and GUI: at least one digit, and nothing but letters,
-    digits and the ID punctuation - _ . / : (1001, L1-SYS-001, R-XYZ-1.0/A).
+    One rule for CLI and GUI: at least one digit 0-9 ("m²" is prose), and
+    nothing but letters, digits and the ID punctuation - _ . / : (1001,
+    L1-SYS-001, R-XYZ-1.0/A).
     Anything else is prose: commentary ("See operations concept"), placeholders
     ("TBD"), truncated identifiers ("R-GNC-"). A word without a digit is a
     reference only when it names a loaded requirement, which the caller checks
     first. A bare number inside prose ("see section 5") passes: the cell is
     reported as prose too, so the user sees it.
     """
-    return bool(re.fullmatch(r"[\w./:-]+", token)) and any(c.isdigit() for c in token)
+    return bool(re.fullmatch(r"[\w./:-]+", token) and re.search(r"[0-9]", token))
 
 
 # A source withdraws a requirement in the row itself rather than removing it.
@@ -80,6 +83,12 @@ def is_marked_deleted(values) -> bool:
 # Whitespace other than a plain space, control and zero-width characters: in a
 # one-token value (C, PC, Y) a sign of a wrapped or damaged source cell.
 _SPECIAL_CHARS = re.compile(r"[^\S ]|[\x00-\x1f\x7f-\x9f\u200b-\u200f\ufeff]")
+
+
+def has_special_chars(value: str) -> bool:
+    """Does a Compliance/Applicability value hold a line break, control or
+    zero-width character? One rule: the CLI warns, the GUI lists it in Resolve."""
+    return bool(_SPECIAL_CHARS.search(value or ""))
 
 
 def load_requirements(
@@ -167,7 +176,7 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
     entries: List[Dict] = []
     for req_id, row in req_df.iterrows():
         for col in ("Compliance", "Applicability"):
-            if _SPECIAL_CHARS.search(row[col]):
+            if has_special_chars(row[col]):
                 log.warning(
                     "%s of %s holds a line break or control character, kept as written: %r",
                     col, req_id, row[col],

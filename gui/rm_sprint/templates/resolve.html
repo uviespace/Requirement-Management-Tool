@@ -142,8 +142,8 @@
     <details>
       <summary class="text-muted small">
         {{ parents.unparsed|map(attribute='children')|map('length')|sum }} requirement(s) whose ParentID cell holds
-        text that is not an identifier ({{ parents.unparsed|length }} distinct) — not traced,
-        listed so the source document can be corrected.
+        text that is not an identifier ({{ parents.unparsed|length }} distinct) — the text is not traced,
+        only the identifiers in the cell are; listed so the source document can be corrected.
       </summary>
       <div class="mt-2">{% with export_table="resolve-unparsed" %}{% include "_export_links.html" %}{% endwith %}</div>
       <table class="table table-sm mt-2 mb-0">

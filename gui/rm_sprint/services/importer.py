@@ -33,9 +33,6 @@ from ..models import (
 from ..rm_bridge import corrected_column_mapping, non_interactive, rm, source_text_kept
 from .changes import record_change
 
-# ParentID / RequirementID cells may hold several identifiers
-ID_SPLIT_RE = re.compile(r"[\s,;]+")
-
 # Compliance / Applicability values are single tokens by convention, but source
 # documents deliver them with line breaks from wrapped spreadsheet cells. The
 # vocabulary itself is left alone — a project using "Y"/"-"/"???" instead of
@@ -62,8 +59,10 @@ def is_marked_deleted(values: dict) -> bool:
 
 
 def has_special_chars(value: str) -> bool:
-    """Would ``clean_short_value`` change this value?"""
-    return bool(value) and clean_short_value(value) != value
+    """Does a Compliance/Applicability value hold a line break, control or
+    zero-width character? The core's rule (utils/tracer/loader.has_special_chars),
+    the one the CLI warns by."""
+    return rm().has_special_chars(value)
 
 
 def clean_short_value(value: str) -> str:
@@ -72,16 +71,6 @@ def clean_short_value(value: str) -> str:
     if not value:
         return value
     return _WHITESPACE_RUN_RE.sub(" ", _CONTROL_RE.sub("", value)).strip()
-
-
-def _has_content(token: str) -> bool:
-    """Tokens without any alphanumeric content ("-", "---") are table-separator
-    artifacts from the source document, not identifiers."""
-    return bool(re.search(r"[A-Za-z0-9]", token))
-
-
-def split_ids(cell: str) -> list:
-    return [token for token in ID_SPLIT_RE.split(cell or "") if token and _has_content(token)]
 
 
 # A ParentID cell that says "Created" is not naming a parent: it states that
@@ -95,7 +84,7 @@ def is_origin_marker(token: str) -> bool:
 
 
 def has_origin_marker(cell: str) -> bool:
-    return any(is_origin_marker(token) for token in split_ids(cell))
+    return any(is_origin_marker(token) for token in rm().parent_ids(cell or ""))
 
 
 def looks_like_id(token: str) -> bool:
@@ -423,10 +412,11 @@ def run_import(
 
     summary = ImportSummary(total_rows=len(rows))
 
-    # Split multi-ID cells: "ID1 ID2" becomes two logical requirements (RM tracer behavior)
+    # A multi-ID cell ("ID1 ID2") is several requirements, split as the CLI
+    # tracer splits it (the core's requirement_ids: "EID-A IRD 2001" is one ID)
     incoming: dict[str, dict] = {}
     for row in rows:
-        keys = split_ids(_clean(row.get("RequirementID")))
+        keys = lib.requirement_ids(_clean(row.get("RequirementID")))
         if not keys:
             summary.skipped_no_id += 1
             continue
@@ -650,8 +640,10 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
                 continue
             parent = by_key.get(parent_key) or by_norm.get(lib.norm_id(parent_key))
             if parent is req:
-                # Naming itself traces nowhere: no edge. Resolve lists it with
-                # the same-level references (tracing.same_level_parent_refs).
+                # Naming itself resolves, to the same document, but traces
+                # nowhere: no edge. Counted like any same-level reference;
+                # Resolve lists it with them (tracing.same_level_parent_refs).
+                counts.resolved += 1
                 counts.same_level += 1
                 continue
             if parent is None and not looks_like_id(parent_key):

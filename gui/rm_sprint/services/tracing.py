@@ -263,10 +263,10 @@ class ParentRef:
 
 @dataclass
 class UnparsedRef:
-    """ParentID content that is not an identifier at all — kept out of the
-    trace, listed so the source document can be cleaned up."""
+    """A ParentID cell holding text that is not an identifier, listed whole so
+    the source document can be cleaned up. Only its identifiers are traced."""
 
-    text: str  # its non-identifier tokens, in source order
+    text: str  # the whole cell's tokens, in source order
     children: list = field(default_factory=list)  # requirements whose cell holds it
 
 

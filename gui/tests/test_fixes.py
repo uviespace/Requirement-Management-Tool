@@ -567,6 +567,17 @@ def test_a_self_reference_is_a_same_level_reference_not_prose(db, seed_project, 
     ]
 
 
+def test_a_self_reference_counts_as_resolved_like_any_same_level_reference(db, seed_project, make_requirement):
+    """Every other same-level reference counts as resolved and same level; the
+    self-reference counted as same level only, so the summary's resolved,
+    external, origin and ignored no longer added up to the cell's references."""
+    project, doc = seed_project()
+    make_requirement(doc, "A-1")
+    make_requirement(doc, "A-2", parent_refs="A-1 A-2 X-9 Created see")
+    counts = importer.rebuild_links(db, project)
+    assert (counts.resolved, counts.same_level, counts.external, counts.origin, counts.ignored) == (2, 2, 1, 1, 1)
+
+
 # ------------------------------------- 4b-4 one deleted-marker rule (the core's)
 
 def test_a_deleted_title_marks_the_requirement_deleted():
