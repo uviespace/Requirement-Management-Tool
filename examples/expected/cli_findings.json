@@ -1,0 +1,9 @@
+{
+  "mapping_answers": {
+    "rationale": "Remarks",
+    "area": "skip",
+    "num": "skip",
+    "1": "skip"
+  },
+  "duplicate_ids_reported": ["DPU-0005", "INS-0005"]
+}

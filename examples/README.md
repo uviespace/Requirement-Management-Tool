@@ -1,0 +1,127 @@
+# DEMO example set
+
+An invented requirements set for a fictional mission **DEMO** and its
+instrument **INS**. Every document, identifier and sentence here is made up.
+It exercises every case the tool handles, in every input form, and comes with
+the results the CLI and the GUI should produce.
+
+| Path | What it is |
+|------|------------|
+| `build_examples.py` | Defines all data and writes `documents/` deterministically |
+| `documents/` | The generated input documents (committed) |
+| `demo.cfg` | CLI config: the current issue of every document the CLI reads |
+| `expected/cli_trace.csv` | Expected CLI trace: one row per leaf, level columns, Definition/Applicability/Compliance |
+| `expected/cli_findings.json` | Mapping answers for the CLI prompts, duplicate IDs the CLI must report |
+| `expected/gui_trace.csv` | Expected GUI flowdown trace after all imports (deleted keys marked ` [DELETED]`) |
+| `expected/gui_findings.json` | Expected import summaries, requirement status per document, Resolve lists |
+
+Multi-ID cells in the expected CSVs are separated by `, `; the checks compare
+them as sets.
+
+## Documents and hierarchy
+
+| Level | Label | File | Form |
+|-------|-------|------|------|
+| 0 | MRD | `L0_MRD_mission_requirements.xlsx` | xlsx, the 18 standard headers |
+| 1 | INS | `L1_INS_instrument_requirements_revA.xlsx`, `…_revB.xlsx` | xlsx, non-standard headers, two revisions |
+| 2 | ICU | `L2_ICU_subsystem_requirements.csv` | semicolon CSV, superseded by DPU |
+| 2 | DPU | `L2_DPU_subsystem_requirements.csv` | semicolon CSV, renamed successor of ICU |
+| 2 | PSU | `L2_PSU_power_requirements.pdf` | PDF, ruled table over two pages |
+| 2 | FEE | `L2_FEE_front_end_requirements.pdf` | PDF, keyword-line layout over two pages |
+| 2 | THM | `L2_THM_thermal_requirements.csv` | comma-delimited CSV, cp1252 |
+| 3 | ASW | `L3_ASW_software_requirements_revA.csv_SEMICOLON`, `…_revB…` | csvsimple brace format, ID template `SW-{Area}-{Num}`, two revisions |
+| extra | OPS | `OPS_operations_requirements.xlsx` | extra-links source (links to levels 0–3) |
+
+The CLI has one level per source (`demo.cfg`: MRD, INS, DPU, FEE, THM, ASW,
+extra OPS) and no notion of revisions or supersession: it reads revision B,
+DPU instead of ICU, and leaves out PSU (it has no table-PDF reader).
+
+## Running it
+
+CLI, from the repository root:
+
+```bash
+python requirements_cli.py pipeline -c examples/demo.cfg
+```
+
+It asks how to map four columns: `rationale` → `Remarks`; `area`, `num` and
+`1` → `skip`. Check: `rm_env/bin/python -m pytest tests/test_examples.py`.
+
+GUI: one project, documents imported in this order (`gui/tests/test_examples_gui.py`
+does exactly this; run it from `gui/` with `python -m pytest tests/test_examples_gui.py`):
+
+| Step | Document (level) | File | Choices |
+|------|------------------|------|---------|
+| 1 | MRD (0) | MRD xlsx | — |
+| 2 | INS (1) | INS rev A | `rationale` → Remarks |
+| 3 | ICU (2) | ICU csv | — |
+| 4 | PSU (2) | PSU pdf | scheme table, header 60 pt, footer 40 pt; `ID` → RequirementID, `Parent` → ParentID, `Text` → Definition |
+| 5 | FEE (2) | FEE pdf | scheme keyword line, header 60 pt, footer 40 pt |
+| 6 | THM (2) | THM csv | — |
+| 7 | ASW (3) | ASW rev A | ID template `SW-{Area}-{Num}`; `area`, `num` → skip |
+| 8 | OPS (4) | OPS xlsx | `1` → skip |
+| 9 | INS, update | INS rev B | as step 2 |
+| 10 | DPU (2) | DPU csv | — |
+| 11 | ASW, update | ASW rev B | as step 7 |
+| 12 | ICU settings | — | superseded by DPU (by hand: ASW still names ICU identifiers) |
+
+To change the data, edit `build_examples.py`, run `python examples/build_examples.py`,
+and update `expected/` by hand from the case design — never from a run.
+
+## Case catalogue
+
+"differs" marks a legitimate difference between CLI and GUI today.
+
+| # | File | Row / ID | Tests | CLI should | GUI should |
+|---|------|----------|-------|------------|------------|
+| 1 | MRD | all | 18 standard headers | map every column automatically | same |
+| 2 | INS | headers | aliases `Req ID`, `Parent`, `Text`, `Status`, `Ver.`, `Comments`; `Rationale` has none | ask once for `rationale` (answer Remarks) | mapping screen, Rationale → Remarks |
+| 3 | INS rev A → B | INS-0001, INS-0014 | changed text | reads rev B only | update, change recorded |
+| 4 | INS rev A → B | INS-0007 | ParentID changed 1005 → 1006 | reads rev B only | update, trace follows 1006 |
+| 5 | INS rev A → B | INS-0013 | requirement added | reads rev B only | created |
+| 6 | INS rev A → B | INS-0018 | requirement removed | absent (differs) | marked deleted, kept in trace as `INS-0018 [DELETED]` |
+| 7 | INS rev B | INS-0009 | Notes "deleted" | deleted; leaf row kept | marked deleted, leaf `INS-0009 [DELETED]` |
+| 8 | ICU → DPU | ICU-*, DPU-* | renamed successor: new file, title, ID prefix; UpdatesMade "was ICU-…" | ICU not in cfg; ICU IDs named by ASW are external | not superseded automatically (references left behind); superseded by hand, 6 ICU requirements withdrawn |
+| 9 | ASW rev B | SW-TM-004 → ICU-0003 | lost parent, successor named in history | external ICU-0003 | Resolve: lost parent, successor DPU-0003 (named) |
+| 10 | ASW rev B | SW-MM-001 → ICU-0005 | lost parent, same text under a new ID | external ICU-0005 | Resolve: lost parent, successor DPU-0007 (text) |
+| 11 | ASW rev B | SW-SM-001 → ICU-0006 | lost parent, nothing replaced it | external ICU-0006 | Resolve: lost parent, no successor |
+| 12 | ASW rev B | SW-TM-002 → DPU-0002 ICU-0002 | old ID carried over next to the new one | external ICU-0002 | not listed as lost |
+| 13 | ASW | all | csvsimple file, RequirementID from `SW-{Area}-{Num}`, leading zeros kept (SW-TM-001) | `[transforms]` template | template field; Area/Num skipped |
+| 14 | ASW | SW-TM-005 | `;` inside braces | braces group the field; row kept, text without braces | same |
+| 15 | ASW | SW-TC-003 | braced field without `;` | braces removed | same |
+| 16 | FEE | all | keyword-line PDF with running header/footer | PDF processor reads every block | keyword-line scheme |
+| 17 | FEE | FEE-001, FEE-004 | first block on a page | read (no header guess cuts it) | read |
+| 18 | FEE | FEE-005 | "APID : 0x1A3" inside the text | ID stays FEE-005, text intact | same |
+| 19 | PSU | all | ruled table, two pages, header row repeated, wrapped cells | not in cfg: no table reader (differs) | table scheme; ID/Parent/Text mapped by hand |
+| 20 | OPS | OPS-001…005 | extra links to L0, L1, L2, L3 and two levels at once | `[extra_links]`: each row holds its parents and their ancestors only; nothing else changes | document at level 4, ordinary links |
+| 21 | INS | INS-0002 | ParentID `1002; 1004` | two parents | same |
+| 22 | INS, OPS, PSU | INS-0003, OPS-005, PSU-04 | ParentID with `,` (`1005,1008`, `INS-0004, SW-TC-001`) | split | same |
+| 23 | INS | INS-0004 | ParentID with a line break | split | same |
+| 24 | DPU, ASW | DPU-0008, SW-TM-002, SW-HK-001 | ParentID with a space | split | same |
+| 25 | INS | INS-0015 | prefixed reference `EID-A IRD 2001` (interface document not in the set) | one external parent `EID-A-IRD-2001` | no identifier-shaped token: Resolve, unparsed `EID-A IRD 2001` (differs) |
+| 26 | MRD, INS, OPS | 1001…1010 | numeric IDs in a column with empty rows; numeric parent cells | IDs stay `1001`, never `1001.0` | same |
+| 27 | ASW | SW-TC-002 | ParentID ` DPU-0006 ` with spaces | resolves | same |
+| 28 | ASW | SW-HK-004 | ParentID `dpu-0003` (case variant) | resolves to DPU-0003 | resolves (matching ignores case and separators) |
+| 29 | THM, DPU, ASW | THM-or-02, DPU-OR-01 | identifiers containing `or` / `OR` | resolve, `or` is not stripped | same |
+| 30 | INS | INS-0016 → SRD-0042 | unresolved external parent | Level -1 (External) | Resolve: unreviewed external |
+| 31 | INS | INS-0017 | prose in ParentID ("See operations concept") | every word an external parent (no ID check; differs) | Resolve: unparsed, no trace edge |
+| 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | INS-0010 is no leaf | same; Resolve: same level |
+| 33 | FEE | FEE-003 → DPU-0004 | parent in another document of the same level | traced | traced; Resolve: same level |
+| 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf | same; Resolve: same level |
+| 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor | same; Resolve: same level |
+| 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed) | same (assumed); Resolve: same level |
+| 37 | DPU | DPU-0005 | duplicate ID within a document | one requirement; a warning names it | one requirement; import reports duplicate key |
+| 38 | FEE | block `INS-0005` | duplicate ID across documents | first (INS) wins; a warning names it | conflict reported, row skipped |
+| 39 | INS | INS-0015/16/17 | Compliance `N/A`, `NA`, `None` | kept as written | same |
+| 40 | INS rev B | INS-0013 | Applicability N with Compliance C | kept as C (no rules; differs) | Compliance forced to `-` (consistency rule) |
+| 41 | INS | INS-0011 | line break in Compliance (`C⏎C`) | passed through (differs) | cleaned to `C C`, listed as cleaned at import |
+| 42 | INS, DPU, FEE, THM, ASW | INS-0016, DPU-0009, FEE-002, THM-01, THM-04, SW-TM-004 | Unicode: 10⁻⁶, Ω, ±, µs, °C, ß, ≤ | kept as written | same |
+| 43 | THM | all | comma-delimited CSV | delimiter detected | same |
+| 44 | THM | all | cp1252-encoded CSV | decoded (°, ±, ß) | same |
+| 45 | OPS | header `1` | numeric column header | no crash; unmapped column, skipped | same |
+| 46 | MRD | 1009 | Title `[DELETED]` | deleted, shown `1009 [DELETED]`; not a leaf | not a marker (only a leading "deleted" in Notes/Definition counts): active (differs) |
+| 47 | MRD | — | two empty rows | ignored | ignored (2 rows skipped, no ID) |
+| 48 | MRD | 1010 | requirement nothing derives from, at the top | leaf row without ancestors | same |
+
+"(assumed)": what the correct result is for a cycle is a judgement; the
+expectation chosen is that neither member disappears.
