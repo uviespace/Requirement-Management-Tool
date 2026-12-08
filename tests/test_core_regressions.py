@@ -275,7 +275,8 @@ def test_1_13_split_back_matches_the_tracers_ids(tmp_path):
         },
     )
     rows = dict(zip(matrices["L1"]["RequirementID"], matrices["L1"]["Definition"]))
-    assert rows == {"EID-A-IRD-1234": "first", "R-1": "shared", "R-2": "shared"}
+    # keyed by the trailing identifier, as a reference "EID-A IRD 1234" names it (4b ruling)
+    assert rows == {"IRD-1234": "first", "R-1": "shared", "R-2": "shared"}
     assert matrices["L0"]["RequirementID"].tolist() == ["TOP-1"]
 
 
@@ -405,3 +406,44 @@ def test_4b_A_csvsimple_braces_group_a_field(tmp_path):
     df = read_table(src)
     assert df["Definition"].tolist() == ["one; two", 'Count the "squash count"', "plain"]
     assert df["ParentID"].tolist() == ["P", "P", ""]
+
+
+def test_4b_B_a_case_variant_of_an_id_resolves():
+    """ParentID "dpu-0003" names DPU-0003 (the GUI's matching: case and separators ignored)."""
+    tracer = _tracer({"L0": [("DPU-0003", "")], "L1": [("SW-1", "dpu-0003"), ("SW-2", "DPU_0003")]})
+    ancestry = tracer.trace()
+    assert ancestry["L1"]["SW-1"] == {0: "DPU-0003"}
+    assert ancestry["L1"]["SW-2"] == {0: "DPU-0003"}
+
+
+def test_4b_C_self_reference_and_cycle_members_stay_leaves():
+    """DPU-8 names itself, A and B name each other: all three used to vanish
+    (each was in its own ancestry, so filter_redundant counted it covered)."""
+    tracer = _tracer({
+        "L0": [("P-1", "")],
+        "L1": [("DPU-8", "DPU-8 P-1"), ("A", "P-1 B"), ("B", "A")],
+    })
+    ancestry = tracer.trace()
+    assert ancestry["L1"]["DPU-8"] == {0: "P-1"}
+    assert ancestry["L1"]["A"] == {1: "B", 0: "P-1"}
+    assert ancestry["L1"]["B"] == {1: "A", 0: "P-1"}
+    assert set(tracer.filter_redundant(ancestry)[1]) == {"DPU-8", "A", "B"}
+
+
+def test_4b_1_prose_in_parent_id_is_reported_not_traced(caplog):
+    tracer = _tracer({"L0": [("1001", "")], "L1": [("R-1", "See operations concept 1001 SRD-7")]})
+    with caplog.at_level(logging.WARNING):
+        ancestry = tracer.trace()
+    assert ancestry["L1"]["R-1"] == {0: "1001", -1: "SRD-7"}
+    [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
+    assert "not an identifier" in record.getMessage()
+    assert "See operations concept" in record.getMessage()
+
+
+def test_4b_2_prefixed_reference_is_its_trailing_identifier(tmp_path):
+    from utils.tracer.loader import parent_ids
+
+    assert parent_ids("EID-A IRD 2001; SRD-1") == ["IRD-2001", "SRD-1"]
+    # resolves when the set has it (separators ignored), else one external parent
+    assert _tracer({"L0": [("IRD_2001", "")], "L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {0: "IRD_2001"}
+    assert _tracer({"L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {-1: "IRD-2001"}

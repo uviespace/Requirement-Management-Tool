@@ -499,3 +499,38 @@ def test_inspect_file_reads_a_comma_cp1252_csv(tmp_path):
     path = tmp_path / "thm.csv"
     path.write_bytes("RequirementID,ParentID,Definition\nT-1,P-1,at 20 °C\n".encode("cp1252"))
     assert importer.inspect_file(path).columns == ["requirementid", "parentid", "definition"]
+
+
+# ----------------------- 4b-3 a prefixed reference names its trailing identifier
+
+def test_prefixed_reference_resolves_or_is_one_external_parent(db, seed_project, make_requirement):
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import unparsed_parent_refs
+
+    project, doc = seed_project()
+    make_requirement(doc, "INS-0003")
+    make_requirement(doc, "R-1", parent_refs="EID-A INS 0003")
+    make_requirement(doc, "R-2", parent_refs="EID-A IRD 2001")
+    importer.rebuild_links(db, project)
+    db.commit()
+    links = {link.child.req_key: link for link in db.query(RequirementLink)}
+    assert links["R-1"].parent.req_key == "INS-0003"
+    assert (links["R-2"].resolved, links["R-2"].parent_key) == (False, "IRD-2001")
+    assert unparsed_parent_refs(db, project) == []
+
+
+# ---------------------------- 2.7 / 4b: a self-reference is listed as same level
+
+def test_a_self_reference_is_a_same_level_reference_not_prose(db, seed_project, make_requirement):
+    """DPU-0008 names itself: an identifier that resolves (to its own document),
+    so Resolve lists it with the same-level references, not as unparsed text."""
+    from rm_sprint.services.tracing import same_level_parent_refs, unparsed_parent_refs
+
+    project, doc = seed_project()
+    req = make_requirement(doc, "DPU-0008", parent_refs="P-1 DPU-0008")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert unparsed_parent_refs(db, project) == []
+    assert [(r.child, r.parent, r.same_document) for r in same_level_parent_refs(db, project)] == [
+        (req, req, True)
+    ]

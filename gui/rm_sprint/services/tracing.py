@@ -17,13 +17,13 @@ from ..models import (
     Requirement,
     RequirementLink,
 )
+from ..rm_bridge import rm
 from .importer import (
     FLAGGED_VALUE_COLUMNS,
     clean_short_value,
     has_origin_marker,
     has_special_chars,
     is_origin_marker,
-    split_ids,
 )
 from .vocabulary import rollup
 
@@ -316,7 +316,8 @@ def unparsed_parent_refs(db: Session, project: Project, reqs: list = None, links
     creates one link per token it accepted, so whatever is left over is the
     prose, placeholder or truncated id that was skipped (see
     ``importer.looks_like_id``). Origin markers are subtracted too — they are
-    deliberate content, not something to clean up (see ``origin_counts``).
+    deliberate content, not something to clean up (see ``origin_counts``) — and
+    so is a requirement naming itself, listed by ``same_level_parent_refs``.
     """
     if reqs is None:
         reqs = (
@@ -338,8 +339,8 @@ def unparsed_parent_refs(db: Session, project: Project, reqs: list = None, links
         known = linked.get(req.id, set())
         leftover = [
             token
-            for token in split_ids(req.parent_refs)
-            if token not in known and not is_origin_marker(token)
+            for token in rm().parent_ids(req.parent_refs)
+            if token not in known and not is_origin_marker(token) and not _names_itself(req, token)
         ]
         if leftover:
             text = " ".join(leftover)
@@ -424,8 +425,30 @@ class SameLevelRef:
     same_document: bool
 
 
-def same_level_parent_refs(db: Session, project: Project, links: list = None) -> list:
-    """Resolved trace edges whose parent is not above the child, child key order."""
+def _names_itself(req: Requirement, token: str) -> bool:
+    """A ParentID token naming its own requirement (no trace edge, see rebuild_links)."""
+    return token == req.req_key or rm().norm_id(token) == rm().norm_id(req.req_key)
+
+
+def same_level_parent_refs(db: Session, project: Project, links: list = None, reqs: list = None) -> list:
+    """Resolved trace edges whose parent is not above the child, child key order.
+
+    A requirement naming itself is listed too, as its own parent: the
+    reference resolves, to the same document, but traces nowhere.
+    """
+    if reqs is None:
+        reqs = (
+            db.query(Requirement)
+            .filter(Requirement.project_id == project.id, Requirement.status == "active")
+            .filter(Requirement.parent_refs != "")
+            .all()
+        )
+    refs = [
+        SameLevelRef(child=req, parent=req, same_document=True)
+        for req in reqs
+        if req.status == "active" and req.parent_refs
+        and any(_names_itself(req, token) for token in rm().parent_ids(req.parent_refs))
+    ]
     if links is None:
         same_level_links = (
             db.query(RequirementLink)
@@ -434,7 +457,7 @@ def same_level_parent_refs(db: Session, project: Project, links: list = None) ->
         )
     else:
         same_level_links = [link for link in links if link.resolved and link.same_level]
-    refs = [
+    refs += [
         SameLevelRef(
             child=link.child,
             parent=link.parent,
@@ -443,7 +466,7 @@ def same_level_parent_refs(db: Session, project: Project, links: list = None) ->
         for link in same_level_links
         if link.parent is not None and link.child.status == "active"
     ]
-    return sorted(refs, key=lambda r: r.child.req_key)
+    return sorted(refs, key=lambda r: (r.child.req_key, r.parent.req_key))
 
 
 @dataclass

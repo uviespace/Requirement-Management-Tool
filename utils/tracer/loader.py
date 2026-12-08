@@ -14,7 +14,9 @@ log = logging.getLogger(__name__)
 # Column aliases used when raw CSV columns don't match the DOORS schema names.
 _CSV_ALIASES = {k: v for k, v in COLUMN_MAPPING.items()}
 
-_EID = re.compile(r"(?i)\bEID-A\s+IRD\s+(\d+)\b")
+# "EID-A IRD 2001": a reference prefixed by the document that holds it. The
+# requirement is the trailing identifier, its separator a space: IRD-2001.
+_PREFIXED = re.compile(r"(?i)\bEID-A\s+([A-Z]+)\s+(\d+)\b")
 _PRD_TBD = re.compile(r"\(PRD\s+TBD\)")
 _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 
@@ -22,21 +24,49 @@ _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 def requirement_ids(cell: str) -> List[str]:
     """The RequirementIDs in one cell, as the tracer keys them.
 
-    "EID-A IRD 1234" is one ID (EID-A-IRD-1234); otherwise whitespace
-    separates several IDs sharing one row.
+    "EID-A IRD 1234" is one ID (IRD-1234); otherwise whitespace separates
+    several IDs sharing one row.
     """
-    return _EID.sub(r"EID-A-IRD-\1", cell).split()
+    return _PREFIXED.sub(r"\1-\2", cell).split()
 
 
 def parent_ids(cell: str) -> List[str]:
-    """The IDs in one ParentID cell.
+    """The tokens of one ParentID cell, as both the CLI and the GUI read it.
 
     Like requirement_ids, but ',' and ';' also separate IDs, and the filler
-    words between them ("A and B", "A or B") and "(PRD TBD)" are dropped as
-    whole tokens only, so an ID such as "SYS-or-02" stays intact.
+    words between them ("A and B", "A or B"), "(PRD TBD)" and tokens without
+    a letter or digit ("-") are dropped as whole tokens only, so an ID such as
+    "SYS-or-02" stays intact. What is left may still be prose: see looks_like_id.
     """
-    cell = _PRD_TBD.sub(" ", _EID.sub(r"EID-A-IRD-\1", cell))
-    return [t for t in re.split(r"[\s,;]+", cell) if t and t not in _FILLER_WORDS]
+    cell = _PRD_TBD.sub(" ", _PREFIXED.sub(r"\1-\2", cell))
+    return [
+        t for t in re.split(r"[\s,;]+", cell)
+        if t and t not in _FILLER_WORDS and re.search(r"[A-Za-z0-9]", t)
+    ]
+
+
+def norm_id(token: str) -> str:
+    """The form two IDs are compared in when they do not match exactly: case and
+    separators ignored, so "dpu-0003" and a line-wrapped "DPU0003" find DPU-0003.
+    Callers use it only where the normalized form is unambiguous."""
+    return re.sub(r"[^A-Za-z0-9]", "", token).upper()
+
+
+def looks_like_id(token: str) -> bool:
+    """Does an unresolved ParentID token have the shape of a requirement identifier?
+
+    ParentID cells hold more than references: commentary ("See operations
+    concept"), placeholders ("TBD") and truncated identifiers ("R-GNC-"). Only
+    identifier-shaped tokens become (external) parents: alphanumeric segments
+    joined by -, _ or . that start alphabetic and end on a digit-bearing
+    segment (R-GNC-00001, REQ-SYS-001, the separator-less RGNC00002).
+    """
+    segments = re.split(r"[-_.]", token)
+    if not all(segment.isalnum() for segment in segments):
+        return False
+    if not any(char.isdigit() for char in segments[-1]):
+        return False
+    return segments[0].isalpha() if len(segments) > 1 else segments[0][0].isalpha()
 
 
 def load_requirements(

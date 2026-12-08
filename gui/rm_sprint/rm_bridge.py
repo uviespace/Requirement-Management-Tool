@@ -54,6 +54,7 @@ def rm() -> types.SimpleNamespace:
         from processors import ExcelProcessor, PDFProcessor
         from utils import COLUMN_MAPPING, COLUMNS, FileCache
         from utils.io_helpers import csvsimple_rows, read_table
+        from utils.tracer.loader import looks_like_id, norm_id, parent_ids
 
         _rm = types.SimpleNamespace(
             ExcelProcessor=ExcelProcessor,
@@ -63,6 +64,10 @@ def rm() -> types.SimpleNamespace:
             COLUMN_MAPPING=dict(COLUMN_MAPPING),
             csvsimple_rows=csvsimple_rows,
             read_table=read_table,
+            # the ID rules CLI and GUI share (ParentID tokens, matching, shape)
+            parent_ids=parent_ids,
+            norm_id=norm_id,
+            looks_like_id=looks_like_id,
         )
     return _rm
 

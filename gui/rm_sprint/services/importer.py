@@ -104,29 +104,10 @@ def has_origin_marker(cell: str) -> bool:
 
 
 def looks_like_id(token: str) -> bool:
-    """Does the token have the shape of a requirement identifier?
+    """Does the token have the shape of a requirement identifier? The core's
+    rule (utils/tracer/loader.looks_like_id), shared with the CLI."""
+    return rm().looks_like_id(token)
 
-    ParentID cells hold more than references: review commentary ("GNC reqt,
-    Figure of merit"), placeholders ("TBD") and truncated identifiers
-    ("R-GNC-"). Splitting such a cell on whitespace turns
-    every word into a bogus parent key, so only identifier-shaped tokens become
-    trace edges: alphanumeric segments joined by -, _ or . that start alphabetic
-    and end on a digit-bearing segment (R-GNC-00001, REQ-SYS-001, and the
-    separator-less RGNC00002).
-    """
-    segments = re.split(r"[-_.]", token)
-    if not all(segment.isalnum() for segment in segments):
-        return False
-    if not any(char.isdigit() for char in segments[-1]):
-        return False
-    return segments[0].isalpha() if len(segments) > 1 else segments[0][0].isalpha()
-
-
-def _norm_id(token: str) -> str:
-    """Canonical form for artifact-tolerant matching: line-wrapped source cells
-    can lose their separators (a ParentID of R-GNC-00002 arriving as
-    RGNC00002), so compare alphanumerics only, case-insensitively."""
-    return re.sub(r"[^A-Za-z0-9]", "", token).upper()
 
 EXCEL_EXTS = {".xlsx", ".xls", ".xlsm"}
 # ``.csv_SEMICOLON`` is csvsimple's brace format; the core reads it (utils/io_helpers.read_table).
@@ -630,14 +611,15 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
     requirements contribute no Compliance/Applicability (tracing.py) and a
     requirement whose only parents are deleted is flagged orphaned.
     """
+    lib = rm()
     db.query(RequirementLink).filter_by(project_id=project.id).delete()
     everything = db.query(Requirement).filter_by(project_id=project.id).all()
     by_key = {r.req_key: r for r in everything}
-    # Separator-stripped fallback for line-break-mangled references, only
-    # where the normalized form is unambiguous within the project.
+    # Case- and separator-insensitive fallback (the core's norm_id, which the
+    # CLI uses too), only where the normalized form is unambiguous.
     norms: dict[str, list] = {}
     for r in everything:
-        norms.setdefault(_norm_id(r.req_key), []).append(r)
+        norms.setdefault(lib.norm_id(r.req_key), []).append(r)
     by_norm = {n: reqs[0] for n, reqs in norms.items() if len(reqs) == 1}
 
     levels = {
@@ -647,16 +629,16 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
 
     counts = LinkCounts()
     for req in everything:
-        for parent_key in split_ids(req.parent_refs):
+        for parent_key in lib.parent_ids(req.parent_refs or ""):
             if is_origin_marker(parent_key):
                 # Origin, not a reference: the requirement starts here.
                 counts.origin += 1
                 continue
-            parent = by_key.get(parent_key) or by_norm.get(_norm_id(parent_key))
+            parent = by_key.get(parent_key) or by_norm.get(lib.norm_id(parent_key))
             if parent is req:
-                # Naming itself traces nowhere: no edge, so the token is left
-                # over in the cell and listed by unparsed_parent_refs.
-                counts.ignored += 1
+                # Naming itself traces nowhere: no edge. Resolve lists it with
+                # the same-level references (tracing.same_level_parent_refs).
+                counts.same_level += 1
                 continue
             if parent is None and not looks_like_id(parent_key):
                 # Prose, placeholders and truncated ids in the source cell —
