@@ -36,9 +36,10 @@ def normalize_unicode_text(text):
     return _CONTROL.sub("", _SPACES.sub(" ", text))
 
 
-# One-token verdicts (C, PC, Y). A line break or control character in one is
-# a damaged source cell: kept as written and reported (tracer loader WARNING,
-# GUI Resolve), never repaired silently.
+# One-token verdicts (C, PC, Y). Edge whitespace is trimmed like anywhere else
+# ("C\n" is C), but a line break or control character inside one is a damaged
+# source cell: kept as written and reported (tracer loader WARNING, GUI
+# Resolve), never repaired silently.
 VERDICT_COLUMNS = ("Compliance", "Applicability")
 
 
@@ -51,7 +52,7 @@ def clean_cell_value(value, keep_controls=False):
     
     Args:
         value: Cell value from DataFrame
-        keep_controls: trim plain spaces only and keep every other character
+        keep_controls: trim the edges only and keep every other character
             as written (for VERDICT_COLUMNS)
         
     Returns:
@@ -60,11 +61,10 @@ def clean_cell_value(value, keep_controls=False):
     if value is None or (isinstance(value, float) and value != value):  # NaN check
         return ""
     
-    if keep_controls:
-        text = str(value).strip(" ")
-    else:
-        # Strip whitespace, normalize Unicode characters
-        text = normalize_unicode_text(str(value).strip())
+    # Strip whitespace, normalize Unicode characters
+    text = str(value).strip()
+    if not keep_controls:
+        text = normalize_unicode_text(text)
 
     # Replace _x000D_ with actual line breaks
     text = text.replace('_x000D_', '')

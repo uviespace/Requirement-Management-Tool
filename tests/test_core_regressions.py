@@ -486,15 +486,16 @@ def test_4b_6_line_break_in_a_short_value_is_kept_and_reported(tmp_path, caplog)
 def test_4b_6_the_pipeline_keeps_and_reports_control_characters_in_verdicts(
     tmp_path, monkeypatch, skip_prompts, caplog
 ):
-    """The normalizer stripped C\\x07 to C before the tracer could report it, and
-    xlsx (the pipeline's intermediate and trace format) cannot hold \\x07 at all:
-    the value now travels as OOXML's _x0007_ and is read back as written."""
+    """The normalizer stripped C\x07 to C before the tracer could report it, and
+    xlsx (the pipeline's intermediate and trace format) cannot hold \x07 at all:
+    the value now travels as OOXML's _x0007_ and is read back as written. Edge
+    whitespace is trimmed as before, silently: "C\n" is C."""
     _csv(
         tmp_path / "raw.csv",
         "RequirementID;ParentID;Applicability;Compliance;Definition\n"
-        "R-1;;Y;C\x07;one\x07\n"
-        'R-2;;"Y\n";"C\n";two\n'
-        "R-3;;Y;C;three\n",
+        "R-1;;Y;C\x07NC;one\x07\n"
+        'R-2;;"Y\nN";C;two\n'
+        'R-3;;" Y\t";"C\n";three\n',
     )
     cfg = tmp_path / "p.cfg"
     cfg.write_text(
@@ -506,11 +507,11 @@ def test_4b_6_the_pipeline_keeps_and_reports_control_characters_in_verdicts(
         run_normalize_and_trace(cfg)
 
     normalized = read_table(tmp_path / "out" / "normalized_for_trace" / "a_normalized.xlsx")
-    assert normalized["Compliance"].tolist() == ["C\x07", "C\n", "C"]
-    assert normalized["Applicability"].tolist() == ["Y", "Y\n", "Y"]
+    assert normalized["Compliance"].tolist() == ["C\x07NC", "C", "C"]
+    assert normalized["Applicability"].tolist() == ["Y", "Y\nN", "Y"]
     assert normalized["Definition"].tolist() == ["one", "two", "three"]  # free text: still cleaned
     trace = read_table(tmp_path / "out" / "trace.xlsx").set_index("RequirementID")
-    assert trace.loc["R-1", "Compliance"] == "C\x07"
+    assert trace.loc["R-1", "Compliance"] == "C\x07NC"
     messages = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert any("R-1" in m and "Compliance" in m and "control character" in m for m in messages)
     assert any("R-2" in m and "Applicability" in m for m in messages)

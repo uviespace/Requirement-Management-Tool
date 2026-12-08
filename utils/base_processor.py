@@ -160,12 +160,11 @@ class BaseProcessor(ABC):
             
         Returns:
             Normalized compliance code or original if not recognized
-            (a value holding a line break, "C\n", stays as written)
         """
         if not value or value == "":
             return ""
             
-        value_lower = str(value).strip(" ").lower()
+        value_lower = str(value).strip().lower()
         return COMPLIANCE_MAP.get(value_lower, value)
     
     def export_csv(self, df: pd.DataFrame, output_path: Path):

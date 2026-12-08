@@ -122,13 +122,12 @@ def detect_kind(path: Path) -> str:
     )
 
 
-def _clean(value, edges=None) -> str:
-    """The cell as text, trimmed of whitespace (only of ``edges`` if given)."""
+def _clean(value) -> str:
     if value is None:
         return ""
     if isinstance(value, float) and math.isnan(value):
         return ""
-    text = str(value).strip(edges)
+    text = str(value).strip()
     return "" if text.lower() == "nan" else text
 
 
@@ -508,8 +507,7 @@ def run_import(
             if existing is not None and col not in carried:
                 values[col] = getattr(existing, attr) or ""
                 continue
-            # a verdict keeps an edge line break too: listed, not trimmed (4b-5)
-            value = _clean(row.get(col), " " if col in FLAGGED_VALUE_COLUMNS else None)
+            value = _clean(row.get(col))
             if col in SHORT_VALUE_COLUMNS and col not in FLAGGED_VALUE_COLUMNS:
                 cleaned = clean_short_value(value)
                 if cleaned != value:

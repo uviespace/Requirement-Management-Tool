@@ -579,19 +579,22 @@ def test_a_deleted_title_marks_the_requirement_deleted():
 
 @pytest.mark.rm
 def test_a_control_character_in_compliance_is_kept_and_listed(db, tmp_path):
-    """A verdict reaches the database as written, a control character and an
-    edge line break alike, so Resolve can show it (the core keeps verdicts as
-    written; rm_bridge.source_text_kept does the same for every other column)."""
+    """A line break or control character inside a verdict reaches the database
+    as written, so Resolve can show it; edge whitespace is trimmed silently
+    ("C\n" is C). The core keeps verdicts so; rm_bridge.source_text_kept keeps
+    every other column as written."""
     from rm_sprint.services.tracing import special_char_values
 
     project, doc = _project_doc(db)
     src = tmp_path / "ctl.csv"
-    src.write_text('RequirementID;ParentID;Compliance\nK-1;;C\x07\nK-2;;"C\n"\n', encoding="utf-8")
+    src.write_text(
+        'RequirementID;ParentID;Compliance\nK-1;;C\x07NC\nK-2;;"C\n"\nK-3;;"C\nC"\n', encoding="utf-8"
+    )
     stored = importer.save_upload(project, "ctl.csv", src.read_bytes())
     importer.run_import(db, project, doc, stored)
     kept = {r.req_key: r.compliance for r in db.query(Requirement)}
-    assert kept == {"K-1": "C\x07", "K-2": "C\n"}  # an edge line break is not trimmed either
-    assert sorted(v.raw for v in special_char_values(db, project)) == ["C\x07", "C\n"]
+    assert kept == {"K-1": "C\x07NC", "K-2": "C", "K-3": "C\nC"}
+    assert sorted(v.raw for v in special_char_values(db, project)) == ["C\x07NC", "C\nC"]
 
 
 # ----------------------------- 4b item 2: columns that map to the same field
