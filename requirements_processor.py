@@ -204,13 +204,12 @@ def process_from_config(
 
     config = load_config(str(cfg_path))
 
+    # config.output_dir is already resolved against the cfg's folder; an
+    # explicit -o is relative to the working directory, as for the tracer.
     resolved_output_dir = Path(output_dir or config.output_dir)
-    if not resolved_output_dir.is_absolute():
-        resolved_output_dir = (cfg_path.parent / resolved_output_dir).resolve()
     resolved_output_dir.mkdir(parents=True, exist_ok=True)
 
     entries = list(config.sources) + list(config.extra_links)
-    seen_stems = {}
     success_count = 0
 
     print(f"\n{'-'*60}")
@@ -220,10 +219,8 @@ def process_from_config(
     print(f"{'-'*60}\n")
 
     for entry in entries:
-        stem = slugify_label(entry.label)
-        seen_stems[stem] = seen_stems.get(stem, 0) + 1
-        suffix = "" if seen_stems[stem] == 1 else f"_{seen_stems[stem]}"
-        output_path = resolved_output_dir / f"{stem}{suffix}_normalized.xlsx"
+        # Label slugs are unique (load_config checks)
+        output_path = resolved_output_dir / f"{slugify_label(entry.label)}_normalized.xlsx"
 
         try:
             if process_single_file(
@@ -231,6 +228,7 @@ def process_from_config(
                 output_path=output_path,
                 cache=cache,
                 sheet_name=entry.sheet,
+                id_template=entry.id_template,
             ):
                 success_count += 1
         except Exception as e:

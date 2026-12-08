@@ -7,24 +7,36 @@ import pandas as pd
 
 from utils.constants import COLUMNS, COLUMN_MAPPING
 from utils.base_processor import Requirement
+from utils.io_helpers import EXCEL_EXTS, read_table
 
 log = logging.getLogger(__name__)
 
 # Column aliases used when raw CSV columns don't match the DOORS schema names.
 _CSV_ALIASES = {k: v for k, v in COLUMN_MAPPING.items()}
 
+_EID = re.compile(r"(?i)\bEID-A\s+IRD\s+(\d+)\b")
+_PRD_TBD = re.compile(r"\(PRD\s+TBD\)")
+_FILLER_WORDS = {"a", "an", "and", "or", "the"}
 
-def _sniff_delimiter(filepath: str) -> str:
-    """Detect the column delimiter of a CSV/TSV file from its header line.
 
-    Files written by this project use ';', but external exports may use ',' or
-    tabs, so the delimiter is read from the file rather than guessed from its name.
+def requirement_ids(cell: str) -> List[str]:
+    """The RequirementIDs in one cell, as the tracer keys them.
+
+    "EID-A IRD 1234" is one ID (EID-A-IRD-1234); otherwise whitespace
+    separates several IDs sharing one row.
     """
-    with open(filepath, "r", encoding="utf-8-sig", errors="replace", newline="") as fh:
-        header = fh.readline()
-    counts = {d: header.count(d) for d in (";", "\t", ",")}
-    best = max(counts, key=counts.get)
-    return best if counts[best] else ","
+    return _EID.sub(r"EID-A-IRD-\1", cell).split()
+
+
+def parent_ids(cell: str) -> List[str]:
+    """The IDs in one ParentID cell.
+
+    Like requirement_ids, but ',' and ';' also separate IDs, and the filler
+    words between them ("A and B", "A or B") and "(PRD TBD)" are dropped as
+    whole tokens only, so an ID such as "SYS-or-02" stays intact.
+    """
+    cell = _PRD_TBD.sub(" ", _EID.sub(r"EID-A-IRD-\1", cell))
+    return [t for t in re.split(r"[\s,;]+", cell) if t and t not in _FILLER_WORDS]
 
 
 def load_requirements(
@@ -37,7 +49,8 @@ def load_requirements(
 
     Args:
         filepath:    Path to the source file.
-        sheet:       Sheet name for xlsx (ignored for CSV).
+        sheet:       Sheet name for xlsx (ignored for CSV). Required when the
+                     workbook has more than one sheet.
         label:       Label to tag every loaded requirement with.
         id_template: Optional template to synthesise RequirementID from raw
                      columns, e.g. ``R-{Cat}-{N}/{Type}``.
@@ -49,53 +62,50 @@ def load_requirements(
     if not path.exists():
         raise FileNotFoundError(f"Source file not found: {filepath}")
 
-    log.info("Loading '%s' from %s (sheet: %s)", label, filepath, sheet or "all")
+    log.info("Loading '%s' from %s (sheet: %s)", label, filepath, sheet or "-")
 
-    fname = path.name.upper()
-    if ".CSV" in fname or ".TSV" in fname:
-        delim = _sniff_delimiter(filepath)
-        df = pd.read_csv(filepath, sep=delim, dtype=str, keep_default_na=False)
-        # Synthesise RequirementID *before* aliasing: the template refers to raw
-        # column names, some of which are themselves aliases (e.g. Ver -> Verification).
-        if id_template:
-            col_lk = {c.lower(): c for c in df.columns}
-            parts = re.split(r"\{[^}]+\}", id_template)
-            phs = re.findall(r"\{([^}]+)\}", id_template)
-            ids = pd.Series([parts[0]] * len(df), index=df.index)
-            for i, ph in enumerate(phs):
-                col = col_lk.get(ph.lower())
-                if col is None:
-                    log.warning(
-                        "  Template placeholder '{%s}' matches no column in %s — "
-                        "IDs will be missing that part", ph, path.name
-                    )
-                ids = ids + (df[col].astype(str).str.strip() if col else "") + parts[i + 1]
-            df["RequirementID"] = ids
-            log.info("  Synthesised RequirementID using template: %s", id_template)
-        # Apply column aliases (case-insensitive) so DOORS names are used downstream
-        df = df.rename(columns={c: _CSV_ALIASES[c.lower()] for c in df.columns if c.lower() in _CSV_ALIASES})
-        entries = _entries_from_df(df, label, source_name=path.name)
-        log.info("  Loaded %d requirements as '%s'", len(entries), label)
-        return entries
-
-    excel_file = pd.ExcelFile(filepath)
-
-    if sheet:
-        if sheet not in excel_file.sheet_names:
+    is_excel = path.suffix.lower() in EXCEL_EXTS
+    if is_excel:
+        with pd.ExcelFile(filepath) as excel_file:
+            sheet_names = excel_file.sheet_names
+        if sheet and sheet not in sheet_names:
             raise ValueError(
                 f"Sheet '{sheet}' not found in {filepath}. "
-                f"Available sheets: {excel_file.sheet_names}"
+                f"Available sheets: {sheet_names}"
             )
-        sheets = [sheet]
+        if not sheet and len(sheet_names) > 1:
+            # Merging every sheet (or guessing one) would disagree with the
+            # normalizer, which reads exactly one sheet.
+            raise ValueError(
+                f"{filepath} has several sheets {sheet_names}; "
+                "name the one to load as 'path :: sheet' in the config."
+            )
+    df = read_table(filepath, sheet)
+
+    # Synthesise RequirementID *before* aliasing: the template refers to raw
+    # column names, some of which are themselves aliases (e.g. Ver -> Verification).
+    if id_template:
+        col_lk = {str(c).lower(): c for c in df.columns}
+        parts = re.split(r"\{[^}]+\}", id_template)
+        phs = re.findall(r"\{([^}]+)\}", id_template)
+        ids = pd.Series([parts[0]] * len(df), index=df.index)
+        for i, ph in enumerate(phs):
+            col = col_lk.get(ph.lower())
+            if col is None:
+                log.warning(
+                    "  Template placeholder '{%s}' matches no column in %s — "
+                    "IDs will be missing that part", ph, path.name
+                )
+            ids = ids + (df[col].astype(str).str.strip() if col else "") + parts[i + 1]
+        df["RequirementID"] = ids
+        log.info("  Synthesised RequirementID using template: %s", id_template)
+
+    if is_excel:
+        df.columns = [str(c).replace(" ", "") for c in df.columns]
     else:
-        sheets = excel_file.sheet_names
-
-    entries: List[Dict] = []
-    for sheet_name in sheets:
-        df = excel_file.parse(sheet_name)
-        df.columns = df.columns.str.replace(" ", "")
-        entries.extend(_entries_from_df(df, label, source_name=sheet_name))
-
+        # Apply column aliases (case-insensitive) so DOORS names are used downstream
+        df = df.rename(columns={c: _CSV_ALIASES[c.lower()] for c in df.columns if c.lower() in _CSV_ALIASES})
+    entries = _entries_from_df(df, label, source_name=path.name)
     log.info("  Loaded %d requirements as '%s'", len(entries), label)
     return entries
 
@@ -115,24 +125,8 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
     # Normalize values
     df[COLUMNS] = df[COLUMNS].fillna("").astype(str)
 
-    # Collapse multi-word identifiers like "EID-A IRD 1234" into a single token
-    # "EID-A-IRD-1234" before any whitespace-based tokenisation. This must run
-    # on both columns so parent references stay consistent with requirement IDs.
-    _eid_pat = r"(?i)\bEID-A\s+IRD\s+(\d+)\b"
-    for _col in ("RequirementID", "ParentID"):
-        df[_col] = df[_col].str.replace(_eid_pat, lambda m: f"EID-A-IRD-{m.group(1)}", regex=True)
-
-    df["RequirementID"] = (
-        df["RequirementID"].str.replace(r"[\n\r]+", " ", regex=True).str.strip()
-    )
-    df["ParentID"] = (
-        df["ParentID"]
-        .str.replace(r"[\n\r,]+", " ", regex=True)
-        .str.replace(r"\b(and|or|the|an?)\b", "", regex=True)
-        .str.replace("(PRD TBD)", "", regex=False)
-        .str.strip()
-        .str.replace(r" +", "\n", regex=True)
-    )
+    df["_req_ids"] = df["RequirementID"].map(requirement_ids)
+    df["ParentID"] = df["ParentID"].map(lambda cell: "\n".join(parent_ids(cell)))
 
     # Detect rows containing "deleted" in any column (except UpdatesMade, Definition)
     df["_deleted"] = df[COLUMNS].apply(
@@ -148,14 +142,8 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
         axis=1,
     )
 
-    # Drop empty IDs, explode multi-value RequirementID
-    df = df[df["RequirementID"] != ""].copy()
-    df["_req_ids"] = df["RequirementID"].str.split()
-
-    req_df = df.explode("_req_ids")
-    req_df = req_df[req_df["_req_ids"].str.strip() != ""].copy()
-    req_df["_req_ids"] = req_df["_req_ids"].str.strip()
-    req_df = req_df.set_index("_req_ids")
+    # One row per ID (a multi-ID cell shares its row); rows without an ID go
+    req_df = df.explode("_req_ids").dropna(subset=["_req_ids"]).set_index("_req_ids")
 
     entries: List[Dict] = []
     for req_id, row in req_df.iterrows():

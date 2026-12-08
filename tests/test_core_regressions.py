@@ -1,0 +1,390 @@
+"""One regression test per fixed core bug, named after its row in the
+2026-12-07 review (section 1). Inputs are built in tmp_path."""
+
+import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from processors.excel_processor import ExcelProcessor
+from processors.pdf_processor import PDFProcessor
+from utils.base_processor import Requirement
+from utils.cache import FileCache
+from utils.text_processing import clean_cell_value
+from utils.tracer.loader import load_requirements
+from utils.tracer.tracer import RequirementsTracer
+import compliance_matrix
+from requirements_processor import process_from_config
+from requirements_tracer import run_trace
+from utils.io_helpers import read_table
+from utils.tracer.pipeline import run_normalize_and_trace, write_generated_trace_config
+from utils.tracer.config import load_config
+
+
+@pytest.fixture
+def skip_prompts(monkeypatch):
+    """Answer every column-mapping prompt with 'skip'."""
+    monkeypatch.setattr("processors.excel_processor.debug_input", lambda *a: "skip")
+
+
+def _csv(path, text, encoding="utf-8"):
+    path.write_bytes(text.encode(encoding))
+    return path
+
+
+def _entries(label, rows, deleted=()):
+    """Loader-style entries from (RequirementID, ParentID) pairs."""
+    return [
+        {
+            "requirement": Requirement(requirement_id=rid, parent_id=pid),
+            "deleted": "Notes" if rid in deleted else "",
+            "label": label,
+        }
+        for rid, pid in rows
+    ]
+
+
+def _tracer(levels, extra=None):
+    tracer = RequirementsTracer()
+    for label, rows in levels.items():
+        tracer.add_source(_entries(label, rows))
+    tracer.set_hierarchy(list(levels))
+    if extra:
+        tracer.link_extra(extra)
+    return tracer
+
+
+def test_1_1_extra_link_takes_only_its_parents_ancestry():
+    tracer = _tracer(
+        {
+            "L0": [("TOP-1", "")],
+            "L1": [("MID-1", "TOP-1"), ("MID-2", "TOP-1")],
+            "L2": [("LEAF-1", "MID-1"), ("LEAF-2", "MID-2")],
+        },
+        extra=_entries("X", [("X-1", "MID-1")]),
+    )
+    ancestry = tracer.trace()
+    assert ancestry["X"] == {"X-1 [via MID-1]": {1: "MID-1", 0: "TOP-1"}}
+    assert set(tracer.filter_redundant(ancestry)[2]) == {"LEAF-1", "LEAF-2"}
+
+
+def test_1_2_unicode_is_kept_and_only_control_characters_dropped():
+    text = "10 µs at -20 °C, 5 Ω, ß ≈ α ≤ 4.2 × 10⁻⁶"
+    assert clean_cell_value(text) == text
+    assert clean_cell_value("e\u0301") == "\u00e9"  # NFC: e + combining acute -> é
+    assert clean_cell_value("a\x00b\x07c\x1b") == "abc"
+    assert clean_cell_value("one\r\ntwo\rthree\nfour") == "one\ntwo\nthree\nfour"
+
+
+def test_1_3_numeric_cells_stay_text(tmp_path, skip_prompts):
+    xlsx = tmp_path / "num.xlsx"
+    pd.DataFrame(
+        {"RequirementID": ["A", "B"], "ParentID": [1001, None], "Cat": ["GEN", None]}
+    ).to_excel(xlsx, index=False)
+
+    reqs = ExcelProcessor(cache=None).extract_requirements(
+        xlsx, id_template="R-{Cat}-{RequirementID}"
+    )
+    assert [r.parent_id for r in reqs] == ["1001", ""]
+    assert [r.requirement_id for r in reqs] == ["R-GEN-A", "R--B"]
+
+    entries = load_requirements(str(xlsx), None, "L")
+    assert [e["requirement"].parent_id for e in entries] == ["1001", ""]
+
+
+def test_1_4_na_like_strings_are_values_not_blanks(tmp_path):
+    text = "RequirementID;ParentID;Compliance\nA;P;N/A\nB;P;NA\nC;P;None\nD;P;null\n"
+    src = _csv(tmp_path / "na.csv", text)
+    expected = ["N/A", "NA", "None", "null"]
+
+    assert [r.compliance for r in ExcelProcessor(cache=None).extract_requirements(src)] == expected
+    assert [e["requirement"].compliance for e in load_requirements(str(src), None, "L")] == expected
+    assert compliance_matrix._load_df(src)["Compliance"].tolist() == expected
+
+    xlsx = tmp_path / "na.xlsx"
+    pd.read_csv(src, sep=";", dtype=str, keep_default_na=False).to_excel(xlsx, index=False)
+    assert compliance_matrix._load_df(xlsx)["Compliance"].tolist() == expected
+
+
+def test_1_5_later_alias_does_not_overwrite_an_earlier_column(tmp_path, monkeypatch):
+    src = _csv(tmp_path / "dup.csv", "Parent ID;Source;ID\nP-1;DOC-7;A\n")
+    asked = []
+
+    def answer(prompt, debug_key=None):
+        asked.append(prompt)
+        return "Notes"
+
+    monkeypatch.setattr("processors.excel_processor.debug_input", answer)
+    [req] = ExcelProcessor(cache=None).extract_requirements(src)
+    assert (req.parent_id, req.notes, req.requirement_id) == ("P-1", "DOC-7", "A")
+    assert len(asked) == 1 and "'source'" in asked[0]
+
+
+def test_1_6_csv_delimiter_is_sniffed_and_cp1252_is_read(tmp_path):
+    comma = _csv(tmp_path / "comma.csv", "RequirementID,ParentID,Definition\nA,P,at 20 °C\n")
+    reqs = ExcelProcessor(cache=None).extract_requirements(comma)
+    assert [(r.requirement_id, r.definition) for r in reqs] == [("A", "at 20 °C")]
+
+    legacy = _csv(
+        tmp_path / "legacy.csv", "RequirementID;ParentID;Definition\nA;P;at 20 °C\n", "cp1252"
+    )
+    reqs = ExcelProcessor(cache=None).extract_requirements(legacy)
+    assert [(r.requirement_id, r.definition) for r in reqs] == [("A", "at 20 °C")]
+
+
+@pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
+def test_1_7_eof_or_ctrl_c_at_a_prompt_aborts_and_is_not_cached(tmp_path, monkeypatch, interrupt):
+    src = _csv(tmp_path / "eof.csv", "RequirementID;Odd\nA;x\n")
+    cache = FileCache(cache_dir=tmp_path / "cache")
+
+    def no_answer(prompt):
+        raise interrupt
+
+    monkeypatch.setattr("builtins.input", no_answer)
+    with pytest.raises(KeyboardInterrupt):
+        ExcelProcessor(cache).extract_requirements(src)
+    assert "column_mappings" not in cache.get_choices(str(src))
+
+
+def test_1_8_pdf_page_start_is_not_cut(tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    pdf = tmp_path / "spec.pdf"
+    doc = pymupdf.open()
+    for n in (1, 2):
+        doc.new_page().insert_text(
+            (72, 72),
+            f"ID : APP-00{n}\nObject Type : Requirement\n"
+            f"The software shall do thing {n}.\nCompliance Comment : none",
+        )
+    doc.save(pdf)
+    doc.close()
+    reqs = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert [r.requirement_id for r in reqs] == ["APP-001", "APP-002"]
+
+
+def test_1_9_pdf_keyword_inside_a_line_is_not_a_field():
+    req = PDFProcessor(cache=None)._parse_requirement_block([
+        "ID : APP-001",
+        "Object Type : Requirement",
+        "The APID : 0x1A3 shall be used.",
+        "Compliance Comment : none",
+    ])
+    assert req.requirement_id == "APP-001"
+    assert req.definition == "The APID : 0x1A3 shall be used."
+
+
+def test_1_10_filter_redundant_covers_deleted_and_same_level_parents():
+    tracer = RequirementsTracer()
+    tracer.add_source(
+        _entries("L0", [("A-1", ""), ("B-1", "A-1"), ("OLD-1", "")], deleted={"OLD-1"})
+    )
+    tracer.add_source(_entries("L1", [("C-1", "OLD-1")]))
+    tracer.set_hierarchy(["L0", "L1"])
+    kept = tracer.filter_redundant(tracer.trace())
+    assert set(kept[0]) == {"B-1"}
+    assert set(kept[1]) == {"C-1"}
+
+
+def test_1_11_duplicate_requirement_id_keeps_the_first_and_warns(caplog):
+    tracer = RequirementsTracer()
+    tracer.add_source(_entries("L0", [("R-1", "")]))
+    with caplog.at_level(logging.WARNING):
+        added = tracer.add_source(_entries("L1", [("R-1", "X-9")]))
+    assert added == 0
+    assert tracer.all_requirements["R-1"]["file_label"] == "L0"
+    assert tracer.all_requirements["R-1"]["Requirement"].parent_id == ""
+    assert "R-1" in caplog.text
+
+    # An extra-link duplicate does not lend its parents to the kept requirement
+    tracer = _tracer({"L0": [("R-1", "")]}, extra=_entries("X", [("R-1", "P-9")]))
+    assert tracer.trace()["L0"]["R-1"] == {}
+
+
+_HASH_SEED_SCRIPT = """
+import sys
+from utils.base_processor import Requirement
+from utils.tracer.tracer import RequirementsTracer
+from utils.tracer.exporter import build_ancestry_dataframe
+
+def entries(label, rows):
+    return [{"requirement": Requirement(requirement_id=r, parent_id=p), "deleted": "",
+             "label": label} for r, p in rows]
+
+tracer = RequirementsTracer()
+tracer.add_source(entries("L0", [("P-" + c, "") for c in "ABCDEFGH"]))
+tracer.add_source(entries("L1", [("C-1", " ".join("P-" + c for c in "HGFEDCBA"))]))
+tracer.set_hierarchy(["L0", "L1"])
+tracer.link_extra(entries("X", [("X-1", "P-A P-B P-C P-D EXT-1 EXT-2 EXT-3")]))
+ancestry = tracer.filter_redundant(tracer.trace())
+sys.stdout.write(build_ancestry_dataframe(tracer, ancestry).to_csv(index=False))
+"""
+
+
+def _trace_then_split(tmp_path, sources, extra=None):
+    """Trace CSV sources ({label: csv text}, most abstract first), split the
+    ancestry back into compliance matrices and return {label: DataFrame}."""
+    files = {**sources, **(extra or {})}
+    for label, text in files.items():
+        _csv(tmp_path / f"{label}.csv", text)
+    lines = ["[sources]"] + [f"{label} = {label}.csv" for label in sources]
+    lines += ["[hierarchy]", "order = " + ", ".join(sources)]
+    lines += ["[extra_links]"] + [f"{label} = {label}.csv" for label in extra or {}]
+    lines += ["[export]", "ancestry_xlsx = ancestry.csv"]
+    cfg = tmp_path / "trace.cfg"
+    cfg.write_text("\n".join(lines) + "\n")
+    out = tmp_path / "out"
+    assert run_trace(load_config(str(cfg)), output_dir=str(out)) == 0
+    compliance_matrix.run(
+        str(cfg), str(out / "ancestry.csv"), str(out / "cm"), str(tmp_path / "none"), "csv"
+    )
+    return {
+        label: compliance_matrix._load_df(out / "cm" / f"{label}_normalized_compliance_matrix.csv")
+        for label in files
+    }
+
+
+def test_1_12_extra_link_parent_id_is_its_own_parents(tmp_path):
+    matrices = _trace_then_split(
+        tmp_path,
+        {
+            "L0": "RequirementID;ParentID\nTOP-1;\nTOP-2;\n",
+            "L1": "RequirementID;ParentID;Notes\nMID-1;TOP-1;\nMID-2;TOP-1;Deleted\n",
+        },
+        extra={
+            "X": "RequirementID;ParentID\n"
+                 "X-1;MID-1 TOP-2\nX-2;MID-2\nX-3;Created\nX-4;MID-1 EXT-9\n"
+        },
+    )
+    parents = dict(zip(matrices["X"]["RequirementID"], matrices["X"]["ParentID"]))
+    assert parents == {
+        "X-1": "MID-1\nTOP-2", "X-2": "MID-2", "X-3": "Created", "X-4": "MID-1\nEXT-9",
+    }
+
+
+def test_1_13_split_back_matches_the_tracers_ids(tmp_path):
+    matrices = _trace_then_split(
+        tmp_path,
+        {
+            "L0": "RequirementID;ParentID\nTOP-1;\n",
+            "L1": "RequirementID;ParentID;Definition\n"
+                  "EID-A IRD 1234;TOP-1;first\nR-1 R-2;TOP-1;shared\n",
+        },
+    )
+    rows = dict(zip(matrices["L1"]["RequirementID"], matrices["L1"]["Definition"]))
+    assert rows == {"EID-A-IRD-1234": "first", "R-1": "shared", "R-2": "shared"}
+    assert matrices["L0"]["RequirementID"].tolist() == ["TOP-1"]
+
+
+def test_1_14_manage_config_applies_the_id_template(tmp_path, skip_prompts):
+    _csv(tmp_path / "raw.csv", "Cat;N;ParentID;Title\nGEN;1;;First\n")
+    cfg = tmp_path / "m.cfg"
+    cfg.write_text(
+        "[general]\noutput_dir = out\n[sources]\nRaw = raw.csv\n"
+        "[hierarchy]\norder = Raw\n[transforms]\nRaw = R-{Cat}-{N}\n"
+    )
+    assert process_from_config(cfg, cache=FileCache(cache_dir=tmp_path / "cache")) == 0
+    out = read_table(tmp_path / "out" / "raw_normalized.xlsx")
+    assert out["RequirementID"].tolist() == ["R-GEN-1"]
+
+
+def test_1_15_trace_output_does_not_depend_on_the_hash_seed():
+    root = Path(__file__).resolve().parents[1]
+    outputs = {
+        subprocess.run(
+            [sys.executable, "-c", _HASH_SEED_SCRIPT],
+            cwd=root,
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in range(4)
+    }
+    assert len(outputs) == 1
+    tracer = _tracer({"L0": [("P-B", ""), ("P-A", "")], "L1": [("C-1", "P-B P-A")]})
+    assert tracer.trace()["L1"]["C-1"] == {0: "P-A\nP-B"}
+
+
+def test_1_16_parent_ids_split_on_semicolons_and_keep_words_inside_ids(tmp_path):
+    src = _csv(
+        tmp_path / "p.csv",
+        'RequirementID,ParentID\nR-1,"SYS-or-02; SYS-01 and SYS-03, the-SYS-04 (PRD TBD)"\n',
+    )
+    [entry] = load_requirements(str(src), None, "L")
+    assert entry["requirement"].parent_id == "SYS-or-02\nSYS-01\nSYS-03\nthe-SYS-04"
+
+
+def test_1_17_percent_signs_in_config_values(tmp_path):
+    src_dir = tmp_path / "with%20space"
+    src_dir.mkdir()
+    src = _csv(src_dir / "a.csv", "RequirementID;ParentID\nA;\n").resolve()
+    cfg = tmp_path / "p.cfg"
+    cfg.write_text("[sources]\nA = with%20space/a.csv\n[hierarchy]\norder = A\n")
+    config = load_config(str(cfg))
+    assert config.sources[0].filepath == str(src)
+
+    generated = tmp_path / "gen" / "g.cfg"
+    write_generated_trace_config(generated, config)
+    assert load_config(str(generated)).sources[0].filepath == str(src)
+
+
+def test_1_18_numeric_header_does_not_crash(tmp_path, skip_prompts):
+    xlsx = tmp_path / "hdr.xlsx"
+    pd.DataFrame({"RequirementID": ["A"], 2024: ["x"]}).to_excel(xlsx, index=False)
+    reqs = ExcelProcessor(cache=None).extract_requirements(xlsx)
+    assert [r.requirement_id for r in reqs] == ["A"]
+
+
+def test_1_20_multi_sheet_workbook_needs_a_sheet_name(tmp_path):
+    xlsx = tmp_path / "two.xlsx"
+    with pd.ExcelWriter(xlsx) as writer:
+        for sheet, rid in (("One", "A"), ("Two", "B")):
+            pd.DataFrame({"RequirementID": [rid], "ParentID": [""]}).to_excel(
+                writer, sheet_name=sheet, index=False
+            )
+    with pytest.raises(ValueError, match="One.*Two"):
+        load_requirements(str(xlsx), None, "L")
+    entries = load_requirements(str(xlsx), "Two", "L")
+    assert [e["requirement"].requirement_id for e in entries] == ["B"]
+
+
+
+def test_1_21a_output_dir_is_relative_to_the_config_file(tmp_path, monkeypatch):
+    sub = tmp_path / "cfgdir"
+    sub.mkdir()
+    _csv(sub / "a.csv", "RequirementID;ParentID\nA;\n")
+    cfg = sub / "c.cfg"
+    cfg.write_text("[general]\noutput_dir = out\n[sources]\nA = a.csv\n[hierarchy]\norder = A\n")
+    monkeypatch.chdir(tmp_path)
+    assert run_trace(load_config(str(cfg))) == 0
+    assert (sub / "out" / "ancestry_trace.xlsx").exists()
+    assert not (tmp_path / "out").exists()
+
+
+def test_1_21b_labels_that_share_a_file_name_are_rejected(tmp_path):
+    cfg = tmp_path / "c.cfg"
+    cfg.write_text(
+        "[sources]\nLevel 1 = a.csv\nLevel-1 = b.csv\n[hierarchy]\norder = Level 1, Level-1\n"
+    )
+    with pytest.raises(ValueError, match="Level 1.*Level-1"):
+        load_config(str(cfg))
+
+
+def test_1_21c_pipeline_normalizes_each_source_with_its_own_template(
+    tmp_path, monkeypatch, skip_prompts
+):
+    _csv(tmp_path / "raw.csv", "Cat;N;ParentID\nGEN;1;\n")
+    cfg = tmp_path / "p.cfg"
+    cfg.write_text(
+        "[general]\noutput_dir = out\n[sources]\nA = raw.csv\nB = raw.csv\n"
+        "[hierarchy]\norder = A, B\n[transforms]\nA = A-{N}\nB = B-{N}\n"
+    )
+    monkeypatch.chdir(tmp_path)  # FileCache() writes .cache/ into the cwd
+    run_normalize_and_trace(cfg)
+    normalized = tmp_path / "out" / "normalized_for_trace"
+    assert read_table(normalized / "a_normalized.xlsx")["RequirementID"].tolist() == ["A-1"]
+    assert read_table(normalized / "b_normalized.xlsx")["RequirementID"].tolist() == ["B-1"]
