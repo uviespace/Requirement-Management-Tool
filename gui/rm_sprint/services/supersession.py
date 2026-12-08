@@ -34,6 +34,7 @@ MAX_CANDIDATES = 3
 # takes 1 s. At 0.3 it drops no match on either real project (0.5 drops three);
 # a rewording that keeps under a third of the words is not found either way.
 SHARED_WORDS = 0.30
+RARE_WORDS = 5  # see _Scope.resembling
 
 
 def _successors(document: Document) -> list:
@@ -126,6 +127,10 @@ class _Scope:
         self.history = [(r, squashed) for r, squashed in self.history if squashed]
         self.texts = [(r, _text(r)) for r in requirements if r.status == "active"]
         self.texts = [(r, text, _words(text)) for r, text in self.texts if text]
+        self.holding: dict[str, list] = {}  # word -> indices of the texts holding it
+        for i, (_, _, words) in enumerate(self.texts):
+            for word in words:
+                self.holding.setdefault(word, []).append(i)
 
     def naming(self, key: str) -> list:
         """Requirements that name ``key`` in their own history."""
@@ -138,17 +143,31 @@ class _Scope:
         if not text:
             return []
         words = _words(text)
+        # ponytail: difflib scores only the MAX_CANDIDATES texts closest by
+        # shared words (Dice), among those holding one of this text's
+        # RARE_WORDS rarest words — scoring every text that passed SHARED_WORDS
+        # took /resolve to 55 s at 10k requirements. A successor keeps the words
+        # that set it apart; a rewrite that drops all of them, or a fourth text
+        # closer by characters than by words, is not offered. Upgrade path:
+        # token- or embedding-based matching (see CANDIDATE).
+        rarest = sorted((w for w in words if w in self.holding), key=lambda w: (len(self.holding[w]), w))
+        dice = {}
+        for i in {i for w in rarest[:RARE_WORDS] for i in self.holding[w]}:
+            other_words = self.texts[i][2]
+            shared = len(words & other_words)
+            if shared >= SHARED_WORDS * min(len(words), len(other_words)):
+                dice[i] = 2 * shared / (len(words) + len(other_words))
+        closest = sorted(dice, key=lambda i: (-dice[i], i))[:MAX_CANDIDATES]
         matcher = difflib.SequenceMatcher(autojunk=False)
         matcher.set_seq2(text)  # the sequence difflib caches its index for
         found = []
-        for req, other, other_words in self.texts:
-            if len(words & other_words) < SHARED_WORDS * min(len(words), len(other_words)):
-                continue
+        for i in sorted(closest):
+            req, other, _ = self.texts[i]
             matcher.set_seq1(other)
             if (matcher.real_quick_ratio() >= CANDIDATE and matcher.quick_ratio() >= CANDIDATE
                     and (score := matcher.ratio()) >= CANDIDATE):
                 found.append((req, score))
-        return sorted(found, key=lambda pair: -pair[1])[:MAX_CANDIDATES]
+        return sorted(found, key=lambda pair: -pair[1])
 
 
 @dataclass
@@ -179,7 +198,7 @@ def _live_ancestors(start: int, parents_of: dict) -> set:
     return seen
 
 
-def lost_parent_refs(db: Session, project: Project) -> list:
+def lost_parent_refs(db: Session, project: Project, reqs: list = None, links: list = None) -> list:
     """Parent references of live requirements that died with their parent.
 
     The parent is withdrawn — deleted in its document, or in a superseded
@@ -194,11 +213,17 @@ def lost_parent_refs(db: Session, project: Project) -> list:
     (named, or textually the same) — it has been carried over, and the old
     identifier in the ParentID cell is only history. A named successor that was
     deleted in turn carries nothing over, and is shown as that.
+
+    ``reqs`` (all statuses) and ``links`` let a caller that already loaded
+    them pass them in, as for the functions in tracing.py.
     """
-    reqs = db.query(Requirement).filter_by(project_id=project.id).all()
+    if reqs is None:
+        reqs = db.query(Requirement).filter_by(project_id=project.id).all()
     by_id = {r.id: r for r in reqs}
     documents = {d.id: d for d in project.documents}
-    links = db.query(RequirementLink).filter_by(project_id=project.id, resolved=True).all()
+    if links is None:
+        links = db.query(RequirementLink).filter_by(project_id=project.id, resolved=True).all()
+    links = [link for link in links if link.resolved]
 
     def live(req_id) -> bool:
         return req_id in by_id and by_id[req_id].status == "active"

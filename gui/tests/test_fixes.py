@@ -399,6 +399,72 @@ def test_pdf_page_outside_the_uploads_is_not_found(client, stored_pdf):
     assert response.status_code == 404
 
 
+# ------------------------------------------------- 2.10 query count, 10k scale
+
+def _queries(client, db, url):
+    from sqlalchemy import event
+
+    from rm_sprint.database import engine
+
+    db.expunge_all()  # a fresh request starts with an empty session
+    count = []
+    listener = lambda *args, **kwargs: count.append(1)  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert client.get(url).status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    return len(count)
+
+
+@pytest.mark.parametrize("page", ["", "/resolve"])
+def test_page_queries_do_not_grow_with_the_links(client, db, seed_project, make_requirement, page):
+    """Every link to a deleted requirement was one more lazy query (112 on a
+    10k project page)."""
+    project, top = seed_project(level=0)
+    low = Document(project_id=project.id, label="low", hierarchy_level=1)
+    db.add(low)
+    db.flush()
+    url = f"/projects/{project.slug}{page}"
+
+    def add(start, n):
+        top_req = make_requirement(top, f"T-{start}", status="deleted")
+        for i in range(start, start + n):
+            make_requirement(low, f"L-{i}", parent_refs=f"EXT-{i} T-{start}", status="deleted")
+            make_requirement(low, f"A-{i}", parent_refs=f"L-{i} T-{start}")
+        importer.rebuild_links(db, project)
+        db.commit()
+        return top_req
+
+    add(0, 2)
+    few = _queries(client, db, url)
+    add(100, 20)
+    assert _queries(client, db, url) == few
+
+
+def test_text_matching_does_not_score_every_text(monkeypatch):
+    """lost_parent_refs scored each withdrawn parent against every similar live
+    text with difflib: 55 s for /resolve at 10k requirements."""
+    import difflib
+    from types import SimpleNamespace
+
+    from rm_sprint.services import supersession
+
+    def req(n, definition):
+        return SimpleNamespace(id=n, status="active", definition=definition,
+                               original_esa_identifier="", updates_made="")
+
+    texts = [req(n, f"The unit shall switch heater {n} on and off within one second.") for n in range(200)]
+    texts.append(req(999, "The unit shall switch the decontamination heater on and off within one second."))
+    calls = []
+    real = difflib.SequenceMatcher.ratio
+    monkeypatch.setattr(difflib.SequenceMatcher, "ratio", lambda self: calls.append(1) or real(self))
+    found = supersession._Scope(texts).resembling(
+        "the unit shall switch the decontamination heater on and off within one second")
+    assert found[0][0].id == 999
+    assert len(calls) <= supersession.MAX_CANDIDATES
+
+
 def test_edit_form_cleans_short_values(client, db, v2_req):
     """The row "clean_short_value": inline save, create form and importer tidy
     Compliance/Applicability; the edit form stored the raw cell."""

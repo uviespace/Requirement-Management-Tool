@@ -3,7 +3,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import ChangeRecord, Document, Project, Requirement
+from ..models import ChangeRecord, Document, Project, Requirement, RequirementLink
 from ..services.tracing import external_parent_review, flowdown_resolution, ordered_documents
 from ..web import get_project_or_404, redirect, templates
 
@@ -72,10 +72,14 @@ def project_detail(project_slug: str, request: Request, db: Session = Depends(ge
         .limit(10)
         .all()
     )
-    open_count = sum(len(g.unreviewed) for g in flowdown_resolution(db, project))
+    # Loaded once, deleted rows included, so link.child resolves in the session
+    # rather than one query per link — see resolve_view.
+    reqs = db.query(Requirement).filter_by(project_id=project.id).all()
+    links = db.query(RequirementLink).filter_by(project_id=project.id).all()
+    open_count = sum(len(g.unreviewed) for g in flowdown_resolution(db, project, reqs=reqs, links=links))
     # Only references from derived documents are flagged; the most abstract
     # document's parents point outside the dataset by definition.
-    parent_open = len(external_parent_review(db, project).unreviewed)
+    parent_open = len(external_parent_review(db, project, reqs=reqs, links=links).unreviewed)
     return templates.TemplateResponse(
         request=request,
         name="project_detail.html",

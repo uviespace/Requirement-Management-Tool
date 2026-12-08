@@ -574,9 +574,11 @@ def resolve_view(project_slug: str, request: Request, db: Session = Depends(get_
     """Review requirements without flowdown: decide per requirement whether it
     still needs to be implemented or is not applicable (= resolved)."""
     project = get_project_or_404(db, project_slug)
-    # Shared across the five calls below so the project's active requirements
-    # and links are loaded once instead of once per function.
-    reqs = db.query(Requirement).filter_by(project_id=project.id, status="active").all()
+    # Shared across the calls below so the project's requirements and links are
+    # loaded once instead of once per function. Deleted ones too (each function
+    # filters what it needs): held here, every link.child/link.parent is found in
+    # the session instead of costing one query per link.
+    reqs = db.query(Requirement).filter_by(project_id=project.id).all()
     links = db.query(RequirementLink).filter_by(project_id=project.id).all()
     groups = flowdown_resolution(db, project, reqs=reqs, links=links)
     parents = external_parent_review(db, project, reqs=reqs, links=links)
@@ -590,7 +592,7 @@ def resolve_view(project_slug: str, request: Request, db: Session = Depends(get_
             "parents": parents,
             "special_values": special_char_values(db, project, reqs=reqs),
             "same_level": same_level_parent_refs(db, project, links=links),
-            "lost": lost_parent_refs(db, project),
+            "lost": lost_parent_refs(db, project, reqs=reqs, links=links),
         },
     )
 
