@@ -43,26 +43,35 @@ class Requirement:
     
     def to_dict(self):
         """Convert to dictionary with proper column names."""
-        return {
-            "ParentID": self.parent_id,
-            "RequirementID": self.requirement_id,
-            "Type": self.type,
-            "SubType": self.sub_type,
-            "Title": self.title,
-            "Definition": self.definition,
-            "Notes": self.notes,
-            "Remarks": self.remarks,
-            "Responsibility": self.responsibility,
-            "SubSysApplicability": self.subsystem_applicability,
-            "Applicability": self.applicability,
-            "Compliance": self.compliance,
-            "ComplianceNotes": self.compliance_notes,
-            "Verification": self.verification,
-            "VerificationNotes": self.verification_notes,
-            "ReferenceDocument": self.reference_document,
-            "OriginalESAIdentifier": self.original_esa_identifier,
-            "UpdatesMade": self.updates_made,
-        }
+        return {column: getattr(self, attr) for column, attr in COLUMN_TO_FIELD.items()}
+
+    @classmethod
+    def from_row(cls, row) -> "Requirement":
+        """A Requirement from a row keyed by schema column; missing columns are ""."""
+        return cls(**{attr: row.get(column, "") for column, attr in COLUMN_TO_FIELD.items()})
+
+
+# Schema column -> Requirement field, in COLUMNS order.
+COLUMN_TO_FIELD = {
+    "ParentID": "parent_id",
+    "RequirementID": "requirement_id",
+    "Type": "type",
+    "SubType": "sub_type",
+    "Title": "title",
+    "Definition": "definition",
+    "Notes": "notes",
+    "Remarks": "remarks",
+    "Responsibility": "responsibility",
+    "SubSysApplicability": "subsystem_applicability",
+    "Applicability": "applicability",
+    "Compliance": "compliance",
+    "ComplianceNotes": "compliance_notes",
+    "Verification": "verification",
+    "VerificationNotes": "verification_notes",
+    "ReferenceDocument": "reference_document",
+    "OriginalESAIdentifier": "original_esa_identifier",
+    "UpdatesMade": "updates_made",
+}
 
 
 class BaseProcessor(ABC):

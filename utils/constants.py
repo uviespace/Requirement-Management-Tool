@@ -114,20 +114,6 @@ COMPLIANCE_MAP = {
     "pc": "PC"
 }
 
-# PDF keyword mapping (from read_pdf.py)
-PDF_KEYWORDS = {
-    "ID :": "requirement_id",
-    "Object Type :": "type",
-    "Source :": "source",
-    "Verification Method :": "verification",
-    "Compliance :": "compliance",
-    "Subsystem Allocation :": "allocation",
-    "Justification & Comments :": "comments",
-    "Compliance Comment :": "compliance_comment",
-    # Add truncated safeguards
-    "ompliance Comment :": "compliance_comment",
-}
-
 # Cache configuration
 CACHE_DIR = ".cache"
 CACHE_FILE = "file_processing_cache.json"

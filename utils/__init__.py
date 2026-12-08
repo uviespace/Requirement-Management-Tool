@@ -7,12 +7,10 @@ from .constants import (
     COLUMNS,
     COLUMN_MAPPING,
     COMPLIANCE_MAP,
-    PDF_KEYWORDS,
 )
 from .text_processing import (
     normalize_unicode_text,
     clean_cell_value,
-    normalize_whitespace,
 )
 from .cache import FileCache
 from .io_helpers import (
@@ -31,11 +29,9 @@ __all__ = [
     'COLUMNS',
     'COLUMN_MAPPING',
     'COMPLIANCE_MAP',
-    'PDF_KEYWORDS',
     # Text processing
     'normalize_unicode_text',
     'clean_cell_value',
-    'normalize_whitespace',
     # Cache
     'FileCache',
     # I/O helpers

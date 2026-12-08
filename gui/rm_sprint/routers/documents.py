@@ -5,7 +5,7 @@ pdf_setup.html instead of straight to import_mapping.html, and the PDF-specific
 routes below (pdf_page_image / import_pdf_preview / import_pdf_confirm) run the
 page browser, live-preview and settings-confirmation steps of that detour before
 handing off into the same import_mapping.html / import_run every other file type
-uses (see services/pdf_extract.py for why RM's own PDF importer isn't reused).
+uses. The PDF reader is the core's (processors/pdf_extract.py).
 """
 import json
 from pathlib import Path
@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Document, Requirement
-from ..rm_bridge import InteractiveInputRequired
-from ..services import importer, pdf_extract, supersession
+from ..rm_bridge import InteractiveInputRequired, rm
+from ..services import importer, supersession
 from ..services.tracing import ordered_documents
 from ..web import get_project_or_404, redirect, templates
 
@@ -38,6 +38,7 @@ def _pdf_settings_from_form(
     body_field: str = "",
     stop_pattern: str = "",
 ) -> dict:
+    pdf_extract = rm().pdf_extract
     settings_dict = {
         "scheme": scheme,
         "excluded_pages": pdf_extract.parse_page_ranges(excluded_pages, page_count),
@@ -119,6 +120,7 @@ async def import_inspect(
         }
 
         if importer.detect_kind(path) == "pdf":
+            pdf_extract = rm().pdf_extract
             _width_pt, height_pt = pdf_extract.page_size(path)
             return templates.TemplateResponse(
                 request=request,
@@ -161,7 +163,7 @@ def import_pdf_page(
     get_project_or_404(db, project_slug)
     try:
         path = importer.validate_stored_path(stored_path)
-        png = pdf_extract.render_page_png(path, page, dpi=dpi)
+        png = rm().pdf_extract.render_page_png(path, page, dpi=dpi)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     return Response(content=png, media_type="image/png")
@@ -189,7 +191,7 @@ async def import_pdf_preview(
     get_project_or_404(db, project_slug)
     try:
         path = importer.validate_stored_path(stored_path)
-        total_pages = pdf_extract.page_count(path)
+        total_pages = rm().pdf_extract.page_count(path)
         settings_dict = _pdf_settings_from_form(
             total_pages, excluded_pages, header_pt, footer_pt, scheme,
             table_index, start_label, end_label, delimiter, fields_json,
@@ -200,7 +202,7 @@ async def import_pdf_preview(
         # confirm step below runs the same function over every included page.
         included = [i for i in range(total_pages) if i not in settings_dict["excluded_pages"]]
         settings_dict["excluded_pages"] = [i for i in range(total_pages) if i not in included[:5]]
-        columns, rows = pdf_extract.extract(path, settings_dict)
+        columns, rows = rm().pdf_extract.extract(path, settings_dict)
         error = None
     except ValueError as exc:
         columns, rows, error = [], [], str(exc)
@@ -243,7 +245,7 @@ def import_pdf_confirm(
     project = get_project_or_404(db, project_slug)
     try:
         path = importer.validate_stored_path(stored_path)
-        total_pages = pdf_extract.page_count(path)
+        total_pages = rm().pdf_extract.page_count(path)
         settings_dict = _pdf_settings_from_form(
             total_pages, excluded_pages, header_pt, footer_pt, scheme,
             table_index, start_label, end_label, delimiter, fields_json,

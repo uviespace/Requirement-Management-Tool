@@ -82,7 +82,7 @@ RM/
 │       └── pipeline.py              # Normalize-then-trace orchestration
 ├── processors/
 │   ├── excel_processor.py           # Excel and CSV normalization
-│   └── pdf_processor.py             # Keyword-based PDF normalization
+│   └── pdf_extract.py               # PDF reader (table and keyword-line schemes), CLI and GUI
 ├── gui/                             # Web GUI (RM-SPRINT), see gui/README.md
 ├── requirement_documents/           # Your own input documents (ignored by git)
 └── output/                          # Generated outputs, normalized intermediates, trace exports

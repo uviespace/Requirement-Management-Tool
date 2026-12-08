@@ -198,7 +198,7 @@ gui/
 ├── rm_sprint/
 │   ├── main.py              # FastAPI app, routers, static files
 │   ├── config.py            # settings from environment variables
-│   ├── rm_bridge.py         # imports RM as a library; turns RM's CLI prompts into errors
+│   ├── rm_bridge.py         # imports RM as a library (incl. its PDF reader); turns RM's CLI prompts into errors
 │   ├── database.py          # SQLAlchemy engine and session
 │   ├── models.py            # Project, Document, Requirement, RequirementLink, ...
 │   ├── routers/
@@ -209,7 +209,6 @@ gui/
 │   │   └── glossary.py      # glossary import and lookup
 │   ├── services/
 │   │   ├── importer.py      # upload → inspect → RM processor → database sync with diffing
-│   │   ├── pdf_extract.py   # PDF page rendering, table and keyword-line readout
 │   │   ├── tracing.py       # flowdown trace, traced values, review lists for Resolve
 │   │   ├── vocabulary.py    # rollup rule and output vocabulary
 │   │   ├── rules.py         # consistency rules applied on every write

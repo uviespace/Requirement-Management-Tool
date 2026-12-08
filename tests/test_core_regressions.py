@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from processors.excel_processor import ExcelProcessor
-from processors.pdf_processor import PDFProcessor
+from processors.pdf_extract import PDFProcessor
 from utils.base_processor import Requirement
 from utils.cache import FileCache
 from utils.text_processing import clean_cell_value
@@ -150,29 +150,33 @@ def test_1_7_eof_or_ctrl_c_at_a_prompt_aborts_and_is_not_cached(tmp_path, monkey
     assert "column_mappings" not in cache.get_choices(str(src))
 
 
-def test_1_8_pdf_page_start_is_not_cut(tmp_path):
+def _keyword_pdf(path, pages):
+    """A PDF in the keyword-line layout, one page per text."""
     pymupdf = pytest.importorskip("pymupdf")
-    pdf = tmp_path / "spec.pdf"
     doc = pymupdf.open()
-    for n in (1, 2):
-        doc.new_page().insert_text(
-            (72, 72),
-            f"ID : APP-00{n}\nObject Type : Requirement\n"
-            f"The software shall do thing {n}.\nCompliance Comment : none",
-        )
-    doc.save(pdf)
+    for text in pages:
+        doc.new_page().insert_text((72, 72), text)
+    doc.save(path)
     doc.close()
+    return path
+
+
+def test_1_8_pdf_page_start_is_not_cut(tmp_path):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        f"ID : APP-00{n}\nObject Type : Requirement\n"
+        f"The software shall do thing {n}.\nCompliance Comment : none"
+        for n in (1, 2)
+    ])
     reqs = PDFProcessor(cache=None).extract_requirements(pdf)
     assert [r.requirement_id for r in reqs] == ["APP-001", "APP-002"]
 
 
-def test_1_9_pdf_keyword_inside_a_line_is_not_a_field():
-    req = PDFProcessor(cache=None)._parse_requirement_block([
-        "ID : APP-001",
-        "Object Type : Requirement",
-        "The APID : 0x1A3 shall be used.",
-        "Compliance Comment : none",
+def test_1_9_pdf_keyword_inside_a_line_is_not_a_field(tmp_path):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\n"
+        "The APID : 0x1A3 shall be used.\nCompliance Comment : none"
     ])
+    [req] = PDFProcessor(cache=None).extract_requirements(pdf)
     assert req.requirement_id == "APP-001"
     assert req.definition == "The APID : 0x1A3 shall be used."
 

@@ -77,19 +77,6 @@ def clean_column(values, column):
     return values.apply(clean_cell_value, keep_controls=column in VERDICT_COLUMNS)
 
 
-def normalize_whitespace(text):
-    """
-    Normalize whitespace in text (collapse multiple spaces, trim).
-    
-    Args:
-        text: Input text
-        
-    Returns:
-        Text with normalized whitespace
-    """
-    return re.sub(r'\s+', ' ', text.strip())
-
-
 def reformat_itemize_in_text(text: str) -> str:
     """Find and reformat all \\begin{itemize}...\\end{itemize} blocks in a text string."""
     blocks = _extract_itemize_blocks(text)

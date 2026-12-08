@@ -51,13 +51,14 @@ def rm() -> types.SimpleNamespace:
     global _rm
     if _rm is None:
         _ensure_rm_on_path()
-        from processors import ExcelProcessor
+        from processors import ExcelProcessor, pdf_extract
         from utils import COLUMN_MAPPING, COLUMNS, FileCache
         from utils.io_helpers import csvsimple_rows, read_table
         from utils.tracer.loader import is_marked_deleted, looks_like_id, norm_id, parent_ids
 
         _rm = types.SimpleNamespace(
             ExcelProcessor=ExcelProcessor,
+            pdf_extract=pdf_extract,  # the PDF reader (page images, table / keyword-line schemes)
             FileCache=FileCache,
             COLUMNS=list(COLUMNS),
             COLUMN_MAPPING=dict(COLUMN_MAPPING),

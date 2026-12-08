@@ -255,13 +255,11 @@ def inspect_pdf(path: Path, pdf_settings: dict) -> Inspection:
     Mirrors inspect_file's excel/csv path so a PDF, once its page range/crop/scheme
     are confirmed, reaches the same column-mapping screen the same way.
     """
-    from .pdf_extract import extract as pdf_extract_rows
-
     lib = rm()
-    columns, rows = pdf_extract_rows(path, pdf_settings)
+    columns, rows = lib.pdf_extract.extract(path, pdf_settings)
 
     # A PDF's raw column "name" is really just whatever the table's cell
-    # detector split off — see services/pdf_extract.py's _join_wrapped for one
+    # detector split off — see processors/pdf_extract.py's _join_wrapped for one
     # way a header can come out cosmetically mangled ("n Justification") while
     # every actual value in the column is fine. The mapping screen can't ask
     # someone to trust a label like that, so it gets a few real values instead.
@@ -361,15 +359,12 @@ def run_import(
     kind = detect_kind(path)
 
     if kind == "pdf":
-        # Native extraction (services/pdf_extract.py), not RM's PDFProcessor —
-        # that scanner only recognizes one exact layout none of the real source
-        # PDFs use. The chosen column mapping is applied by hand here since
+        # The core's PDF reader with the scheme, crop and labels chosen on
+        # screen. The chosen column mapping is applied by hand here since
         # nothing downstream of this (normalize_dataframe etc.) runs for PDFs.
-        from .pdf_extract import extract as pdf_extract_rows
-
         lib = rm()
         settings_dict = json.loads(pdf_settings) if pdf_settings else {}
-        columns, extracted = pdf_extract_rows(path, settings_dict)
+        columns, extracted = lib.pdf_extract.extract(path, settings_dict)
 
         # Mirrors the non-pdf branch below: an explicit choice wins, otherwise
         # fall back to RM's alias table — import_mapping.html only emits a
