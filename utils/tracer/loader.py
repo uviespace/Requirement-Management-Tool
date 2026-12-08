@@ -69,6 +69,18 @@ def looks_like_id(token: str) -> bool:
     return segments[0].isalpha() if len(segments) > 1 else segments[0][0].isalpha()
 
 
+# A source withdraws a requirement in the row itself rather than removing it.
+DELETED_MARKER_COLUMNS = ("Title", "Definition", "Notes")
+_DELETED_MARKER = re.compile(r"(?i)\s*(\[deleted\]|deleted\b)")
+
+
+def is_marked_deleted(values) -> bool:
+    """Does the row say the requirement is withdrawn? One rule for CLI and GUI:
+    its Title, Definition or Notes, stripped, starts with "[DELETED]" or the
+    word "deleted" (any case). A mention anywhere else is prose."""
+    return any(_DELETED_MARKER.match(values.get(col) or "") for col in DELETED_MARKER_COLUMNS)
+
+
 def load_requirements(
     filepath: str,
     sheet: Optional[str],
@@ -158,19 +170,7 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
     df["_req_ids"] = df["RequirementID"].map(requirement_ids)
     df["ParentID"] = df["ParentID"].map(lambda cell: "\n".join(parent_ids(cell)))
 
-    # Detect rows containing "deleted" in any column (except UpdatesMade, Definition)
-    df["_deleted"] = df[COLUMNS].apply(
-        lambda row: next(
-            (
-                col
-                for col in COLUMNS
-                if "deleted" in str(row[col]).lower()
-                and col not in ("UpdatesMade", "Definition")
-            ),
-            "",
-        ),
-        axis=1,
-    )
+    df["_deleted"] = [is_marked_deleted(row) for row in df[COLUMNS].to_dict("records")]
 
     # One row per ID (a multi-ID cell shares its row); rows without an ID go
     req_df = df.explode("_req_ids").dropna(subset=["_req_ids"]).set_index("_req_ids")
@@ -199,7 +199,7 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
         )
         entries.append({
             "requirement": req,
-            "deleted": row["_deleted"],
+            "deleted": bool(row["_deleted"]),
             "label": label,
         })
 

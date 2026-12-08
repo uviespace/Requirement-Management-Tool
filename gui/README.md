@@ -52,7 +52,8 @@ A typical session:
 - **Re-import** of a new revision diffs the file field by field against the
   database. Changed fields are versioned, and requirements that vanished are
   marked deleted, never dropped. Rows the source itself marks as deleted
-  (Notes or Definition starting with "deleted") are treated the same way.
+  (Title, Definition or Notes starting with "[DELETED]" or "deleted") are
+  treated the same way.
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.

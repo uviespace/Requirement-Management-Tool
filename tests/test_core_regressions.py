@@ -447,3 +447,21 @@ def test_4b_2_prefixed_reference_is_its_trailing_identifier(tmp_path):
     # resolves when the set has it (separators ignored), else one external parent
     assert _tracer({"L0": [("IRD_2001", "")], "L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {0: "IRD_2001"}
     assert _tracer({"L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {-1: "IRD-2001"}
+
+
+def test_4b_7_one_deleted_marker_rule(tmp_path):
+    """Deleted when Title, Definition or Notes, stripped, starts with "[DELETED]"
+    or the word "deleted" (any case). The loader used to match "deleted"
+    anywhere in any column except Definition."""
+    src = _csv(
+        tmp_path / "d.csv",
+        "RequirementID;ParentID;Title;Definition;Notes;Remarks\n"
+        "T;;[DELETED];text;;\n"
+        "D;;t;Deleted, moved to R-9;;\n"
+        "N;;t;text; deleted;\n"
+        "MID;;t;text;to be deleted later;\n"
+        "REM;;t;text;;deleted\n"
+        "WORD;;t;text;deletedness;\n",
+    )
+    deleted = {e["requirement"].requirement_id: e["deleted"] for e in load_requirements(str(src), None, "L")}
+    assert deleted == {"T": True, "D": True, "N": True, "MID": False, "REM": False, "WORD": False}

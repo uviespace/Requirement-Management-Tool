@@ -52,18 +52,11 @@ FLAGGED_VALUE_COLUMNS = ("Compliance", "Applicability")
 _CONTROL_RE = re.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f\\u200b-\\u200f\\ufeff]")
 _WHITESPACE_RUN_RE = re.compile(r"\s+")
 
-# A source document withdraws a requirement by saying so in the row itself
-# rather than removing it: "deleted" in the Notes cell of the DOORS workbooks
-# (all 216 withdrawn OBC rows, 145 GNC ones), or a Definition reading
-# "Deleted, moved to R-XYZ-0099" in the UVIE software csv files. Only a leading
-# "deleted" counts — a note that merely mentions a deletion somewhere is prose.
-DELETED_MARKER_COLUMNS = ("Notes", "Definition")
-_DELETED_MARKER_RE = re.compile(r"^\s*deleted\b", re.IGNORECASE)
-
-
 def is_marked_deleted(values: dict) -> bool:
-    """Does the source row itself say this requirement is withdrawn?"""
-    return any(_DELETED_MARKER_RE.match(values.get(col) or "") for col in DELETED_MARKER_COLUMNS)
+    """Does the source row itself say this requirement is withdrawn? The
+    core's rule (utils/tracer/loader.is_marked_deleted), shared with the CLI:
+    Title, Definition or Notes starts with "[DELETED]" or the word "deleted"."""
+    return rm().is_marked_deleted(values)
 
 
 def has_special_chars(value: str) -> bool:

@@ -534,3 +534,11 @@ def test_a_self_reference_is_a_same_level_reference_not_prose(db, seed_project, 
     assert [(r.child, r.parent, r.same_document) for r in same_level_parent_refs(db, project)] == [
         (req, req, True)
     ]
+
+
+# ------------------------------------- 4b-4 one deleted-marker rule (the core's)
+
+def test_a_deleted_title_marks_the_requirement_deleted():
+    assert importer.is_marked_deleted({"Title": " [DELETED]"})
+    assert importer.is_marked_deleted({"Title": "Deleted"})
+    assert not importer.is_marked_deleted({"Title": "Undeleted items", "Remarks": "deleted"})

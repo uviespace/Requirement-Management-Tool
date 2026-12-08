@@ -301,9 +301,9 @@ All trace inputs must follow the 18-column standardised schema. Missing columns 
 
 Important behaviors:
 
-- `ParentID` may contain space-separated parent identifiers.
+- `ParentID` may contain several parent identifiers, separated by spaces, `,` or `;`. A parent matches a loaded requirement exactly, or ignoring case and separators where that is unambiguous (`dpu-0003` names `DPU-0003`). `EID-A IRD 2001` names `IRD-2001`. Text that names no requirement and is not identifier-shaped ("See operations concept") is not traced; a WARNING names the requirement.
 - `RequirementID` may contain space-separated identifiers and is split into separate logical entries.
-- Rows containing the word `deleted` in most fields are flagged and tagged as deleted in trace output.
+- A requirement whose Title, Definition or Notes starts with `[DELETED]` or the word `deleted` is tagged as deleted in trace output.
 - Tracing builds ancestry upward through `child -> parent` relationships and groups ancestors by hierarchy level.
 - Extra-link sources are matched into existing ancestry paths after the main hierarchy is built.
 - Default output is filtered to leaf requirements unless `--no-filter` is used.

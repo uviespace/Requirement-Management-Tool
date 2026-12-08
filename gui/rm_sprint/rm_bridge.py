@@ -54,7 +54,7 @@ def rm() -> types.SimpleNamespace:
         from processors import ExcelProcessor, PDFProcessor
         from utils import COLUMN_MAPPING, COLUMNS, FileCache
         from utils.io_helpers import csvsimple_rows, read_table
-        from utils.tracer.loader import looks_like_id, norm_id, parent_ids
+        from utils.tracer.loader import is_marked_deleted, looks_like_id, norm_id, parent_ids
 
         _rm = types.SimpleNamespace(
             ExcelProcessor=ExcelProcessor,
@@ -68,6 +68,7 @@ def rm() -> types.SimpleNamespace:
             parent_ids=parent_ids,
             norm_id=norm_id,
             looks_like_id=looks_like_id,
+            is_marked_deleted=is_marked_deleted,
         )
     return _rm
 
