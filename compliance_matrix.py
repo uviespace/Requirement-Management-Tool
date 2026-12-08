@@ -187,14 +187,13 @@ def run(
     normalized_dir: str | None,
     fmt: str,
 ) -> None:
-    config = load_config(cfg_path)
-    cfg_dir = Path(cfg_path).resolve().parent
+    config = load_config(cfg_path)  # output_dir resolved against the cfg's folder
 
     # Resolve ancestry path: CLI arg > [export] section > default
     if ancestry_path:
         anc_path = Path(ancestry_path)
     else:
-        anc_path = cfg_dir / config.output_dir / config.export_xlsx
+        anc_path = Path(config.output_dir) / config.export_xlsx
     if not anc_path.exists():
         sys.exit(f"Ancestry file not found: {anc_path}")
 
@@ -202,14 +201,14 @@ def run(
     norm_dir = (
         Path(normalized_dir)
         if normalized_dir
-        else cfg_dir / config.output_dir / "normalized_for_trace"
+        else Path(config.output_dir) / "normalized_for_trace"
     )
 
     # Resolve output dir
     out_dir = (
         Path(output_dir)
         if output_dir
-        else cfg_dir / config.output_dir / "compliance"
+        else Path(config.output_dir) / "compliance"
     )
 
     print(f"Ancestry       : {anc_path}")

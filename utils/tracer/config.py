@@ -19,7 +19,11 @@ class SourceEntry:
 
 @dataclass
 class TracerConfig:
-    """All settings parsed from a .cfg file."""
+    """All settings parsed from a .cfg file.
+
+    load_config resolves output_dir and source paths against the cfg file's
+    own folder, so they do not depend on the working directory.
+    """
     output_dir: str = "output"
     sources: List[SourceEntry] = field(default_factory=list)
     hierarchy: List[str] = field(default_factory=list)
@@ -34,7 +38,8 @@ def load_config(cfg_path: str) -> TracerConfig:
     if not cfg_path.exists():
         raise FileNotFoundError(f"Config file not found: {cfg_path}")
 
-    parser = configparser.ConfigParser()
+    # No interpolation: '%' is literal (a path may contain '%20')
+    parser = configparser.ConfigParser(interpolation=None)
     parser.optionxform = str  # preserve key case
     parser.read(cfg_path)
 
@@ -45,6 +50,7 @@ def load_config(cfg_path: str) -> TracerConfig:
     if parser.has_section("general"):
         config.output_dir = parser.get("general", "output_dir", fallback="output")
         config.debug = parser.getboolean("general", "debug", fallback=False)
+    config.output_dir = str((base_dir / config.output_dir).resolve())
 
     # [sources]
     if parser.has_section("sources"):
@@ -106,6 +112,16 @@ def _validate_config(config: TracerConfig) -> None:
         raise ValueError("No [sources] defined in config file.")
     if not config.hierarchy:
         raise ValueError("No [hierarchy] order defined in config file.")
+    # Per-source files (normalized, compliance) are named after the label slug
+    seen: Dict[str, str] = {}
+    for entry in config.sources + config.extra_links:
+        stem = slugify_label(entry.label)
+        if stem in seen:
+            raise ValueError(
+                f"Labels '{seen[stem]}' and '{entry.label}' both give the file "
+                f"name '{stem}'; use labels that differ in letters or digits."
+            )
+        seen[stem] = entry.label
 
 
 def slugify_label(label: str) -> str:

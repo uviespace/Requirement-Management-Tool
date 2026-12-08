@@ -18,7 +18,10 @@ from utils.text_processing import clean_cell_value
 from utils.tracer.loader import load_requirements
 from utils.tracer.tracer import RequirementsTracer
 import compliance_matrix
+from requirements_processor import process_from_config
 from requirements_tracer import run_trace
+from utils.io_helpers import read_table
+from utils.tracer.pipeline import run_normalize_and_trace, write_generated_trace_config
 from utils.tracer.config import load_config
 
 
@@ -272,6 +275,18 @@ def test_1_13_split_back_matches_the_tracers_ids(tmp_path):
     assert matrices["L0"]["RequirementID"].tolist() == ["TOP-1"]
 
 
+def test_1_14_manage_config_applies_the_id_template(tmp_path, skip_prompts):
+    _csv(tmp_path / "raw.csv", "Cat;N;ParentID;Title\nGEN;1;;First\n")
+    cfg = tmp_path / "m.cfg"
+    cfg.write_text(
+        "[general]\noutput_dir = out\n[sources]\nRaw = raw.csv\n"
+        "[hierarchy]\norder = Raw\n[transforms]\nRaw = R-{Cat}-{N}\n"
+    )
+    assert process_from_config(cfg, cache=FileCache(cache_dir=tmp_path / "cache")) == 0
+    out = read_table(tmp_path / "out" / "raw_normalized.xlsx")
+    assert out["RequirementID"].tolist() == ["R-GEN-1"]
+
+
 def test_1_15_trace_output_does_not_depend_on_the_hash_seed():
     root = Path(__file__).resolve().parents[1]
     outputs = {
@@ -299,6 +314,20 @@ def test_1_16_parent_ids_split_on_semicolons_and_keep_words_inside_ids(tmp_path)
     assert entry["requirement"].parent_id == "SYS-or-02\nSYS-01\nSYS-03\nthe-SYS-04"
 
 
+def test_1_17_percent_signs_in_config_values(tmp_path):
+    src_dir = tmp_path / "with%20space"
+    src_dir.mkdir()
+    src = _csv(src_dir / "a.csv", "RequirementID;ParentID\nA;\n").resolve()
+    cfg = tmp_path / "p.cfg"
+    cfg.write_text("[sources]\nA = with%20space/a.csv\n[hierarchy]\norder = A\n")
+    config = load_config(str(cfg))
+    assert config.sources[0].filepath == str(src)
+
+    generated = tmp_path / "gen" / "g.cfg"
+    write_generated_trace_config(generated, config)
+    assert load_config(str(generated)).sources[0].filepath == str(src)
+
+
 def test_1_18_numeric_header_does_not_crash(tmp_path, skip_prompts):
     xlsx = tmp_path / "hdr.xlsx"
     pd.DataFrame({"RequirementID": ["A"], 2024: ["x"]}).to_excel(xlsx, index=False)
@@ -317,3 +346,41 @@ def test_1_20_multi_sheet_workbook_needs_a_sheet_name(tmp_path):
         load_requirements(str(xlsx), None, "L")
     entries = load_requirements(str(xlsx), "Two", "L")
     assert [e["requirement"].requirement_id for e in entries] == ["B"]
+
+
+
+def test_1_21a_output_dir_is_relative_to_the_config_file(tmp_path, monkeypatch):
+    sub = tmp_path / "cfgdir"
+    sub.mkdir()
+    _csv(sub / "a.csv", "RequirementID;ParentID\nA;\n")
+    cfg = sub / "c.cfg"
+    cfg.write_text("[general]\noutput_dir = out\n[sources]\nA = a.csv\n[hierarchy]\norder = A\n")
+    monkeypatch.chdir(tmp_path)
+    assert run_trace(load_config(str(cfg))) == 0
+    assert (sub / "out" / "ancestry_trace.xlsx").exists()
+    assert not (tmp_path / "out").exists()
+
+
+def test_1_21b_labels_that_share_a_file_name_are_rejected(tmp_path):
+    cfg = tmp_path / "c.cfg"
+    cfg.write_text(
+        "[sources]\nLevel 1 = a.csv\nLevel-1 = b.csv\n[hierarchy]\norder = Level 1, Level-1\n"
+    )
+    with pytest.raises(ValueError, match="Level 1.*Level-1"):
+        load_config(str(cfg))
+
+
+def test_1_21c_pipeline_normalizes_each_source_with_its_own_template(
+    tmp_path, monkeypatch, skip_prompts
+):
+    _csv(tmp_path / "raw.csv", "Cat;N;ParentID\nGEN;1;\n")
+    cfg = tmp_path / "p.cfg"
+    cfg.write_text(
+        "[general]\noutput_dir = out\n[sources]\nA = raw.csv\nB = raw.csv\n"
+        "[hierarchy]\norder = A, B\n[transforms]\nA = A-{N}\nB = B-{N}\n"
+    )
+    monkeypatch.chdir(tmp_path)  # FileCache() writes .cache/ into the cwd
+    run_normalize_and_trace(cfg)
+    normalized = tmp_path / "out" / "normalized_for_trace"
+    assert read_table(normalized / "a_normalized.xlsx")["RequirementID"].tolist() == ["A-1"]
+    assert read_table(normalized / "b_normalized.xlsx")["RequirementID"].tolist() == ["B-1"]
