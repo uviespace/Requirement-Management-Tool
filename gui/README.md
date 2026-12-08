@@ -36,8 +36,8 @@ A typical session:
 
 ### Import
 
-- **Formats**: xlsx / xls / xlsm, csv, pdf. A `.csv` file is expected
-  semicolon-separated (DOORS convention). A `.csv_SEMICOLON` file is read with
+- **Formats**: xlsx / xls / xlsm, csv, pdf. A `.csv` file may be separated by
+  `;`, `,` or tabs, in UTF-8 or cp1252. A `.csv_SEMICOLON` file is read with
   brace-delimited fields, the format LaTeX's `csvsimple` reads.
 - **Sheet and column mapping** happen in the browser. Columns RM recognises
   are mapped automatically, so the form only asks about the rest. The choices
@@ -52,7 +52,8 @@ A typical session:
 - **Re-import** of a new revision diffs the file field by field against the
   database. Changed fields are versioned, and requirements that vanished are
   marked deleted, never dropped. Rows the source itself marks as deleted
-  (Notes or Definition starting with "deleted") are treated the same way.
+  (Title, Definition or Notes starting with "[DELETED]" or "deleted") are
+  treated the same way.
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.

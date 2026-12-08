@@ -77,7 +77,7 @@ def set_superseded(db: Session, document: Document, successor: Document | None, 
         # row that was absent from the last re-import comes back too — until the
         # next import of the document, which settles it.
         elif successor is None and req.status == "deleted" and not is_marked_deleted(
-            {"Notes": req.notes, "Definition": req.definition}
+            {"Title": req.title, "Notes": req.notes, "Definition": req.definition}
         ):
             record_change(db, req, "Status", "deleted", "active", source=source,
                           note="document no longer superseded")

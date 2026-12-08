@@ -310,7 +310,7 @@ def resolve_same_level_table(db: Session, project: Project, params) -> Table:
             _titled(ref.child),
             "same document" if ref.same_document else "same level",
         ]
-        for ref in same_level_parent_refs(db, project, links=links)
+        for ref in same_level_parent_refs(db, project, links=links, reqs=_reqs)
     ]
     header = ["Requirement", "Document", "Names as parent", "Parent document", "Definition", "Level"]
     return Table("resolve_same_level_references", header, rows)

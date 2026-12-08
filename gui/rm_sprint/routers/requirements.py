@@ -591,7 +591,7 @@ def resolve_view(project_slug: str, request: Request, db: Session = Depends(get_
             "open_count": sum(len(g.unreviewed) for g in groups),
             "parents": parents,
             "special_values": special_char_values(db, project, reqs=reqs),
-            "same_level": same_level_parent_refs(db, project, links=links),
+            "same_level": same_level_parent_refs(db, project, links=links, reqs=reqs),
             "lost": lost_parent_refs(db, project, reqs=reqs, links=links),
         },
     )

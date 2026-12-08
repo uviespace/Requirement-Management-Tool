@@ -141,11 +141,20 @@ def test_no_unexpected_leaf_rows(run):
     assert sorted(set(run["trace"]) - set(EXPECTED_TRACE)) == []
 
 
-@pytest.mark.parametrize("req_id", list(FINDINGS["warnings"]))
-def test_warning_names_the_requirement(run, req_id):
+@pytest.mark.parametrize("req_id, kind", list(FINDINGS["warnings"].items()))
+def test_warning_names_the_requirement(run, req_id, kind):
     """Duplicates, ParentID prose and line breaks in short values are reported,
-    never silently resolved: a WARNING log record names the requirement."""
+    never silently resolved: a WARNING log record names the requirement and
+    says which of the three it is."""
     assert run["error"] is None, f"pipeline failed: {run['error']!r}"
-    assert any(req_id in record.getMessage() for record in run["records"]), (
-        f"no warning names {req_id} ({FINDINGS['warnings'][req_id]})"
-    )
+    assert any(
+        req_id in record.getMessage() and kind in record.getMessage().lower()
+        for record in run["records"]
+    ), f"no '{kind}' warning names {req_id}"
+
+
+@pytest.mark.parametrize("req_id, remarks", list(FINDINGS["remarks"].items()))
+def test_rationale_is_mapped_to_remarks(run, req_id, remarks):
+    """INS's "Rationale" column has no alias; the mapping answer sends it to Remarks."""
+    assert run["error"] is None, f"pipeline failed: {run['error']!r}"
+    assert [row["Remarks"] for row in run["trace"].get(req_id, [])] == [remarks]

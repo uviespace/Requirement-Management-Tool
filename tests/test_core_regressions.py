@@ -275,7 +275,8 @@ def test_1_13_split_back_matches_the_tracers_ids(tmp_path):
         },
     )
     rows = dict(zip(matrices["L1"]["RequirementID"], matrices["L1"]["Definition"]))
-    assert rows == {"EID-A-IRD-1234": "first", "R-1": "shared", "R-2": "shared"}
+    # keyed by the trailing identifier, as a reference "EID-A IRD 1234" names it (4b ruling)
+    assert rows == {"IRD-1234": "first", "R-1": "shared", "R-2": "shared"}
     assert matrices["L0"]["RequirementID"].tolist() == ["TOP-1"]
 
 
@@ -388,3 +389,172 @@ def test_1_21c_pipeline_normalizes_each_source_with_its_own_template(
     normalized = tmp_path / "out" / "normalized_for_trace"
     assert read_table(normalized / "a_normalized.xlsx")["RequirementID"].tolist() == ["A-1"]
     assert read_table(normalized / "b_normalized.xlsx")["RequirementID"].tolist() == ["B-1"]
+
+
+# ── Task 4b: integration bugs found by the DEMO example set ─────────────────
+
+def test_4b_A_csvsimple_braces_group_a_field(tmp_path):
+    """A .csv_SEMICOLON file is csvsimple's format: braces group a field that
+    holds the separator. Read as RFC 4180, the row was dropped (ParserError)."""
+    src = _csv(
+        tmp_path / "sw.csv_SEMICOLON",
+        "RequirementID;ParentID;Definition\n"
+        "A;P;{one; two}\n"
+        'B;P;{Count the "squash count"}\n'
+        "C;;plain\n",
+    )
+    df = read_table(src)
+    assert df["Definition"].tolist() == ["one; two", 'Count the "squash count"', "plain"]
+    assert df["ParentID"].tolist() == ["P", "P", ""]
+
+
+def test_4b_B_a_case_variant_of_an_id_resolves():
+    """ParentID "dpu-0003" names DPU-0003 (the GUI's matching: case and separators ignored)."""
+    tracer = _tracer({"L0": [("DPU-0003", "")], "L1": [("SW-1", "dpu-0003"), ("SW-2", "DPU_0003")]})
+    ancestry = tracer.trace()
+    assert ancestry["L1"]["SW-1"] == {0: "DPU-0003"}
+    assert ancestry["L1"]["SW-2"] == {0: "DPU-0003"}
+
+
+def test_4b_C_self_reference_and_cycle_members_stay_leaves():
+    """DPU-8 names itself, A and B name each other: all three used to vanish
+    (each was in its own ancestry, so filter_redundant counted it covered)."""
+    tracer = _tracer({
+        "L0": [("P-1", "")],
+        "L1": [("DPU-8", "DPU-8 P-1"), ("A", "P-1 B"), ("B", "A")],
+    })
+    ancestry = tracer.trace()
+    assert ancestry["L1"]["DPU-8"] == {0: "P-1"}
+    assert ancestry["L1"]["A"] == {1: "B", 0: "P-1"}
+    assert ancestry["L1"]["B"] == {1: "A", 0: "P-1"}
+    assert set(tracer.filter_redundant(ancestry)[1]) == {"DPU-8", "A", "B"}
+
+
+def test_4b_1_prose_in_parent_id_is_reported_not_traced(caplog):
+    tracer = _tracer({"L0": [("1001", "")], "L1": [("R-1", "See operations concept 1001 SRD-7")]})
+    with caplog.at_level(logging.WARNING):
+        ancestry = tracer.trace()
+    assert ancestry["L1"]["R-1"] == {0: "1001", -1: "SRD-7"}
+    [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
+    assert "not an identifier" in record.getMessage()
+    assert "See operations concept" in record.getMessage()
+
+
+def test_4b_2_prefixed_reference_is_its_trailing_identifier(tmp_path):
+    from utils.tracer.loader import parent_ids
+
+    assert parent_ids("EID-A IRD 2001; SRD-1") == ["IRD-2001", "SRD-1"]
+    # resolves when the set has it (separators ignored), else one external parent
+    assert _tracer({"L0": [("IRD_2001", "")], "L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {0: "IRD_2001"}
+    assert _tracer({"L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {-1: "IRD-2001"}
+
+
+def test_4b_7_one_deleted_marker_rule(tmp_path):
+    """Deleted when Title, Definition or Notes, stripped, starts with "[DELETED]"
+    or the word "deleted" (any case). The loader used to match "deleted"
+    anywhere in any column except Definition."""
+    src = _csv(
+        tmp_path / "d.csv",
+        "RequirementID;ParentID;Title;Definition;Notes;Remarks\n"
+        "T;;[DELETED];text;;\n"
+        "D;;t;Deleted, moved to R-9;;\n"
+        "N;;t;text; deleted;\n"
+        "MID;;t;text;to be deleted later;\n"
+        "REM;;t;text;;deleted\n"
+        "WORD;;t;text;deletedness;\n",
+    )
+    deleted = {e["requirement"].requirement_id: e["deleted"] for e in load_requirements(str(src), None, "L")}
+    assert deleted == {"T": True, "D": True, "N": True, "MID": False, "REM": False, "WORD": False}
+
+
+def test_4b_6_line_break_in_a_short_value_is_kept_and_reported(tmp_path, caplog):
+    src = _csv(
+        tmp_path / "c.csv",
+        'RequirementID;ParentID;Applicability;Compliance\nR-1;;Y;"C\nC"\nR-2;;"Y\x0b";C\nR-3;;Y;C\n',
+    )
+    with caplog.at_level(logging.WARNING):
+        entries = load_requirements(str(src), None, "L")
+    assert entries[0]["requirement"].compliance == "C\nC"
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("R-1" in m and "line break" in m and "Compliance" in m for m in messages)
+    assert any("R-2" in m and "Applicability" in m for m in messages)
+    assert not any("R-3" in m for m in messages)
+
+
+# ── Task 4b fix round 1 ──────────────────────────────────────────────────────
+
+def test_4b_6_the_pipeline_keeps_and_reports_control_characters_in_verdicts(
+    tmp_path, monkeypatch, skip_prompts, caplog
+):
+    """The normalizer stripped C\x07 to C before the tracer could report it, and
+    xlsx (the pipeline's intermediate and trace format) cannot hold \x07 at all:
+    the value now travels as OOXML's _x0007_ and is read back as written. Edge
+    whitespace is trimmed as before, silently: "C\n" is C."""
+    _csv(
+        tmp_path / "raw.csv",
+        "RequirementID;ParentID;Applicability;Compliance;Definition\n"
+        "R-1;;Y;C\x07NC;one\x07\n"
+        'R-2;;"Y\nN";C;two\n'
+        'R-3;;" Y\t";"C\n";three\n',
+    )
+    cfg = tmp_path / "p.cfg"
+    cfg.write_text(
+        "[general]\noutput_dir = out\n[sources]\nA = raw.csv\n"
+        "[hierarchy]\norder = A\n[export]\nancestry_xlsx = trace.xlsx\n"
+    )
+    monkeypatch.chdir(tmp_path)  # FileCache() writes .cache/ into the cwd
+    with caplog.at_level(logging.WARNING):
+        run_normalize_and_trace(cfg)
+
+    normalized = read_table(tmp_path / "out" / "normalized_for_trace" / "a_normalized.xlsx")
+    assert normalized["Compliance"].tolist() == ["C\x07NC", "C", "C"]
+    assert normalized["Applicability"].tolist() == ["Y", "Y\nN", "Y"]
+    assert normalized["Definition"].tolist() == ["one", "two", "three"]  # free text: still cleaned
+    trace = read_table(tmp_path / "out" / "trace.xlsx").set_index("RequirementID")
+    assert trace.loc["R-1", "Compliance"] == "C\x07NC"
+    messages = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("R-1" in m and "Compliance" in m and "control character" in m for m in messages)
+    assert any("R-2" in m and "Applicability" in m for m in messages)
+    assert not any("R-3" in m for m in messages)
+
+
+@pytest.mark.parametrize("token", ["1001", "2001", "L1-SYS-001", "S1-REQ-1", "R-XYZ-1.0/A",
+                                   "R_FGS_0100", "RGNC00002", "SYS:12", "5.2"])
+def test_4b_id_shape_is_a_digit_and_id_characters(token):
+    from utils.tracer.loader import looks_like_id
+
+    assert looks_like_id(token)
+
+
+@pytest.mark.parametrize("token", ["TBD", "R-GNC-", "Figure", "EID-A", "(see", "1)", "N/A", "see"])
+def test_4b_a_token_without_a_digit_or_with_other_characters_is_prose(token):
+    from utils.tracer.loader import looks_like_id
+
+    assert not looks_like_id(token)
+
+
+def test_4b_unresolved_numeric_ids_are_external_parents_not_prose(caplog):
+    with caplog.at_level(logging.WARNING):
+        ancestry = _tracer({"L1": [("R-1", "2001 L1-SYS-001 SRD-7")]}).trace()
+    assert set(ancestry["L1"]["R-1"][-1].split("\n")) == {"2001", "L1-SYS-001", "SRD-7"}
+    assert not any("R-1" in r.getMessage() for r in caplog.records)
+
+
+def test_4b_a_cell_with_prose_is_reported_whole_and_its_ids_still_traced(caplog):
+    """Accepted cost of the ruling: the bare number in "see section 5" becomes an
+    external parent, and the warning shows the whole cell so the user sees why."""
+    with caplog.at_level(logging.WARNING):
+        ancestry = _tracer({"L0": [("ALPHA", "")], "L1": [("R-1", "see section 5 alpha")]}).trace()
+    assert ancestry["L1"]["R-1"] == {0: "ALPHA", -1: "5"}  # a known ID needs no digit
+    [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
+    assert "not an identifier" in record.getMessage()
+    assert "see section 5 alpha" in record.getMessage()
+
+
+def test_4b_only_an_id_shaped_trailing_identifier_strips_the_prefix():
+    from utils.tracer.loader import parent_ids, requirement_ids
+
+    assert parent_ids("EID-A IRD 2001") == ["IRD-2001"]
+    assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
+    assert parent_ids("EID-A Section 5") == ["EID-A", "Section", "5"]
+    assert requirement_ids("EID-A IRD 2001") == ["IRD-2001"]

@@ -10,3 +10,4 @@ DPU-0007;INS-0007;Memory protection;The DPU shall protect the mass memory with a
 DPU-0008;INS-0007 DPU-0008;Memory scrubbing;The DPU shall scrub the mass memory at least once per hour.;T;
 DPU-0009;INS-0002;Link termination;The DPU shall terminate each data link with 100 Ω ± 10 % differential impedance.;I;
 DPU-OR-01;INS-0002;Recorder fill level;The DPU shall keep the on-board recorder fill level below 90 %.;T;
+DPU-0010;INS-0002;Recorder partitions;Deleted: the recorder is no longer partitioned.;I;

@@ -14,7 +14,11 @@ log = logging.getLogger(__name__)
 # Column aliases used when raw CSV columns don't match the DOORS schema names.
 _CSV_ALIASES = {k: v for k, v in COLUMN_MAPPING.items()}
 
-_EID = re.compile(r"(?i)\bEID-A\s+IRD\s+(\d+)\b")
+# "EID-A IRD 2001": a reference prefixed by the document that holds it. The
+# requirement is the trailing identifier, its separator a space: IRD-2001.
+# Only a document code (capitals) and a whole number count, so prose such as
+# "EID-A section 5.2" is left alone.
+_PREFIXED = re.compile(r"\b(?i:EID-A)\s+([A-Z]+)\s+(\d+)(?![\w./:-])")
 _PRD_TBD = re.compile(r"\(PRD\s+TBD\)")
 _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 
@@ -22,21 +26,63 @@ _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 def requirement_ids(cell: str) -> List[str]:
     """The RequirementIDs in one cell, as the tracer keys them.
 
-    "EID-A IRD 1234" is one ID (EID-A-IRD-1234); otherwise whitespace
-    separates several IDs sharing one row.
+    "EID-A IRD 1234" is one ID (IRD-1234); otherwise whitespace separates
+    several IDs sharing one row.
     """
-    return _EID.sub(r"EID-A-IRD-\1", cell).split()
+    return _PREFIXED.sub(r"\1-\2", cell).split()
 
 
 def parent_ids(cell: str) -> List[str]:
-    """The IDs in one ParentID cell.
+    """The tokens of one ParentID cell, as both the CLI and the GUI read it.
 
     Like requirement_ids, but ',' and ';' also separate IDs, and the filler
-    words between them ("A and B", "A or B") and "(PRD TBD)" are dropped as
-    whole tokens only, so an ID such as "SYS-or-02" stays intact.
+    words between them ("A and B", "A or B"), "(PRD TBD)" and tokens without
+    a letter or digit ("-") are dropped as whole tokens only, so an ID such as
+    "SYS-or-02" stays intact. What is left may still be prose: see looks_like_id.
     """
-    cell = _PRD_TBD.sub(" ", _EID.sub(r"EID-A-IRD-\1", cell))
-    return [t for t in re.split(r"[\s,;]+", cell) if t and t not in _FILLER_WORDS]
+    cell = _PRD_TBD.sub(" ", _PREFIXED.sub(r"\1-\2", cell))
+    return [
+        t for t in re.split(r"[\s,;]+", cell)
+        if t and t not in _FILLER_WORDS and re.search(r"[A-Za-z0-9]", t)
+    ]
+
+
+def norm_id(token: str) -> str:
+    """The form two IDs are compared in when they do not match exactly: case and
+    separators ignored, so "dpu-0003" and a line-wrapped "DPU0003" find DPU-0003.
+    Callers use it only where the normalized form is unambiguous."""
+    return re.sub(r"[^A-Za-z0-9]", "", token).upper()
+
+
+def looks_like_id(token: str) -> bool:
+    """Does an unresolved ParentID token have the shape of a requirement identifier?
+
+    One rule for CLI and GUI: at least one digit, and nothing but letters,
+    digits and the ID punctuation - _ . / : (1001, L1-SYS-001, R-XYZ-1.0/A).
+    Anything else is prose: commentary ("See operations concept"), placeholders
+    ("TBD"), truncated identifiers ("R-GNC-"). A word without a digit is a
+    reference only when it names a loaded requirement, which the caller checks
+    first. A bare number inside prose ("see section 5") passes: the cell is
+    reported as prose too, so the user sees it.
+    """
+    return bool(re.fullmatch(r"[\w./:-]+", token)) and any(c.isdigit() for c in token)
+
+
+# A source withdraws a requirement in the row itself rather than removing it.
+DELETED_MARKER_COLUMNS = ("Title", "Definition", "Notes")
+_DELETED_MARKER = re.compile(r"(?i)\s*(\[deleted\]|deleted\b)")
+
+
+def is_marked_deleted(values) -> bool:
+    """Does the row say the requirement is withdrawn? One rule for CLI and GUI:
+    its Title, Definition or Notes, stripped, starts with "[DELETED]" or the
+    word "deleted" (any case). A mention anywhere else is prose."""
+    return any(_DELETED_MARKER.match(values.get(col) or "") for col in DELETED_MARKER_COLUMNS)
+
+
+# Whitespace other than a plain space, control and zero-width characters: in a
+# one-token value (C, PC, Y) a sign of a wrapped or damaged source cell.
+_SPECIAL_CHARS = re.compile(r"[^\S ]|[\x00-\x1f\x7f-\x9f\u200b-\u200f\ufeff]")
 
 
 def load_requirements(
@@ -128,25 +174,19 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
     df["_req_ids"] = df["RequirementID"].map(requirement_ids)
     df["ParentID"] = df["ParentID"].map(lambda cell: "\n".join(parent_ids(cell)))
 
-    # Detect rows containing "deleted" in any column (except UpdatesMade, Definition)
-    df["_deleted"] = df[COLUMNS].apply(
-        lambda row: next(
-            (
-                col
-                for col in COLUMNS
-                if "deleted" in str(row[col]).lower()
-                and col not in ("UpdatesMade", "Definition")
-            ),
-            "",
-        ),
-        axis=1,
-    )
+    df["_deleted"] = [is_marked_deleted(row) for row in df[COLUMNS].to_dict("records")]
 
     # One row per ID (a multi-ID cell shares its row); rows without an ID go
     req_df = df.explode("_req_ids").dropna(subset=["_req_ids"]).set_index("_req_ids")
 
     entries: List[Dict] = []
     for req_id, row in req_df.iterrows():
+        for col in ("Compliance", "Applicability"):
+            if _SPECIAL_CHARS.search(row[col]):
+                log.warning(
+                    "%s of %s holds a line break or control character, kept as written: %r",
+                    col, req_id, row[col],
+                )
         req = Requirement(
             requirement_id=req_id,
             parent_id=row["ParentID"],
@@ -169,7 +209,7 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
         )
         entries.append({
             "requirement": req,
-            "deleted": row["_deleted"],
+            "deleted": bool(row["_deleted"]),
             "label": label,
         })
 

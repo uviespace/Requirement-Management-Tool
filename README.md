@@ -301,9 +301,10 @@ All trace inputs must follow the 18-column standardised schema. Missing columns 
 
 Important behaviors:
 
-- `ParentID` may contain space-separated parent identifiers.
+- `ParentID` may contain several parent identifiers, separated by spaces, `,` or `;`. A parent matches a loaded requirement exactly, or ignoring case and separators where that is unambiguous (`dpu-0003` names `DPU-0003`). `EID-A IRD 2001` names `IRD-2001`. A parent that names no loaded requirement is external when it is identifier-shaped: at least one digit, and only letters, digits and `- _ . / :` (`1001`, `L1-SYS-001`). Any other word ("See operations concept") is not traced, and a WARNING shows the requirement and its whole ParentID cell; the cell's identifiers are still traced, so the `5` in "see section 5" becomes an external parent.
+- Compliance and Applicability are trimmed at the edges (`C` + line break is `C`); a line break or control character inside one is kept as written and reported in a WARNING. In xlsx files, which cannot hold control characters, they are written as `_xHHHH_` (as Excel does) and read back.
 - `RequirementID` may contain space-separated identifiers and is split into separate logical entries.
-- Rows containing the word `deleted` in most fields are flagged and tagged as deleted in trace output.
+- A requirement whose Title, Definition or Notes starts with `[DELETED]` or the word `deleted` is tagged as deleted in trace output.
 - Tracing builds ancestry upward through `child -> parent` relationships and groups ancestors by hierarchy level.
 - Extra-link sources are matched into existing ancestry paths after the main hierarchy is built.
 - Default output is filtered to leaf requirements unless `--no-filter` is used.

@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Tuple
 import pandas as pd
 
 from utils.constants import COLUMNS
+from utils.io_helpers import write_xlsx
 
 log = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ def export_ancestry_xlsx(tracer, ancestry: Dict, output_path: str) -> None:
     if output_path.endswith(".csv"):
         df.to_csv(output_path, index=False, sep=";")
     else:
-        df.to_excel(output_path, index=False)
+        write_xlsx(df, output_path, index=False)
     log.info("Ancestry trace exported to '%s' (%d rows)", output_path, len(df))
 
 

@@ -28,7 +28,7 @@ from pathlib import Path
 import pandas as pd
 
 from utils.constants import COLUMNS
-from utils.io_helpers import read_table
+from utils.io_helpers import read_table, write_xlsx
 from utils.tracer.config import load_config, TracerConfig, SourceEntry, slugify_label
 from utils.tracer.loader import requirement_ids
 
@@ -57,7 +57,7 @@ def _find_normalized_file(label: str, normalized_dir: Path) -> Path | None:
 
 def _one_row_per_id(df: pd.DataFrame) -> pd.DataFrame:
     """Split RequirementID cells the way the tracer does, so they match its IDs
-    ("EID-A IRD 1234" -> "EID-A-IRD-1234"; "R-1 R-2" -> two rows)."""
+    ("EID-A IRD 1234" -> "IRD-1234"; "R-1 R-2" -> two rows)."""
     df = df.assign(RequirementID=df["RequirementID"].map(requirement_ids))
     return df.explode("RequirementID").dropna(subset=["RequirementID"])
 
@@ -174,7 +174,7 @@ def _extract_rows(
 def _write(df: pd.DataFrame, path: Path, fmt: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "xlsx":
-        df.to_excel(path, index=False)
+        write_xlsx(df, path, index=False)
     else:
         df.to_csv(path, sep=";", index=False, quotechar='"')
     print(f"  [{len(df):>4} rows] {path}")

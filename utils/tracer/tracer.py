@@ -1,6 +1,8 @@
 import logging
 from collections import defaultdict
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Tuple
+
+from utils.tracer.loader import looks_like_id, norm_id
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +27,7 @@ class RequirementsTracer:
         self.file_hierarchy: Dict[str, int] = {}
         self.file_hierarchy_order: List[str] = []
         self.extra_links: List[str] = []
+        self._by_norm: Dict[str, List[str]] = defaultdict(list)  # norm_id -> loaded IDs
 
     # ------------------------------------------------------------------
     # Public API
@@ -52,6 +55,7 @@ class RequirementsTracer:
                 "file_label": entry["label"],
             }
             self.file_sources[req.requirement_id] = entry["label"]
+            self._by_norm[norm_id(req.requirement_id)].append(req.requirement_id)
             count += 1
         return count
 
@@ -82,7 +86,7 @@ class RequirementsTracer:
             req = entry["requirement"]
             if self.all_requirements[req.requirement_id]["Requirement"] is not req:
                 continue  # duplicate ID, not added by add_source
-            self._add_relationship(req.parent_id, req.requirement_id, entry["deleted"])
+            self._add_relationship(req, entry["deleted"])
 
     def trace(self) -> Dict[str, Dict[str, Dict[int, str]]]:
         """Build relationships bottom-up, then scrape full ancestry.
@@ -102,22 +106,28 @@ class RequirementsTracer:
 
         Returns ancestry keyed by hierarchy level (int) -> req_id -> path.
         """
-        filtered: Dict[int, Dict[str, Dict[int, str]]] = defaultdict(dict)
-        covered: Set[str] = set()
-        for label in self.file_hierarchy_order[::-1]:
-            lvl = self.file_hierarchy[label]
-            reqs = ancestry.get(label, {})
-            # Collect the whole level first, so a same-level parent counts as
-            # covered whatever the row order; deleted ancestors count too.
-            for level_dict in reqs.values():
-                covered.update(
-                    pid.replace(" [DELETED]", "")
-                    for val in level_dict.values()
-                    for pid in val.split("\n")
-                )
+        def ids(path: Dict[int, str]) -> Set[str]:
+            return {pid.replace(" [DELETED]", "") for val in path.values() for pid in val.split("\n")}
+
+        # Every row's ancestors, then which of them something derives from.
+        # Collected over all levels first, so neither row order nor a parent
+        # at the same or a lower level decides it; deleted ancestors count too.
+        own: Dict[str, Set[str]] = defaultdict(set)
+        for reqs in ancestry.values():
             for req_id, level_dict in reqs.items():
+                own[req_id.split(" [via ")[0]] |= ids(level_dict)
+        # A ParentID cycle (A names B, B names A): a requirement derived only
+        # by its own ancestors is still a leaf, or the cycle would vanish.
+        covered = {
+            anc for req_id, ancestors in own.items() for anc in ancestors
+            if req_id not in own.get(anc, ())
+        }
+
+        filtered: Dict[int, Dict[str, Dict[int, str]]] = defaultdict(dict)
+        for label in self.file_hierarchy_order[::-1]:
+            for req_id, level_dict in ancestry.get(label, {}).items():
                 if req_id not in covered:
-                    filtered[lvl][req_id] = level_dict
+                    filtered[self.file_hierarchy[label]][req_id] = level_dict
         return filtered
 
     def verify_coverage(self, ancestry: Dict, stage: str = "") -> Dict:
@@ -175,10 +185,43 @@ class RequirementsTracer:
     # Private helpers
     # ------------------------------------------------------------------
 
-    def _add_relationship(self, parent_id: str, child_id: str, deleted: str) -> None:
-        for p in parent_id.split():
-            if not p:
+    def _resolve(self, token: str):
+        """The loaded ID a ParentID token names: itself, else the one ID equal
+        to it under norm_id (case and separators ignored); None if unknown."""
+        if token in self.all_requirements:
+            return token
+        matches = self._by_norm.get(norm_id(token), [])
+        return matches[0] if len(matches) == 1 else None
+
+    def _parent_keys(self, req) -> Tuple[List[str], List[str]]:
+        """(parents, prose) of a requirement's ParentID tokens.
+
+        A token that names a loaded requirement is that requirement's ID; an
+        unknown identifier-shaped token is an external parent; anything else
+        is prose (no trace edge). "Created" marks an origin, not a parent.
+        """
+        parents, prose = [], []
+        for token in req.parent_id.split():
+            if token.lower() == "created":
                 continue
+            key = self._resolve(token)
+            if key is None and not looks_like_id(token):
+                prose.append(token)
+            else:
+                parents.append(key or token)
+        return parents, prose
+
+    def _add_relationship(self, req, deleted: str) -> None:
+        child_id = req.requirement_id
+        parents, prose = self._parent_keys(req)
+        if prose:
+            # the whole cell: a number in the prose ("see section 5") is traced
+            # as an external parent, and this is where the user sees why
+            log.warning(
+                "ParentID of %s holds text that is not an identifier, only its identifiers are traced: '%s'",
+                child_id, " ".join(req.parent_id.split()),
+            )
+        for p in parents:
             if deleted:
                 self.parent_to_children[p].add(child_id + " [DELETED]")
                 self.child_to_parents[child_id + " [DELETED]"].add(p)
@@ -203,15 +246,14 @@ class RequirementsTracer:
                 len(relevant),
             )
             for req_id, data in relevant:
-                req = data["Requirement"]
-                self._add_relationship(req.parent_id, req_id, data["deleted"])
+                self._add_relationship(data["Requirement"], data["deleted"])
 
     def _trace_ancestors(self, req_id: str, is_deleted: bool) -> List[str]:
         """BFS upward from a requirement, returning ancestor IDs."""
         lookup = req_id + " [DELETED]" if is_deleted else req_id
         queue = list(self.child_to_parents.get(lookup, set()))
         path: List[str] = []
-        visited: Set[str] = set()
+        visited: Set[str] = {req_id}  # a self-reference or a cycle: never its own ancestor
         while queue:
             current = queue.pop()
             if current in visited:
@@ -277,10 +319,8 @@ class RequirementsTracer:
                 if data["file_label"] != label:
                     continue
 
-                # Filter noise tokens; sorted so the output never depends on set order
-                parent_ids = sorted(
-                    {p for p in data["Requirement"].parent_id.split() if "created" not in p.lower()}
-                )
+                # Sorted so the output never depends on set order
+                parent_ids = sorted(set(self._parent_keys(data["Requirement"])[0]))
 
                 if not parent_ids:
                     ancestry[label][req_id] = {}

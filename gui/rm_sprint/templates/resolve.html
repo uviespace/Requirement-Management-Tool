@@ -170,8 +170,8 @@
     <details>
       <summary class="text-muted small">
         {{ special_values|map(attribute='requirements')|map('length')|sum }} Compliance / Applicability value(s)
-        hold line breaks or control characters ({{ special_values|length }} distinct) — shown as they will read
-        once cleaned, which happens on the next import of that document or when the value is edited.
+        hold line breaks or control characters ({{ special_values|length }} distinct) — kept as written;
+        correct them in the source document and re-import it, or edit the value (an edit cleans it).
       </summary>
       <div class="mt-2">{% with export_table="resolve-special-values" %}{% include "_export_links.html" %}{% endwith %}</div>
       <table class="table table-sm mt-2 mb-0">

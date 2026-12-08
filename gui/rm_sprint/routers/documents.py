@@ -297,6 +297,7 @@ def import_run(
     orig_id_template: str = Form(""),
     id_change_ack: str = Form(""),
     pdf_settings: str = Form(""),
+    confirm_removals: str = Form(""),
 ):
     project = get_project_or_404(db, project_slug)
     try:
@@ -373,10 +374,31 @@ def import_run(
             id_template=id_template.strip() or None,
             original_filename=original_filename,
             pdf_settings=pdf_settings or None,
+            # the re-map form's acknowledgement already accepts replacing them all
+            confirm_removals="1" in (confirm_removals, id_change_ack),
         )
-    except InteractiveInputRequired as exc:
-        db.rollback()
-        return redirect(f"/projects/{project.slug}/import", err=str(exc))
+    except importer.RemovalsNeedConfirmation as exc:
+        db.rollback()  # nothing changes until the user confirms
+        resend = [
+            ("stored_path", stored_path), ("original_filename", original_filename),
+            ("sheet_name", sheet_name), ("doc_mode", doc_mode), ("revision", revision),
+            ("id_template", id_template), ("orig_id_source", orig_id_source),
+            ("orig_id_template", orig_id_template), ("id_change_ack", id_change_ack),
+            ("pdf_settings", pdf_settings),
+            *[("src_cols", src) for src in src_cols], *[("target_cols", tgt) for tgt in target_cols],
+        ]
+        return templates.TemplateResponse(
+            request=request,
+            name="import_summary.html",
+            context={"project": project, "document": document, "confirm": exc, "resend": resend},
+        )
+    except InteractiveInputRequired:
+        db.rollback()  # never the library's terminal prompt: it means nothing here
+        return redirect(
+            f"/projects/{project.slug}/import",
+            err="The import needs a choice the mapping screen did not provide — check the sheet "
+            "and the column mapping. Nothing was changed.",
+        )
     except Exception as exc:  # surface RM parsing errors to the user
         db.rollback()
         return redirect(f"/projects/{project.slug}/import", err=f"Import failed: {exc}")

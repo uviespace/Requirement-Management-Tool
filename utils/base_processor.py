@@ -11,7 +11,8 @@ import pandas as pd
 import csv
 
 from utils.constants import COLUMNS, COMPLIANCE_MAP
-from utils.text_processing import clean_cell_value, reformat_itemize_in_text
+from utils.io_helpers import write_xlsx
+from utils.text_processing import clean_column, reformat_itemize_in_text
 
 
 @dataclass
@@ -131,7 +132,7 @@ class BaseProcessor(ABC):
         # Clean all text columns
         for col in df.columns:
             if col in COLUMNS:
-                df[col] = df[col].apply(clean_cell_value)
+                df[col] = clean_column(df[col], col)
         
         # Normalize compliance values
         if 'Compliance' in df.columns:
@@ -199,7 +200,7 @@ class BaseProcessor(ABC):
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         
-        df.to_excel(output_path, index=False)
+        write_xlsx(df, output_path, index=False)
         print(f"Saved to {output_path}")
     
     def export(self, df: pd.DataFrame, output_path: Path):

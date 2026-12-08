@@ -486,3 +486,210 @@ def test_a_non_integer_level_is_a_client_error(client, db, route):
         follow_redirects=False,
     )
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Task 4b: integration of the core and GUI fixes (DEMO example set)
+# ---------------------------------------------------------------------------
+
+# ------------------------- D inspect_file reads csv the way the core reads it
+
+def test_inspect_file_reads_a_comma_cp1252_csv(tmp_path):
+    """It used to hard-code ';' and utf-8: a comma/cp1252 file raised UnicodeDecodeError."""
+    path = tmp_path / "thm.csv"
+    path.write_bytes("RequirementID,ParentID,Definition\nT-1,P-1,at 20 °C\n".encode("cp1252"))
+    assert importer.inspect_file(path).columns == ["requirementid", "parentid", "definition"]
+
+
+# ----------------------- 4b-3 a prefixed reference names its trailing identifier
+
+def test_prefixed_reference_resolves_or_is_one_external_parent(db, seed_project, make_requirement):
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import unparsed_parent_refs
+
+    project, doc = seed_project()
+    make_requirement(doc, "INS-0003")
+    make_requirement(doc, "R-1", parent_refs="EID-A INS 0003")
+    make_requirement(doc, "R-2", parent_refs="EID-A IRD 2001")
+    importer.rebuild_links(db, project)
+    db.commit()
+    links = {link.child.req_key: link for link in db.query(RequirementLink)}
+    assert links["R-1"].parent.req_key == "INS-0003"
+    assert (links["R-2"].resolved, links["R-2"].parent_key) == (False, "IRD-2001")
+    assert unparsed_parent_refs(db, project) == []
+
+
+# ------------- 4b fix 3: a digit makes an ID; a cell with prose is listed whole
+
+def test_numeric_and_digit_first_ids_are_external_parents(db, seed_project, make_requirement):
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import unparsed_parent_refs
+
+    project, doc = seed_project()
+    make_requirement(doc, "R-1", parent_refs="2001 L1-SYS-001 SRD-7")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert sorted(l.parent_key for l in db.query(RequirementLink)) == ["2001", "L1-SYS-001", "SRD-7"]
+    assert unparsed_parent_refs(db, project) == []
+
+
+def test_a_cell_with_prose_is_listed_whole_and_its_ids_still_traced(db, seed_project, make_requirement):
+    """The accepted cost: "5" in "see section 5" becomes an external parent, and
+    the unparsed list shows the whole cell so the user sees where it came from."""
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import unparsed_parent_refs
+
+    project, doc = seed_project()
+    alpha = make_requirement(doc, "ALPHA")
+    make_requirement(doc, "R-1", parent_refs="see section 5 alpha")
+    importer.rebuild_links(db, project)
+    db.commit()
+    links = {l.parent_key: l for l in db.query(RequirementLink)}
+    assert sorted(links) == ["5", "alpha"]
+    assert links["alpha"].parent is alpha  # a known ID needs no digit
+    assert [ref.text for ref in unparsed_parent_refs(db, project)] == ["see section 5 alpha"]
+
+
+# ---------------------------- 2.7 / 4b: a self-reference is listed as same level
+
+def test_a_self_reference_is_a_same_level_reference_not_prose(db, seed_project, make_requirement):
+    """DPU-0008 names itself: an identifier that resolves (to its own document),
+    so Resolve lists it with the same-level references, not as unparsed text."""
+    from rm_sprint.services.tracing import same_level_parent_refs, unparsed_parent_refs
+
+    project, doc = seed_project()
+    req = make_requirement(doc, "DPU-0008", parent_refs="P-1 DPU-0008")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert unparsed_parent_refs(db, project) == []
+    assert [(r.child, r.parent, r.same_document) for r in same_level_parent_refs(db, project)] == [
+        (req, req, True)
+    ]
+
+
+# ------------------------------------- 4b-4 one deleted-marker rule (the core's)
+
+def test_a_deleted_title_marks_the_requirement_deleted():
+    assert importer.is_marked_deleted({"Title": " [DELETED]"})
+    assert importer.is_marked_deleted({"Title": "Deleted"})
+    assert not importer.is_marked_deleted({"Title": "Undeleted items", "Remarks": "deleted"})
+
+
+# --------------- 4b-5 a control character in Compliance is kept and listed
+
+@pytest.mark.rm
+def test_a_control_character_in_compliance_is_kept_and_listed(db, tmp_path):
+    """A line break or control character inside a verdict reaches the database
+    as written, so Resolve can show it; edge whitespace is trimmed silently
+    ("C\n" is C). The core keeps verdicts so; rm_bridge.source_text_kept keeps
+    every other column as written."""
+    from rm_sprint.services.tracing import special_char_values
+
+    project, doc = _project_doc(db)
+    src = tmp_path / "ctl.csv"
+    src.write_text(
+        'RequirementID;ParentID;Compliance\nK-1;;C\x07NC\nK-2;;"C\n"\nK-3;;"C\nC"\n', encoding="utf-8"
+    )
+    stored = importer.save_upload(project, "ctl.csv", src.read_bytes())
+    importer.run_import(db, project, doc, stored)
+    kept = {r.req_key: r.compliance for r in db.query(Requirement)}
+    assert kept == {"K-1": "C\x07NC", "K-2": "C", "K-3": "C\nC"}
+    assert sorted(v.raw for v in special_char_values(db, project)) == ["C\x07NC", "C\nC"]
+
+
+# ----------------------------- 4b item 2: columns that map to the same field
+
+COLLIDING_CSV = (
+    "ID;Object Identifier;Status;Compliance;Parent ID;Source;Text\n"
+    "C-1;OBJ-1;C;NC;P-1;doc A;The first.\n"
+)
+
+
+@pytest.fixture
+def colliding(db, tmp_path):
+    project, doc = _project_doc(db, code="COL")
+    stored = importer.save_upload(project, "col.csv", COLLIDING_CSV.encode())
+    db.commit()
+    return project, doc, stored
+
+
+def test_colliding_columns_need_a_choice_with_a_default(colliding):
+    inspection = importer.inspect_file(colliding[2])
+    assert inspection.collisions == [
+        ("Compliance", ["status", "compliance"]),
+        ("ParentID", ["parent id", "source"]),
+        ("RequirementID", ["id", "object identifier"]),
+    ]
+    for _, sources in inspection.collisions:
+        assert all(src in inspection.unmapped and src not in inspection.auto_mapping for src in sources)
+    # the column named after the field keeps it (compliance, parent id); with
+    # none so named, the first in file order does (id)
+    assert inspection.defaults == {
+        "status": "skip", "compliance": "Compliance", "parent id": "ParentID",
+        "source": "skip", "id": "RequirementID", "object identifier": "skip",
+    }
+
+
+def test_the_mapping_form_preselects_the_default_and_the_import_runs(client, db, colliding):
+    project, doc, stored = colliding
+    html = client.post(f"/projects/{project.slug}/import/inspect",
+                       data={"stored_path": str(stored)}).text
+    assert '<option value="RequirementID" selected>' in html
+    # the user moves Object Identifier to Notes instead of skipping it
+    choices = {"id": "RequirementID", "object identifier": "Notes", "status": "skip",
+               "compliance": "Compliance", "parent id": "ParentID", "source": "skip"}
+    response = client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "src_cols": list(choices), "target_cols": list(choices.values()),
+    })
+    assert response.status_code == 200
+    req = db.query(Requirement).filter_by(req_key="C-1").one()
+    assert (req.notes, req.compliance, req.parent_refs) == ("OBJ-1", "NC", "P-1")
+
+
+@pytest.mark.rm
+def test_an_unresolved_collision_is_refused_without_a_cli_prompt(client, db, colliding):
+    project, doc, stored = colliding
+    response = client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "src_cols": ["id", "object identifier"], "target_cols": ["RequirementID", "RequirementID"],
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert "RequirementID" in location and "Enter" not in location and "skip" in location
+    assert db.query(Requirement).count() == 0
+
+
+# ------------------------------- 4b item 8: links from before the slug fix
+
+def test_the_pre_sanitisation_slug_still_opens_the_project(client, db):
+    client.post("/projects", data={"code": "X", "name": "a b"})
+    project = db.query(Project).one()
+    assert project.slug == "X_a-b"
+    assert client.get("/projects/X_a b").status_code == 200
+    assert client.get("/projects/X_a c").status_code == 404
+
+
+# ------------------- 4b item 8: an update that would delete most of a document
+
+@pytest.mark.rm
+def test_an_update_deleting_most_requirements_asks_first(client, db, tmp_path):
+    project, doc = _project_doc(db, code="MASS")
+    stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
+    importer.run_import(db, project, doc, stored)
+    db.commit()
+    partial = tmp_path / "partial.csv"
+    partial.write_text("RequirementID;ParentID;Title\nM-001;Created;First\n", encoding="utf-8")
+    form = {"stored_path": str(importer.save_upload(project, "partial.csv", partial.read_bytes())),
+            "doc_mode": str(doc.id)}
+
+    asked = client.post(f"/projects/{project.slug}/import/run", data=form)
+    assert asked.status_code == 200
+    assert "3 of 4" in asked.text and 'name="confirm_removals" value="1"' in asked.text
+    db.expire_all()
+    assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 4
+
+    done = client.post(f"/projects/{project.slug}/import/run", data={**form, "confirm_removals": "1"})
+    assert done.status_code == 200
+    db.expire_all()
+    assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 1

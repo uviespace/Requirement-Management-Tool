@@ -32,7 +32,6 @@ from ..models import (
 )
 from ..rm_bridge import corrected_column_mapping, non_interactive, rm, source_text_kept
 from .changes import record_change
-from .render_profiles import CSVSIMPLE, RFC4180
 
 # ParentID / RequirementID cells may hold several identifiers
 ID_SPLIT_RE = re.compile(r"[\s,;]+")
@@ -41,10 +40,12 @@ ID_SPLIT_RE = re.compile(r"[\s,;]+")
 # documents deliver them with line breaks from wrapped spreadsheet cells. The
 # vocabulary itself is left alone — a project using "Y"/"-"/"???" instead of
 # C/PC/NC is not an error and aggregate_compliance concatenates it as-is (see
-# CONTEXT.md) — only the characters that make the value unreadable are removed.
+# CONTEXT.md). Manual edits clean these columns (clean_short_value).
 SHORT_VALUE_COLUMNS = ("Compliance", "Applicability", "SubSysApplicability")
 # Of those, the ones whose special characters indicate a defect worth listing.
-# SubSysApplicability is cleaned but not flagged: it holds a *list* of subsystem
+# An import keeps them as written and Resolve lists them (tracing.special_char_values):
+# no silent rewrite, the fix belongs in the source document. SubSysApplicability
+# is cleaned on import instead, and not flagged: it holds a *list* of subsystem
 # abbreviations ("PDU\nFCU\nHAR"), where a line break is the separator rather
 # than damage, so flagging it would bury the real cases under the whole column.
 FLAGGED_VALUE_COLUMNS = ("Compliance", "Applicability")
@@ -53,18 +54,11 @@ FLAGGED_VALUE_COLUMNS = ("Compliance", "Applicability")
 _CONTROL_RE = re.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f\\u200b-\\u200f\\ufeff]")
 _WHITESPACE_RUN_RE = re.compile(r"\s+")
 
-# A source document withdraws a requirement by saying so in the row itself
-# rather than removing it: "deleted" in the Notes cell of the DOORS workbooks
-# (all 216 withdrawn OBC rows, 145 GNC ones), or a Definition reading
-# "Deleted, moved to R-XYZ-0099" in the UVIE software csv files. Only a leading
-# "deleted" counts — a note that merely mentions a deletion somewhere is prose.
-DELETED_MARKER_COLUMNS = ("Notes", "Definition")
-_DELETED_MARKER_RE = re.compile(r"^\s*deleted\b", re.IGNORECASE)
-
-
 def is_marked_deleted(values: dict) -> bool:
-    """Does the source row itself say this requirement is withdrawn?"""
-    return any(_DELETED_MARKER_RE.match(values.get(col) or "") for col in DELETED_MARKER_COLUMNS)
+    """Does the source row itself say this requirement is withdrawn? The
+    core's rule (utils/tracer/loader.is_marked_deleted), shared with the CLI:
+    Title, Definition or Notes starts with "[DELETED]" or the word "deleted"."""
+    return rm().is_marked_deleted(values)
 
 
 def has_special_chars(value: str) -> bool:
@@ -105,100 +99,14 @@ def has_origin_marker(cell: str) -> bool:
 
 
 def looks_like_id(token: str) -> bool:
-    """Does the token have the shape of a requirement identifier?
+    """Does the token have the shape of a requirement identifier? The core's
+    rule (utils/tracer/loader.looks_like_id), shared with the CLI."""
+    return rm().looks_like_id(token)
 
-    ParentID cells hold more than references: review commentary ("GNC reqt,
-    Figure of merit"), placeholders ("TBD") and truncated identifiers
-    ("R-GNC-"). Splitting such a cell on whitespace turns
-    every word into a bogus parent key, so only identifier-shaped tokens become
-    trace edges: alphanumeric segments joined by -, _ or . that start alphabetic
-    and end on a digit-bearing segment (R-GNC-00001, REQ-SYS-001, and the
-    separator-less RGNC00002).
-    """
-    segments = re.split(r"[-_.]", token)
-    if not all(segment.isalnum() for segment in segments):
-        return False
-    if not any(char.isdigit() for char in segments[-1]):
-        return False
-    return segments[0].isalpha() if len(segments) > 1 else segments[0][0].isalpha()
-
-
-def _norm_id(token: str) -> str:
-    """Canonical form for artifact-tolerant matching: line-wrapped source cells
-    can lose their separators (a ParentID of R-GNC-00002 arriving as
-    RGNC00002), so compare alphanumerics only, case-insensitively."""
-    return re.sub(r"[^A-Za-z0-9]", "", token).upper()
 
 EXCEL_EXTS = {".xlsx", ".xls", ".xlsm"}
+# ``.csv_SEMICOLON`` is csvsimple's brace format; the core reads it (utils/io_helpers.read_table).
 CSV_EXTS = {".csv", ".csv_semicolon"}
-# ``.csv_SEMICOLON`` is the file the UVIE LaTeX documents read through
-# csvsimple (software_requirements.tex: \importRequirements{\dbReq}...), so it
-# follows csvsimple's quoting rather than RFC 4180: a field holding the
-# separator is wrapped in braces, and double quotes are ordinary text. Read the
-# RFC 4180 way — which is all RM does — the braces end up in the stored values
-# (213 UVIE definitions) and a row with a semicolon inside braces has too many
-# fields and is dropped with only a pandas warning (5 rows in one real file).
-CSVSIMPLE_EXTS = {".csv_semicolon"}
-
-
-def _template_ids(template: str, header: list, rows: list) -> list:
-    """RequirementIDs synthesized from raw columns, e.g. ``R-{Cat}-{N}/{Type}{Ver}``.
-
-    Same substitution as RM's ExcelProcessor (placeholders matched to column
-    names case-insensitively, unknown placeholders dropped), except that a blank
-    cell contributes nothing: RM's version renders it as the text "nan", which
-    turns a row without a Type into ``R-XYZ-1.0/nanR``.
-    """
-    parts = re.split(r"\{[^}]+\}", template)
-    placeholders = re.findall(r"\{([^}]+)\}", template)
-    index = {name.strip().lower(): i for i, name in enumerate(header)}
-    ids = []
-    for row in rows:
-        out = parts[0]
-        for i, name in enumerate(placeholders):
-            col = index.get(name.strip().lower())
-            out += (row[col].strip() if col is not None else "") + parts[i + 1]
-        ids.append(out)
-    return ids
-
-
-def rm_readable(path: Path, id_template: str | None = None) -> tuple[Path, str | None]:
-    """The file RM should read, and the id template it should still apply.
-
-    RM reads every csv as RFC 4180, so a csvsimple file is rewritten once into
-    an RFC 4180 sibling (``<name>.rfc4180.csv``, overwritten on each import) and
-    RM reads that instead. The id template is applied during the rewrite, where
-    blank cells can be handled, so RM gets none. Every other file is returned
-    as it is.
-    """
-    if path.suffix.lower() not in CSVSIMPLE_EXTS:
-        return path, id_template
-    rows = CSVSIMPLE.read_rows(path.read_text(encoding="utf-8-sig"))
-    if not rows:
-        raise ValueError(f"{path.name} is empty")
-    header, body = rows[0], rows[1:]
-    for line_no, row in enumerate(body, start=2):
-        if len(row) > len(header):
-            # A separator outside any brace group: the row cannot be split
-            # unambiguously, and guessing would shift every column after it.
-            raise ValueError(
-                f"{path.name} line {line_no}: {len(row)} fields, header has {len(header)}"
-                " — a ';' outside braces?"
-            )
-        row.extend([""] * (len(header) - len(row)))
-    if id_template:
-        ids = _template_ids(id_template, header, body)
-        lowered = [h.strip().lower() for h in header]
-        if "requirementid" in lowered:
-            col = lowered.index("requirementid")
-            for row, req_id in zip(body, ids):
-                row[col] = req_id
-        else:
-            header = header + ["RequirementID"]
-            body = [row + [req_id] for row, req_id in zip(body, ids)]
-    converted = path.with_name(path.name + ".rfc4180.csv")
-    converted.write_text(RFC4180.render_rows([header] + body), encoding="utf-8")
-    return converted, None
 
 
 def detect_kind(path: Path) -> str:
@@ -254,8 +162,9 @@ class Inspection:
     auto_mapping: dict  # source -> target (RM automatic)
     unmapped: list  # source columns needing a user decision
     targets: list  # the 18 RM target columns
-    collisions: list = field(default_factory=list)  # (target, [source columns]) — only one survives
+    collisions: list = field(default_factory=list)  # (target, [source columns]) — only one can fill it
     samples: dict = field(default_factory=dict)  # source column -> a few real values, PDF only
+    defaults: dict = field(default_factory=dict)  # colliding column -> preselected target or "skip"
 
 
 def _auto_target(lib, column: str) -> str:
@@ -269,10 +178,12 @@ def _auto_target(lib, column: str) -> str:
     handle everything that isn't already named after its target.
     """
     exact = {c.lower(): c for c in lib.COLUMNS}
-    normalized = column.strip().lower().replace(" ", "").replace("_", "")
-    if normalized in exact:
-        return exact[normalized]
-    return lib.COLUMN_MAPPING.get(column, "")
+    return exact.get(_squashed(column)) or lib.COLUMN_MAPPING.get(column, "")
+
+
+def _squashed(column: str) -> str:
+    """A column name compared with an RM field name: "Parent ID" -> "parentid"."""
+    return column.strip().lower().replace(" ", "").replace("_", "")
 
 
 def _mapping_collisions(mapping: dict) -> list:
@@ -286,6 +197,30 @@ def _mapping_collisions(mapping: dict) -> list:
         if target and target != "skip":
             by_target.setdefault(target, []).append(src)
     return [(target, sources) for target, sources in sorted(by_target.items()) if len(sources) > 1]
+
+
+def _split_mapping(lib, columns: list) -> dict:
+    """auto_mapping / unmapped / collisions / defaults for the mapping screen.
+
+    Columns that map automatically to the same target (``ID`` and ``Object
+    Identifier``, ``Status`` and ``Compliance``) leave the automatic mapping
+    and need a choice. The column named after the target keeps it by default
+    (``Compliance``, not ``Status``), else the first in file order; the others
+    default to skip — the user can change any of them before the import runs.
+    """
+    auto_mapping = {col: _auto_target(lib, col) for col in columns}
+    collisions = _mapping_collisions(auto_mapping)
+    defaults = {}
+    for target, sources in collisions:
+        keeper = next((src for src in sources if _squashed(src) == target.lower()), sources[0])
+        for src in sources:
+            defaults[src] = target if src == keeper else "skip"
+    return {
+        "auto_mapping": {c: t for c, t in auto_mapping.items() if t and c not in defaults},
+        "unmapped": [c for c, t in auto_mapping.items() if not t or c in defaults],
+        "collisions": collisions,
+        "defaults": defaults,
+    }
 
 
 def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
@@ -302,20 +237,12 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
             sheets = [str(s) for s in xls.sheet_names]
             selected = sheet_name if sheet_name in sheets else sheets[0]
             df = pd.read_excel(xls, sheet_name=selected, nrows=0)
-    else:  # csv — same read parameters RM's ExcelProcessor uses
+    else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces)
         sheets, selected = [], None
-        df = pd.read_csv(path, encoding="utf-8", quotechar='"', sep=";", engine="python", nrows=0)
+        df = lib.read_table(path)
 
     # mirror RM's _standardize_columns
     columns = [str(c).strip().lower().replace('"', "") for c in df.columns]
-    auto_mapping, unmapped = {}, []
-    for col in columns:
-        target = _auto_target(lib, col)
-        if target:
-            auto_mapping[col] = target
-        else:
-            unmapped.append(col)
-
     return Inspection(
         stored_path=str(path),
         filename=path.name,
@@ -323,10 +250,8 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
         sheet_names=sheets,
         sheet_name=selected,
         columns=columns,
-        auto_mapping=auto_mapping,
-        unmapped=unmapped,
-        collisions=_mapping_collisions(auto_mapping),
         targets=lib.COLUMNS,
+        **_split_mapping(lib, columns),
     )
 
 
@@ -340,14 +265,6 @@ def inspect_pdf(path: Path, pdf_settings: dict) -> Inspection:
 
     lib = rm()
     columns, rows = pdf_extract_rows(path, pdf_settings)
-
-    auto_mapping, unmapped = {}, []
-    for col in columns:
-        target = _auto_target(lib, col)
-        if target:
-            auto_mapping[col] = target
-        else:
-            unmapped.append(col)
 
     # A PDF's raw column "name" is really just whatever the table's cell
     # detector split off — see services/pdf_extract.py's _join_wrapped for one
@@ -366,11 +283,9 @@ def inspect_pdf(path: Path, pdf_settings: dict) -> Inspection:
         sheet_names=[],
         sheet_name=None,
         columns=columns,
-        auto_mapping=auto_mapping,
-        unmapped=unmapped,
-        collisions=_mapping_collisions(auto_mapping),
         samples=samples,
         targets=lib.COLUMNS,
+        **_split_mapping(lib, columns),
     )
 
 
@@ -410,7 +325,7 @@ class ImportSummary:
     links_external: int = 0
     links_origin: int = 0  # ParentID marked "Created" — originates in this document
     links_ignored: int = 0  # ParentID content that is not an identifier at all
-    cleaned_values: list = field(default_factory=list)  # (req_key, column, raw) tidied on the way in
+    cleaned_values: list = field(default_factory=list)  # (req_key, column, raw) subsystem lists flattened
     overwritten_edits: list = field(default_factory=list)  # (req_key, column, manual, imported)
     applicability_forced: list = field(default_factory=list)  # req_keys whose Compliance became "-"
     links_same_level: int = 0  # parent references that resolve to a sibling, not an ancestor
@@ -424,6 +339,23 @@ class ImportSummary:
     reasons: dict = field(default_factory=dict)
 
 
+class RemovalsNeedConfirmation(Exception):
+    """An update would mark most of a document's requirements deleted."""
+
+    def __init__(self, count: int, total: int):
+        super().__init__(f"this update would mark {count} of {total} requirements deleted")
+        self.count, self.total = count, total
+
+
+def _refuse_collisions(mapping: dict) -> None:
+    clashes = _mapping_collisions(mapping)
+    if clashes:
+        raise ValueError(
+            "; ".join(f"columns {', '.join(srcs)} all map to {target}" for target, srcs in clashes)
+            + " — map one of them there and skip or re-map the others. Nothing was changed."
+        )
+
+
 def run_import(
     db: Session,
     project: Project,
@@ -435,6 +367,7 @@ def run_import(
     id_template: str | None = None,
     original_filename: str = "",
     pdf_settings: str | None = None,
+    confirm_removals: bool = False,
 ) -> ImportSummary:
     kind = detect_kind(path)
 
@@ -461,6 +394,7 @@ def run_import(
             if target and target != "skip":
                 mapping[column] = target
 
+        _refuse_collisions(mapping)
         rows = [
             {target: row.get(src, "") for src, target in mapping.items()}
             for row in extracted
@@ -468,27 +402,28 @@ def run_import(
         carried = set(mapping.values())
     else:
         lib = rm()
-        rm_path, rm_template = rm_readable(path, id_template or None)
         cache = lib.FileCache(cache_dir=str(settings.rm_cache_dir))
         if column_mappings:
-            cache.save_choices(str(rm_path), column_mappings=column_mappings)
+            cache.save_choices(str(path), column_mappings=column_mappings)
         if sheet_name:
-            cache.save_choices(str(rm_path), sheet_name=sheet_name)
+            cache.save_choices(str(path), sheet_name=sheet_name)
 
         # Columns RM would auto-map through its own alias table are corrected
         # here: the cache only reaches columns RM considers unmapped, so an
         # exact-name match and the user's own choice both have to go in
         # through the aliases. A "skip" goes in too: it has to win over the alias.
         overrides = {}
-        for column in inspect_file(rm_path, sheet_name=sheet_name).columns:
+        for column in inspect_file(path, sheet_name=sheet_name).columns:
             target = (column_mappings or {}).get(column) or _auto_target(lib, column)
             if target:
                 overrides[column] = target
+        # Left to RM, a second column for one target would be a terminal prompt.
+        _refuse_collisions(overrides)
 
         with corrected_column_mapping(overrides), non_interactive(), source_text_kept():
             processor = lib.ExcelProcessor(cache)
             requirements = processor.extract_requirements(
-                rm_path, sheet_name=sheet_name, id_template=rm_template
+                path, sheet_name=sheet_name, id_template=id_template or None
             )
             df = processor.requirements_to_dataframe(requirements)
             df = processor.normalize_dataframe(df)
@@ -539,6 +474,13 @@ def run_import(
             "ID template and the RequirementID column. Nothing was changed."
         )
 
+    # Most of a document deleted by one update is more often a wrong file, sheet
+    # or ID column than a real revision: ask before applying anything.
+    active = [key for key, req in existing_in_doc.items() if req.status == "active"]
+    doomed = [key for key in active if key not in incoming or is_marked_deleted(incoming[key])]
+    if not confirm_removals and len(doomed) * 2 > len(active):
+        raise RemovalsNeedConfirmation(len(doomed), len(active))
+
     # Which fields were last written by hand: a re-import is about to overwrite
     # them from the file, and that loss should be reported rather than silent.
     # The change log is the provenance — no extra bookkeeping to keep in sync.
@@ -566,7 +508,7 @@ def run_import(
                 values[col] = getattr(existing, attr) or ""
                 continue
             value = _clean(row.get(col))
-            if col in SHORT_VALUE_COLUMNS:
+            if col in SHORT_VALUE_COLUMNS and col not in FLAGGED_VALUE_COLUMNS:
                 cleaned = clean_short_value(value)
                 if cleaned != value:
                     summary.cleaned_values.append((req_key, col, value))
@@ -699,14 +641,15 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
     requirements contribute no Compliance/Applicability (tracing.py) and a
     requirement whose only parents are deleted is flagged orphaned.
     """
+    lib = rm()
     db.query(RequirementLink).filter_by(project_id=project.id).delete()
     everything = db.query(Requirement).filter_by(project_id=project.id).all()
     by_key = {r.req_key: r for r in everything}
-    # Separator-stripped fallback for line-break-mangled references, only
-    # where the normalized form is unambiguous within the project.
+    # Case- and separator-insensitive fallback (the core's norm_id, which the
+    # CLI uses too), only where the normalized form is unambiguous.
     norms: dict[str, list] = {}
     for r in everything:
-        norms.setdefault(_norm_id(r.req_key), []).append(r)
+        norms.setdefault(lib.norm_id(r.req_key), []).append(r)
     by_norm = {n: reqs[0] for n, reqs in norms.items() if len(reqs) == 1}
 
     levels = {
@@ -716,16 +659,16 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
 
     counts = LinkCounts()
     for req in everything:
-        for parent_key in split_ids(req.parent_refs):
+        for parent_key in lib.parent_ids(req.parent_refs or ""):
             if is_origin_marker(parent_key):
                 # Origin, not a reference: the requirement starts here.
                 counts.origin += 1
                 continue
-            parent = by_key.get(parent_key) or by_norm.get(_norm_id(parent_key))
+            parent = by_key.get(parent_key) or by_norm.get(lib.norm_id(parent_key))
             if parent is req:
-                # Naming itself traces nowhere: no edge, so the token is left
-                # over in the cell and listed by unparsed_parent_refs.
-                counts.ignored += 1
+                # Naming itself traces nowhere: no edge. Resolve lists it with
+                # the same-level references (tracing.same_level_parent_refs).
+                counts.same_level += 1
                 continue
             if parent is None and not looks_like_id(parent_key):
                 # Prose, placeholders and truncated ids in the source cell —
