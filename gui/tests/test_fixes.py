@@ -267,3 +267,35 @@ def test_stale_edit_form_is_refused(client, db, v2_req):
     assert "err=" in response.headers["location"]
     db.refresh(req)
     assert req.title == "T"
+
+
+# ------------------------------------------- 2.12 concurrent library patches
+
+def test_overlapping_imports_leave_no_alias_behind():
+    """Unlocked, B saves A's patch as "the original" and restores it after A
+    has cleaned up: the alias stays for the life of the process."""
+    import threading
+
+    from rm_sprint.rm_bridge import corrected_column_mapping, rm
+
+    rm()
+    import utils.constants
+
+    a_in, b_in, release_a, release_b = (threading.Event() for _ in range(4))
+
+    def hold(target, entered, release):
+        with corrected_column_mapping({"zz-test-col": target}):
+            entered.set()
+            release.wait(5)
+
+    a = threading.Thread(target=hold, args=("Notes", a_in, release_a))
+    b = threading.Thread(target=hold, args=("Title", b_in, release_b))
+    a.start()
+    assert a_in.wait(5)
+    b.start()
+    b_in.wait(0.3)  # unlocked, B is inside now; locked, it waits for A
+    release_a.set()
+    a.join(5)
+    release_b.set()
+    b.join(5)
+    assert "zz-test-col" not in utils.constants.COLUMN_MAPPING
