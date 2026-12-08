@@ -72,8 +72,7 @@ class PDFProcessor(BaseProcessor):
             # Normalize Unicode characters
             text = normalize_unicode_text(text)
             
-            # Skip header (first 120 chars) and split into lines
-            lines = text[120:].split("\n")
+            lines = text.split("\n")
             
             # Clean each line: collapse whitespace, strip, filter empty
             cleaned_lines = [
@@ -148,10 +147,11 @@ class PDFProcessor(BaseProcessor):
         for line in block:
             line_has_keyword = False
             
-            # Check each keyword
+            # Check each keyword (field labels start the line; "APID : 0x1A3"
+            # inside a definition is text, not the "ID :" field)
             for keyword, field in self.KEYWORDS.items():
-                if keyword in line:
-                    value = line.replace(keyword, '').strip()
+                if line.startswith(keyword):
+                    value = line[len(keyword):].strip()
                     fields[field] = value
                     
                     # Set multi-line continuation flags

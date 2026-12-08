@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from processors.excel_processor import ExcelProcessor
+from processors.pdf_processor import PDFProcessor
 from utils.cache import FileCache
 from utils.text_processing import clean_cell_value
 from utils.tracer.loader import load_requirements
@@ -98,6 +99,33 @@ def test_1_7_eof_or_ctrl_c_at_a_prompt_aborts_and_is_not_cached(tmp_path, monkey
     with pytest.raises(KeyboardInterrupt):
         ExcelProcessor(cache).extract_requirements(src)
     assert "column_mappings" not in cache.get_choices(str(src))
+
+
+def test_1_8_pdf_page_start_is_not_cut(tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    pdf = tmp_path / "spec.pdf"
+    doc = pymupdf.open()
+    for n in (1, 2):
+        doc.new_page().insert_text(
+            (72, 72),
+            f"ID : APP-00{n}\nObject Type : Requirement\n"
+            f"The software shall do thing {n}.\nCompliance Comment : none",
+        )
+    doc.save(pdf)
+    doc.close()
+    reqs = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert [r.requirement_id for r in reqs] == ["APP-001", "APP-002"]
+
+
+def test_1_9_pdf_keyword_inside_a_line_is_not_a_field():
+    req = PDFProcessor(cache=None)._parse_requirement_block([
+        "ID : APP-001",
+        "Object Type : Requirement",
+        "The APID : 0x1A3 shall be used.",
+        "Compliance Comment : none",
+    ])
+    assert req.requirement_id == "APP-001"
+    assert req.definition == "The APID : 0x1A3 shall be used."
 
 
 def test_1_18_numeric_header_does_not_crash(tmp_path, skip_prompts):
