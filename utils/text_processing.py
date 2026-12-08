@@ -7,51 +7,33 @@ import unicodedata
 import re
 
 
+# CR/CRLF and the other control characters that act as line breaks
+_LINE_BREAKS = re.compile(r"\r\n?|[\x0b\x0c\x85]")
+# Control characters (Unicode Cc) other than tab and line feed
+_CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+# Unicode space separators (Zs) other than the plain space
+_SPACES = re.compile(r"[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]")
+
+
 def normalize_unicode_text(text):
     """
-    Normalize Unicode text to ASCII-friendly characters.
-    
-    Uses NFKD normalization to convert compatibility characters to simpler forms,
-    then manually replaces math symbols and typography that can't be auto-converted.
-    
+    Normalize Unicode text without losing characters.
+
+    NFC-composes the text (so "e" + combining accent and "é" compare equal),
+    turns line breaks into "\\n" and Unicode spaces into plain spaces, and drops
+    the remaining control characters. Everything printable is kept: µ, °, Ω,
+    ß, ≈, ≤, "10⁻⁶" come out as they went in.
+
     Args:
-        text: Input text with Unicode characters
-        
+        text: Input text
+
     Returns:
-        Normalized text with ASCII characters
+        Normalized text
     """
     if not isinstance(text, str):
         return str(text)
-
-    # Manual replacements for math symbols and typography — must run BEFORE
-    # the ASCII encode step so these characters are not silently stripped.
-    replacements = {
-        '\u2264': '<=',  # ≤ less than or equal
-        '\u2265': '>=',  # ≥ greater than or equal
-        '\u2260': '!=',  # ≠ not equal
-        '\u00b1': '+-',  # ± plus-minus
-        '\u00d7': 'x',   # × multiplication
-        '\u00f7': '/',   # ÷ division
-        '\u2212': '-',   # − minus sign (different from hyphen)
-        '\u2013': '-',   # – en dash
-        '\u2014': '--',  # — em dash
-        '\u2018': "'",   # ' left single quote
-        '\u2019': "'",   # ' right single quote
-        '\u201c': '"',   # " left double quote
-        '\u201d': '"',   # " right double quote
-        '\u2022': '*',   # • bullet point
-        '\u00a0': ' ',   # non-breaking space
-    }
-    
-    for unicode_char, ascii_replacement in replacements.items():
-        text = text.replace(unicode_char, ascii_replacement)
-
-    # NFKD normalization converts compatibility characters to simpler forms,
-    # then drop anything still non-ASCII (accented chars etc.).
-    text = unicodedata.normalize('NFKD', text)
-    text = text.encode('ascii', 'ignore').decode('ascii')
-
-    return text
+    text = _LINE_BREAKS.sub("\n", unicodedata.normalize("NFC", text))
+    return _CONTROL.sub("", _SPACES.sub(" ", text))
 
 
 def clean_cell_value(value):

@@ -4,7 +4,42 @@ I/O helper utilities for interactive prompts and file operations.
 
 import os
 from pathlib import Path
+
+import pandas as pd
+
 from utils.constants import DEBUG_MODE, DEBUG_RESPONSES
+
+EXCEL_EXTS = (".xlsx", ".xls", ".xlsm")
+
+
+def sniff_delimiter(filepath) -> str:
+    """Detect the column delimiter of a CSV/TSV file from its header line.
+
+    Files written by this project use ';', but external exports may use ',' or
+    tabs, so the delimiter is read from the file rather than guessed from its name.
+    """
+    with open(filepath, "r", encoding="utf-8-sig", errors="replace", newline="") as fh:
+        header = fh.readline()
+    counts = {d: header.count(d) for d in (";", "\t", ",")}
+    best = max(counts, key=counts.get)
+    return best if counts[best] else ","
+
+
+def read_table(path, sheet_name=None) -> pd.DataFrame:
+    """Read a CSV/TSV file or one Excel sheet with every cell as text.
+
+    Only truly empty cells become "": "1001" stays "1001" (not 1001.0), and
+    "N/A", "NA", "None", "null" stay as written instead of turning into blanks.
+    Excel reads ``sheet_name`` (default: the first sheet). CSV delimiters are
+    sniffed; the encoding is UTF-8 (with or without BOM), else cp1252.
+    """
+    if Path(path).suffix.lower() in EXCEL_EXTS:
+        return pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False)
+    kwargs = dict(sep=sniff_delimiter(path), dtype=str, keep_default_na=False)
+    try:
+        return pd.read_csv(path, encoding="utf-8-sig", **kwargs)
+    except UnicodeDecodeError:
+        return pd.read_csv(path, encoding="cp1252", **kwargs)
 
 
 def load_env(env_path: str = ".env") -> None:

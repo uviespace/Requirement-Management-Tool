@@ -10,7 +10,7 @@ from typing import List, Tuple, Optional, Union
 from utils.base_processor import BaseProcessor, Requirement
 from utils.constants import COLUMNS, COLUMN_MAPPING
 from utils.text_processing import clean_cell_value
-from utils.io_helpers import debug_input
+from utils.io_helpers import debug_input, read_table
 
 
 class ExcelProcessor(BaseProcessor):
@@ -95,7 +95,7 @@ class ExcelProcessor(BaseProcessor):
             )
             return result if result is not None else pd.DataFrame()
         elif ext == ".csv" or ext.lower() == ".csv_semicolon":
-            return pd.read_csv(input_path, encoding="utf-8", quotechar='"', sep=";", engine='python', on_bad_lines='warn')
+            return read_table(input_path)
         else:
             print(f"Unsupported file type: {ext}")
             return pd.DataFrame()
@@ -127,11 +127,11 @@ class ExcelProcessor(BaseProcessor):
                     f"Available sheets: {sheet_names}"
                 )
             print(f"\nUsing configured sheet selection: '{sheet_name}'")
-            return pd.read_excel(input_path, sheet_name=sheet_name)
+            return read_table(input_path, sheet_name)
         
         if len(sheet_names) == 1:
             # Only one sheet, read directly
-            return pd.read_excel(input_path)
+            return read_table(input_path)
         
         # Multiple sheets - check cache first
         cached_choices = self.cache.get_choices(str(input_path)) if self.cache else {}
@@ -150,7 +150,7 @@ class ExcelProcessor(BaseProcessor):
             return None
             
         print(f"Reading sheet: '{selected_sheet}'")
-        return pd.read_excel(input_path, sheet_name=selected_sheet)
+        return read_table(input_path, selected_sheet)
     
     def _prompt_for_sheet(self, input_path: Path, sheet_names: List[str]) -> Optional[str]:
         """
@@ -215,7 +215,7 @@ class ExcelProcessor(BaseProcessor):
         Returns:
             DataFrame with standardized column names
         """
-        df.columns = [c.strip().lower().replace('"', '') for c in df.columns]
+        df.columns = [str(c).strip().lower().replace('"', '') for c in df.columns]
         return df
     
     def _map_columns(self, df: pd.DataFrame, input_path: Path) -> pd.DataFrame:

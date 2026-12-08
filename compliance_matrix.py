@@ -28,6 +28,7 @@ from pathlib import Path
 import pandas as pd
 
 from utils.constants import COLUMNS
+from utils.io_helpers import read_table
 from utils.tracer.config import load_config, TracerConfig, SourceEntry, slugify_label
 
 log = logging.getLogger(__name__)
@@ -38,16 +39,9 @@ OUTPUT_COLS = list(COLUMNS)
 
 def _load_df(path: Path, sheet: str | None = None) -> pd.DataFrame:
     suffix = path.suffix.lower()
-    if suffix in (".xlsx", ".xls", ".xlsm"):
-        kwargs = {"sheet_name": sheet} if sheet else {}
-        df = pd.read_excel(path, dtype=str, **kwargs)
-    elif suffix == ".csv":
-        df = pd.read_csv(path, dtype=str, sep=";")
-        if df.shape[1] == 1:
-            df = pd.read_csv(path, dtype=str, sep=",")
-    else:
+    if suffix not in (".xlsx", ".xls", ".xlsm", ".csv"):
         raise ValueError(f"Unsupported format: {suffix}")
-    return df.fillna("")
+    return read_table(path, sheet)
 
 
 def _find_normalized_file(label: str, normalized_dir: Path) -> Path | None:

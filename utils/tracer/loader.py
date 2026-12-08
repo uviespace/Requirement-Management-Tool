@@ -7,24 +7,12 @@ import pandas as pd
 
 from utils.constants import COLUMNS, COLUMN_MAPPING
 from utils.base_processor import Requirement
+from utils.io_helpers import read_table
 
 log = logging.getLogger(__name__)
 
 # Column aliases used when raw CSV columns don't match the DOORS schema names.
 _CSV_ALIASES = {k: v for k, v in COLUMN_MAPPING.items()}
-
-
-def _sniff_delimiter(filepath: str) -> str:
-    """Detect the column delimiter of a CSV/TSV file from its header line.
-
-    Files written by this project use ';', but external exports may use ',' or
-    tabs, so the delimiter is read from the file rather than guessed from its name.
-    """
-    with open(filepath, "r", encoding="utf-8-sig", errors="replace", newline="") as fh:
-        header = fh.readline()
-    counts = {d: header.count(d) for d in (";", "\t", ",")}
-    best = max(counts, key=counts.get)
-    return best if counts[best] else ","
 
 
 def load_requirements(
@@ -53,8 +41,7 @@ def load_requirements(
 
     fname = path.name.upper()
     if ".CSV" in fname or ".TSV" in fname:
-        delim = _sniff_delimiter(filepath)
-        df = pd.read_csv(filepath, sep=delim, dtype=str, keep_default_na=False)
+        df = read_table(filepath)
         # Synthesise RequirementID *before* aliasing: the template refers to raw
         # column names, some of which are themselves aliases (e.g. Ver -> Verification).
         if id_template:
@@ -92,7 +79,7 @@ def load_requirements(
 
     entries: List[Dict] = []
     for sheet_name in sheets:
-        df = excel_file.parse(sheet_name)
+        df = excel_file.parse(sheet_name, dtype=str, keep_default_na=False)
         df.columns = df.columns.str.replace(" ", "")
         entries.extend(_entries_from_df(df, label, source_name=sheet_name))
 
