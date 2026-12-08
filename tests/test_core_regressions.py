@@ -1,14 +1,22 @@
 """One regression test per fixed core bug, named after its row in the
 2026-12-07 review (section 1). Inputs are built in tmp_path."""
 
+import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
 from processors.excel_processor import ExcelProcessor
 from processors.pdf_processor import PDFProcessor
+from utils.base_processor import Requirement
 from utils.cache import FileCache
 from utils.text_processing import clean_cell_value
 from utils.tracer.loader import load_requirements
+from utils.tracer.tracer import RequirementsTracer
 import compliance_matrix
 
 
@@ -21,6 +29,42 @@ def skip_prompts(monkeypatch):
 def _csv(path, text, encoding="utf-8"):
     path.write_bytes(text.encode(encoding))
     return path
+
+
+def _entries(label, rows, deleted=()):
+    """Loader-style entries from (RequirementID, ParentID) pairs."""
+    return [
+        {
+            "requirement": Requirement(requirement_id=rid, parent_id=pid),
+            "deleted": "Notes" if rid in deleted else "",
+            "label": label,
+        }
+        for rid, pid in rows
+    ]
+
+
+def _tracer(levels, extra=None):
+    tracer = RequirementsTracer()
+    for label, rows in levels.items():
+        tracer.add_source(_entries(label, rows))
+    tracer.set_hierarchy(list(levels))
+    if extra:
+        tracer.link_extra(extra)
+    return tracer
+
+
+def test_1_1_extra_link_takes_only_its_parents_ancestry():
+    tracer = _tracer(
+        {
+            "L0": [("TOP-1", "")],
+            "L1": [("MID-1", "TOP-1"), ("MID-2", "TOP-1")],
+            "L2": [("LEAF-1", "MID-1"), ("LEAF-2", "MID-2")],
+        },
+        extra=_entries("X", [("X-1", "MID-1")]),
+    )
+    ancestry = tracer.trace()
+    assert ancestry["X"] == {"X-1 [via MID-1]": {1: "MID-1", 0: "TOP-1"}}
+    assert set(tracer.filter_redundant(ancestry)[2]) == {"LEAF-1", "LEAF-2"}
 
 
 def test_1_2_unicode_is_kept_and_only_control_characters_dropped():
@@ -128,8 +172,91 @@ def test_1_9_pdf_keyword_inside_a_line_is_not_a_field():
     assert req.definition == "The APID : 0x1A3 shall be used."
 
 
+def test_1_10_filter_redundant_covers_deleted_and_same_level_parents():
+    tracer = RequirementsTracer()
+    tracer.add_source(
+        _entries("L0", [("A-1", ""), ("B-1", "A-1"), ("OLD-1", "")], deleted={"OLD-1"})
+    )
+    tracer.add_source(_entries("L1", [("C-1", "OLD-1")]))
+    tracer.set_hierarchy(["L0", "L1"])
+    kept = tracer.filter_redundant(tracer.trace())
+    assert set(kept[0]) == {"B-1"}
+    assert set(kept[1]) == {"C-1"}
+
+
+def test_1_11_duplicate_requirement_id_keeps_the_first_and_warns(caplog):
+    tracer = RequirementsTracer()
+    tracer.add_source(_entries("L0", [("R-1", "")]))
+    with caplog.at_level(logging.WARNING):
+        added = tracer.add_source(_entries("L1", [("R-1", "X-9")]))
+    assert added == 0
+    assert tracer.all_requirements["R-1"]["file_label"] == "L0"
+    assert tracer.all_requirements["R-1"]["Requirement"].parent_id == ""
+    assert "R-1" in caplog.text
+
+
+_HASH_SEED_SCRIPT = """
+import sys
+from utils.base_processor import Requirement
+from utils.tracer.tracer import RequirementsTracer
+from utils.tracer.exporter import build_ancestry_dataframe
+
+def entries(label, rows):
+    return [{"requirement": Requirement(requirement_id=r, parent_id=p), "deleted": "",
+             "label": label} for r, p in rows]
+
+tracer = RequirementsTracer()
+tracer.add_source(entries("L0", [("P-" + c, "") for c in "ABCDEFGH"]))
+tracer.add_source(entries("L1", [("C-1", " ".join("P-" + c for c in "HGFEDCBA"))]))
+tracer.set_hierarchy(["L0", "L1"])
+tracer.link_extra(entries("X", [("X-1", "P-A P-B P-C P-D EXT-1 EXT-2 EXT-3")]))
+ancestry = tracer.filter_redundant(tracer.trace())
+sys.stdout.write(build_ancestry_dataframe(tracer, ancestry).to_csv(index=False))
+"""
+
+
+def test_1_15_trace_output_does_not_depend_on_the_hash_seed():
+    root = Path(__file__).resolve().parents[1]
+    outputs = {
+        subprocess.run(
+            [sys.executable, "-c", _HASH_SEED_SCRIPT],
+            cwd=root,
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in range(4)
+    }
+    assert len(outputs) == 1
+    tracer = _tracer({"L0": [("P-B", ""), ("P-A", "")], "L1": [("C-1", "P-B P-A")]})
+    assert tracer.trace()["L1"]["C-1"] == {0: "P-A\nP-B"}
+
+
+def test_1_16_parent_ids_split_on_semicolons_and_keep_words_inside_ids(tmp_path):
+    src = _csv(
+        tmp_path / "p.csv",
+        'RequirementID,ParentID\nR-1,"SYS-or-02; SYS-01 and SYS-03, the-SYS-04 (PRD TBD)"\n',
+    )
+    [entry] = load_requirements(str(src), None, "L")
+    assert entry["requirement"].parent_id == "SYS-or-02\nSYS-01\nSYS-03\nthe-SYS-04"
+
+
 def test_1_18_numeric_header_does_not_crash(tmp_path, skip_prompts):
     xlsx = tmp_path / "hdr.xlsx"
     pd.DataFrame({"RequirementID": ["A"], 2024: ["x"]}).to_excel(xlsx, index=False)
     reqs = ExcelProcessor(cache=None).extract_requirements(xlsx)
     assert [r.requirement_id for r in reqs] == ["A"]
+
+
+def test_1_20_multi_sheet_workbook_needs_a_sheet_name(tmp_path):
+    xlsx = tmp_path / "two.xlsx"
+    with pd.ExcelWriter(xlsx) as writer:
+        for sheet, rid in (("One", "A"), ("Two", "B")):
+            pd.DataFrame({"RequirementID": [rid], "ParentID": [""]}).to_excel(
+                writer, sheet_name=sheet, index=False
+            )
+    with pytest.raises(ValueError, match="One.*Two"):
+        load_requirements(str(xlsx), None, "L")
+    entries = load_requirements(str(xlsx), "Two", "L")
+    assert [e["requirement"].requirement_id for e in entries] == ["B"]

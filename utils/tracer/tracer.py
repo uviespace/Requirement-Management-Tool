@@ -31,10 +31,21 @@ class RequirementsTracer:
     # ------------------------------------------------------------------
 
     def add_source(self, entries: List[Dict]) -> int:
-        """Ingest loaded requirement dicts. Returns count added."""
+        """Ingest loaded requirement dicts. Returns count added.
+
+        A RequirementID that is already loaded keeps its first definition (and
+        level); the duplicate is reported and not added.
+        """
         count = 0
         for entry in entries:
             req = entry["requirement"]
+            first = self.all_requirements.get(req.requirement_id)
+            if first:
+                log.warning(
+                    "Duplicate RequirementID %s in '%s' ignored; keeping the one from '%s'",
+                    req.requirement_id, entry["label"], first["file_label"],
+                )
+                continue
             self.all_requirements[req.requirement_id] = {
                 "Requirement": req,
                 "deleted": entry["deleted"],
@@ -93,10 +104,16 @@ class RequirementsTracer:
         covered: Set[str] = set()
         for label in self.file_hierarchy_order[::-1]:
             lvl = self.file_hierarchy[label]
-            for req_id, level_dict in ancestry.get(label, {}).items():
+            reqs = ancestry.get(label, {})
+            # Collect the whole level first, so a same-level parent counts as
+            # covered whatever the row order; deleted ancestors count too.
+            for level_dict in reqs.values():
                 covered.update(
-                    pid for val in level_dict.values() for pid in val.split("\n")
+                    pid.replace(" [DELETED]", "")
+                    for val in level_dict.values()
+                    for pid in val.split("\n")
                 )
+            for req_id, level_dict in reqs.items():
                 if req_id not in covered:
                     filtered[lvl][req_id] = level_dict
         return filtered
@@ -216,7 +233,7 @@ class RequirementsTracer:
                 -1,
             )
             groups[lvl].append(anc_id)
-        return {lvl: "\n".join(groups[lvl]) for lvl in sorted(groups, reverse=True)}
+        return {lvl: "\n".join(sorted(groups[lvl])) for lvl in sorted(groups, reverse=True)}
 
     def _scrape_ancestry(self) -> Dict[str, Dict[str, Dict[int, str]]]:
         """Trace each requirement's full ancestry, grouped by hierarchy level."""
@@ -243,8 +260,9 @@ class RequirementsTracer:
     ) -> Dict[str, Dict[str, Dict[int, str]]]:
         """Integrate extra-linked requirements into the ancestry dict.
 
-        For each extra requirement, search all existing ancestry entries for
-        a parent match. When found, copy and extend the matched trace path.
+        Each parent of an extra requirement that is a traced hierarchy
+        requirement contributes its own ancestry plus itself (one
+        "<id> [via <parent>]" row per parent); other parents go to level -1.
         """
         for label in self.extra_links:
             ancestry[label] = {}
@@ -257,9 +275,10 @@ class RequirementsTracer:
                 if data["file_label"] != label:
                     continue
 
-                parent_ids = set(data["Requirement"].parent_id.split())
-                # Filter noise tokens
-                parent_ids = {p for p in parent_ids if "created" not in p.lower()}
+                # Filter noise tokens; sorted so the output never depends on set order
+                parent_ids = sorted(
+                    {p for p in data["Requirement"].parent_id.split() if "created" not in p.lower()}
+                )
 
                 if not parent_ids:
                     ancestry[label][req_id] = {}
@@ -269,58 +288,30 @@ class RequirementsTracer:
                 unmatched_parents: List[str] = []
 
                 for pid in parent_ids:
-                    found = False
-                    for src_label, src_reqs in ancestry.items():
-                        if src_label in self.extra_links:
-                            continue
-                        for src_req_id, path in src_reqs.items():
-                            ids_in_path = {src_req_id.replace(" [DELETED]", "")}
-                            for val_str in path.values():
-                                ids_in_path.update(
-                                    v.replace(" [DELETED]", "")
-                                    for v in val_str.split("\n")
-                                )
-                            if pid not in ids_in_path:
-                                continue
-
-                            found = True
-                            if pid not in matched_paths:
-                                matched_paths[pid] = defaultdict(list)
-
-                            for lvl, val_str in path.items():
-                                for v in val_str.split("\n"):
-                                    if v not in matched_paths[pid][lvl]:
-                                        matched_paths[pid][lvl].append(v)
-
-                            src_data = self.all_requirements.get(src_req_id, {})
-                            src_level = self.file_hierarchy.get(
-                                src_data.get("file_label", ""), -1
-                            )
-                            src_deleted = bool(src_data.get("deleted", ""))
-                            src_tag = src_req_id + (
-                                " [DELETED]" if src_deleted else ""
-                            )
-                            if src_tag not in matched_paths[pid][src_level]:
-                                matched_paths[pid][src_level].append(src_tag)
-
-                    if not found:
+                    # The parent's own ancestry plus the parent itself, not the
+                    # paths of other rows that merely contain the parent (those
+                    # are its descendants and siblings).
+                    src_data = self.all_requirements.get(pid, {})
+                    src_label = src_data.get("file_label")
+                    path = ancestry.get(src_label, {}).get(pid)
+                    if path is None or src_label in self.extra_links:
                         unmatched_parents.append(pid)
+                        continue
+                    matched_paths[pid] = defaultdict(list)
+                    for lvl, val_str in path.items():
+                        matched_paths[pid][lvl].extend(val_str.split("\n"))
+                    matched_paths[pid][self.file_hierarchy[src_label]].append(
+                        pid + (" [DELETED]" if src_data["deleted"] else "")
+                    )
 
                 if matched_paths:
                     for pid, ppath in matched_paths.items():
-                        key = f"{req_id} [via {pid}]"
-                        final_path = {
-                            lvl: "\n".join(ids) for lvl, ids in ppath.items()
+                        ppath[-1].extend(unmatched_parents)
+                        ancestry[label][f"{req_id} [via {pid}]"] = {
+                            lvl: "\n".join(sorted(set(ids)))
+                            for lvl, ids in ppath.items()
+                            if ids
                         }
-                        if unmatched_parents:
-                            existing = final_path.get(-1, "")
-                            ext_str = "\n".join(unmatched_parents)
-                            final_path[-1] = (
-                                f"{existing}\n{ext_str}".strip("\n")
-                                if existing
-                                else ext_str
-                            )
-                        ancestry[label][key] = final_path
                 else:
                     ancestry[label][req_id] = {-1: "\n".join(parent_ids)}
 
