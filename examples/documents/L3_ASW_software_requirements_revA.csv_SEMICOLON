@@ -9,6 +9,6 @@ TC;002;Time-tagged commands;The ASW shall release time-tagged telecommands withi
 TC;003;Unknown APID;{The ASW shall reject telecommands addressed to an unknown APID.};ICU-0004;T
 HK;001;Housekeeping collection;The ASW shall collect all housekeeping parameters once per second.;ICU-0004 SW-HK-002;T
 HK;002;Housekeeping packet;The ASW shall pack the collected parameters into one housekeeping packet.;SW-HK-001;T
-HK;003;Heater control;The ASW shall control the detector heater with a dead band of 0.2 °C.;THM-or-02;T
+HK;003;Heater control;The ASW shall control the detector heater with a dead band of 0.2 °C.;THM-or-02 and THM-and-05;T
 MM;001;Error correction;The ASW shall correct single-bit errors when reading the mass memory.;ICU-0005;T
 SM;001;Communication loss;The ASW shall enter safe mode after 60 s without spacecraft communication.;ICU-0006;T

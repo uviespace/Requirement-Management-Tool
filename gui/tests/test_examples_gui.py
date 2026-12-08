@@ -113,6 +113,12 @@ def test_requirements_of_document(world, label):
     assert {r.req_key: r.status for r in reqs} == EXPECTED["requirements"][label]
 
 
+@pytest.mark.parametrize("req_key, remarks", list(EXPECTED["remarks"].items()))
+def test_rationale_is_mapped_to_remarks(world, req_key, remarks):
+    """INS's "Rationale" column, mapped by hand to Remarks on the mapping screen."""
+    assert world["db"].query(Requirement).filter_by(req_key=req_key).one().remarks == remarks
+
+
 # ── trace ────────────────────────────────────────────────────────────────────
 
 @pytest.fixture(scope="module")

@@ -12,7 +12,10 @@ script reproduces them.
 Each case the documents carry is listed in examples/README.md.
 """
 import csv
+import re
 import sys
+import textwrap
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -61,7 +64,7 @@ INS_REV_B = [
     ("INS-0007", 1006, "Upset protection", "The INS shall protect stored science data against single-event upsets.", "", "Y", "C", "A", ""),
     ("INS-0008", 1009, "Calibration lamp", "The INS shall provide a lamp for in-flight flat-field calibration.", "", "Y", "NC", "I", ""),
     ("INS-0009", 1008, "Heater telemetry", "The INS shall report heater currents in housekeeping.", "", "Y", "C", "T", "deleted"),
-    ("INS-0010", 1004, "Safe mode", "The INS shall provide a safe mode that is entered autonomously or by command.", "", "Y", "C", "T", ""),
+    ("INS-0010", 1004, "Safe mode", "The INS shall provide a safe mode that is entered autonomously or by command.", "", "Y", "C", "T", "The manual entry command, deleted from an early draft, is back."),
     ("INS-0011", "INS-0010", "Door closure", "In safe mode the INS shall close its aperture door within 60 s.", "", "Y", "C\nC", "T", ""),
     ("INS-0012", "SW-TM-003", "Compression report", "The INS shall report the compression ratio used for each science frame.", "", "Y", "C", "I", ""),
     ("INS-0013", 1001, "Windowed readout", "The INS shall support a windowed detector readout mode.", "Optional mode, not used by DEMO.", "N", "C", "R", ""),
@@ -73,13 +76,13 @@ INS_REV_B = [
 # Revision A: older texts, INS-0007 under another parent, INS-0009 not yet
 # deleted, INS-0013 not yet written, INS-0018 still there.
 _REV_A_CHANGES = {
-    "INS-0001": {3: "The INS shall acquire science frames at a cadence of 1 Hz."},
-    "INS-0007": {1: 1005},
-    "INS-0009": {8: ""},
-    "INS-0014": {3: "The INS shall report its health status once every 2 seconds."},
+    "INS-0001": {"Text": "The INS shall acquire science frames at a cadence of 1 Hz."},
+    "INS-0007": {"Parent": 1005},
+    "INS-0009": {"Comments": ""},
+    "INS-0014": {"Text": "The INS shall report its health status once every 2 seconds."},
 }
 INS_REV_A = [
-    tuple(_REV_A_CHANGES.get(row[0], {}).get(i, value) for i, value in enumerate(row))
+    tuple(_REV_A_CHANGES.get(row[0], {}).get(col, value) for col, value in zip(INS_HEADERS, row))
     for row in INS_REV_B
     if row[0] != "INS-0013"
 ] + [("INS-0018", 1001, "Test pattern", "The INS shall provide a detector test pattern.", "", "Y", "C", "T", "")]
@@ -109,6 +112,7 @@ DPU_ROWS = [
     ("DPU-0008", "INS-0007 DPU-0008", "Memory scrubbing", "The DPU shall scrub the mass memory at least once per hour.", "T", ""),
     ("DPU-0009", "INS-0002", "Link termination", "The DPU shall terminate each data link with 100 Ω ± 10 % differential impedance.", "I", ""),
     ("DPU-OR-01", "INS-0002", "Recorder fill level", "The DPU shall keep the on-board recorder fill level below 90 %.", "T", ""),
+    ("DPU-0010", "INS-0002", "Recorder partitions", "Deleted: the recorder is no longer partitioned.", "I", ""),
 ]
 
 # ── L2 power requirements: PDF with a ruled table (two pages) ────────────────
@@ -148,7 +152,8 @@ THM_ROWS = [
     ("THM-01", "INS-0006", "Detector temperature", "The THM shall keep the detector at -40 °C ± 0.5 °C during science operations.", "T"),
     ("THM-or-02", "INS-0006", "Operating range", "The THM shall keep the electronics within their operating range of -20 °C to +50 °C.", "T"),
     ("THM-03", "INS-0005", "Heater power", "The THM heater power shall not exceed 4 W.", "A"),
-    ("THM-04", "INS-0006", "Temperature accuracy", "The THM shall measure the detector temperature with an accuracy of 0.1 °C (Maßtoleranz).", "T"),
+    ("THM-04", "EID-A INS 0006", "Temperature accuracy", "The THM shall measure the detector temperature with an accuracy of 0.1 °C (Maßtoleranz).", "T"),
+    ("THM-and-05", "INS-0006", "Radiator sizing", "The THM shall size the radiator for the hot operational case.", "A"),
 ]
 
 # ── L3 software requirements: .csv_SEMICOLON, csvsimple brace format ────────
@@ -166,10 +171,10 @@ ASW_REV_B = [
     "TC;003;Unknown APID;{The ASW shall reject telecommands addressed to an unknown APID.};DPU-0004;T",
     "HK;001;Housekeeping collection;The ASW shall collect all housekeeping parameters once per second.;DPU-0006 SW-HK-002;T",
     "HK;002;Housekeeping packet;The ASW shall pack the collected parameters into one housekeeping packet.;SW-HK-001;T",
-    "HK;003;Heater control;The ASW shall control the detector heater with a dead band of 0.2 °C.;THM-or-02;T",
+    "HK;003;Heater control;The ASW shall control the detector heater with a dead band of 0.2 °C.;THM-or-02 and THM-and-05;T",
     "HK;004;Time status;The ASW shall report the time synchronisation status in housekeeping.;dpu-0003;T",
     "MM;001;Error correction;The ASW shall correct single-bit errors when reading the mass memory.;ICU-0005;T",
-    "MM;002;Recorder limit;The ASW shall stop recording when the recorder fill level exceeds 90 %.;DPU-OR-01;T",
+    "MM;002;Recorder limit;The ASW shall stop recording when the recorder fill level exceeds 90 %.;DPU-OR-01 DPU-0010;T",
     "SM;001;Communication loss;The ASW shall enter safe mode after 60 s without spacecraft communication.;ICU-0006;T",
 ]
 # Revision A still names the ICU identifiers and lacks HK-004 and MM-002.
@@ -213,8 +218,23 @@ def write_xlsx(path: Path, sheet: str, headers: list, rows: list) -> None:
         ws.append([None if v == "" else v for v in row] if row else [])
     wb.properties.creator = CREATOR
     wb.properties.lastModifiedBy = None
-    wb.properties.created = wb.properties.modified = FIXED_TIME
+    wb.properties.created = FIXED_TIME
     wb.save(path)
+    _fix_xlsx_time(path)
+
+
+def _fix_xlsx_time(path: Path) -> None:
+    """openpyxl stamps docProps "modified" and every zip entry with the time of
+    saving; both are set to FIXED_TIME so a rebuild reproduces the same bytes."""
+    with zipfile.ZipFile(path) as zin:
+        entries = [(info, zin.read(info)) for info in zin.infolist()]
+    stamp = FIXED_TIME.strftime("%Y-%m-%dT%H:%M:%SZ")
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info, data in entries:
+            if info.filename == "docProps/core.xml":
+                data = re.sub(rb"(<dcterms:modified[^>]*>)[^<]*", rb"\g<1>" + stamp.encode(), data)
+            zout.writestr(zipfile.ZipInfo(info.filename, FIXED_TIME.timetuple()[:6]), data,
+                          compress_type=zipfile.ZIP_DEFLATED)
 
 
 def write_csv(path: Path, headers: list, rows: list, delimiter: str, encoding: str) -> None:
@@ -259,8 +279,6 @@ def write_keyword_pdf(path: Path, title: str, pages: list) -> None:
 
 
 def write_table_pdf(path: Path, title: str, headers: list, pages: list) -> None:
-    import textwrap
-
     widths = [70, 110, 270, 70]
     chars = [12, 20, 52, 12]  # wrap width per column at 9 pt
     doc = fitz.open()

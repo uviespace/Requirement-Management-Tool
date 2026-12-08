@@ -6,9 +6,12 @@
     "1": "skip"
   },
   "warnings": {
-    "DPU-0005": "duplicate ID within DPU",
-    "INS-0005": "duplicate ID: the FEE block repeats an INS requirement",
-    "INS-0011": "line break in Compliance (value kept as written)",
-    "INS-0017": "ParentID text that is not an identifier"
+    "DPU-0005": "duplicate",
+    "INS-0005": "duplicate",
+    "INS-0011": "line break",
+    "INS-0017": "not an identifier"
+  },
+  "remarks": {
+    "INS-0013": "Optional mode, not used by DEMO."
   }
 }
