@@ -182,9 +182,11 @@ def test_lost_parent_references(world):
     assert got == EXPECTED["resolve"]["lost_parents"]
 
 
-def test_no_special_characters_left_in_short_values(world):
+def test_line_breaks_in_short_values_are_kept_and_reported(world):
+    """The value stays as written (no silent rewrite) and Resolve lists it."""
     dirty = tracing.special_char_values(world["db"], world["project"])
-    assert [(d.column, d.raw) for d in dirty] == EXPECTED["resolve"]["special_chars"]
+    got = [[d.column, d.raw, _keys(d.requirements)] for d in dirty]
+    assert got == EXPECTED["resolve"]["special_chars"]
 
 
 # ── supersession and the consistency rule ────────────────────────────────────

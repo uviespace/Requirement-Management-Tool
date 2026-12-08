@@ -11,7 +11,7 @@ the results the CLI and the GUI should produce.
 | `documents/` | The generated input documents (committed) |
 | `demo.cfg` | CLI config: the current issue of every document the CLI reads |
 | `expected/cli_trace.csv` | Expected CLI trace: one row per leaf, level columns, Definition/Applicability/Compliance |
-| `expected/cli_findings.json` | Mapping answers for the CLI prompts, duplicate IDs the CLI must report |
+| `expected/cli_findings.json` | Mapping answers for the CLI prompts; requirements a CLI warning must name (duplicates, ParentID prose, line break in Compliance) |
 | `expected/gui_trace.csv` | Expected GUI flowdown trace after all imports (deleted keys marked ` [DELETED]`) |
 | `expected/gui_findings.json` | Expected import summaries, requirement status per document, Resolve lists |
 
@@ -98,13 +98,13 @@ and update `expected/` by hand from the case design — never from a run.
 | 22 | INS, OPS, PSU | INS-0003, OPS-005, PSU-04 | ParentID with `,` (`1005,1008`, `INS-0004, SW-TC-001`) | split | same |
 | 23 | INS | INS-0004 | ParentID with a line break | split | same |
 | 24 | DPU, ASW | DPU-0008, SW-TM-002, SW-HK-001 | ParentID with a space | split | same |
-| 25 | INS | INS-0015 | prefixed reference `EID-A IRD 2001` (interface document not in the set) | one external parent `EID-A-IRD-2001` | no identifier-shaped token: Resolve, unparsed `EID-A IRD 2001` (differs) |
+| 25 | INS | INS-0015 | prefixed reference `EID-A IRD 2001` | resolves to the requirement whose ID is the trailing identifier `IRD-2001` (separators ignored); the set has no IRD document, so one external parent `IRD-2001` | same; Resolve: unreviewed external `IRD-2001` |
 | 26 | MRD, INS, OPS | 1001…1010 | numeric IDs in a column with empty rows; numeric parent cells | IDs stay `1001`, never `1001.0` | same |
 | 27 | ASW | SW-TC-002 | ParentID ` DPU-0006 ` with spaces | resolves | same |
 | 28 | ASW | SW-HK-004 | ParentID `dpu-0003` (case variant) | resolves to DPU-0003 | resolves (matching ignores case and separators) |
 | 29 | THM, DPU, ASW | THM-or-02, DPU-OR-01 | identifiers containing `or` / `OR` | resolve, `or` is not stripped | same |
 | 30 | INS | INS-0016 → SRD-0042 | unresolved external parent | Level -1 (External) | Resolve: unreviewed external |
-| 31 | INS | INS-0017 | prose in ParentID ("See operations concept") | every word an external parent (no ID check; differs) | Resolve: unparsed, no trace edge |
+| 31 | INS | INS-0017 | prose in ParentID ("See operations concept") | no trace edge, no external parent; a warning names INS-0017 (ParentID text that is not an identifier) | same; Resolve: unparsed `See operations concept` |
 | 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | INS-0010 is no leaf | same; Resolve: same level |
 | 33 | FEE | FEE-003 → DPU-0004 | parent in another document of the same level | traced | traced; Resolve: same level |
 | 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf | same; Resolve: same level |
@@ -114,14 +114,18 @@ and update `expected/` by hand from the case design — never from a run.
 | 38 | FEE | block `INS-0005` | duplicate ID across documents | first (INS) wins; a warning names it | conflict reported, row skipped |
 | 39 | INS | INS-0015/16/17 | Compliance `N/A`, `NA`, `None` | kept as written | same |
 | 40 | INS rev B | INS-0013 | Applicability N with Compliance C | kept as C (no rules; differs) | Compliance forced to `-` (consistency rule) |
-| 41 | INS | INS-0011 | line break in Compliance (`C⏎C`) | passed through (differs) | cleaned to `C C`, listed as cleaned at import |
+| 41 | INS | INS-0011 | line break in Compliance (`C⏎C`) | kept as written (no silent rewrite); a warning names INS-0011 | kept as written; Resolve: line breaks/control characters lists it |
 | 42 | INS, DPU, FEE, THM, ASW | INS-0016, DPU-0009, FEE-002, THM-01, THM-04, SW-TM-004 | Unicode: 10⁻⁶, Ω, ±, µs, °C, ß, ≤ | kept as written | same |
 | 43 | THM | all | comma-delimited CSV | delimiter detected | same |
 | 44 | THM | all | cp1252-encoded CSV | decoded (°, ±, ß) | same |
 | 45 | OPS | header `1` | numeric column header | no crash; unmapped column, skipped | same |
-| 46 | MRD | 1009 | Title `[DELETED]` | deleted, shown `1009 [DELETED]`; not a leaf | not a marker (only a leading "deleted" in Notes/Definition counts): active (differs) |
+| 46 | MRD | 1009 | Title `[DELETED]` | deleted, shown `1009 [DELETED]`; not a leaf | same (marked deleted at import); Resolve: INS-0008 lost its parent 1009, no successor |
 | 47 | MRD | — | two empty rows | ignored | ignored (2 rows skipped, no ID) |
 | 48 | MRD | 1010 | requirement nothing derives from, at the top | leaf row without ancestors | same |
 
 "(assumed)": what the correct result is for a cycle is a judgement; the
 expectation chosen is that neither member disappears.
+
+Deleted marker (rows 7, 46), one rule for both tools: a requirement is deleted
+when its Title, Definition or Notes, stripped, starts with `[DELETED]` or with
+the word "deleted" (any case).

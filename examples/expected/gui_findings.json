@@ -1,8 +1,9 @@
 {
   "imports": {
-    "01 MRD": {"total_rows": 12, "created": 10, "skipped_no_id": 2, "conflicts": [], "duplicate_keys": []},
+    "01 MRD": {"total_rows": 12, "created": 10, "skipped_no_id": 2, "conflicts": [], "duplicate_keys": [],
+               "marked_deleted": ["1009"]},
     "02 INS rev A": {"total_rows": 17, "created": 17, "applicability_forced": [],
-                     "cleaned_values": [["INS-0011", "Compliance", "C\nC"]]},
+                     "cleaned_values": []},
     "03 ICU": {"total_rows": 6, "created": 6},
     "04 PSU": {"total_rows": 5, "created": 5},
     "05 FEE": {"total_rows": 6, "created": 5, "conflicts": ["INS-0005"]},
@@ -17,7 +18,7 @@
   "manual_supersession": {"document": "ICU", "successor": "DPU", "withdrawn": 6},
   "requirements": {
     "MRD": {"1001": "active", "1002": "active", "1003": "active", "1004": "active", "1005": "active",
-            "1006": "active", "1007": "active", "1008": "active", "1009": "active", "1010": "active"},
+            "1006": "active", "1007": "active", "1008": "active", "1009": "deleted", "1010": "active"},
     "INS": {"INS-0001": "active", "INS-0002": "active", "INS-0003": "active", "INS-0004": "active",
             "INS-0005": "active", "INS-0006": "active", "INS-0007": "active", "INS-0008": "active",
             "INS-0009": "deleted", "INS-0010": "active", "INS-0011": "active", "INS-0012": "active",
@@ -38,13 +39,14 @@
     "OPS": {"OPS-001": "active", "OPS-002": "active", "OPS-003": "active", "OPS-004": "active", "OPS-005": "active"}
   },
   "resolve": {
-    "unreviewed_external": {"SRD-0042": ["INS-0016"]},
-    "unparsed": {"EID-A IRD 2001": ["INS-0015"], "See operations concept": ["INS-0017"]},
+    "unreviewed_external": {"IRD-2001": ["INS-0015"], "SRD-0042": ["INS-0016"]},
+    "unparsed": {"See operations concept": ["INS-0017"]},
     "same_level": [["DPU-0008", "DPU-0008"], ["FEE-003", "DPU-0004"], ["INS-0011", "INS-0010"],
                    ["INS-0012", "SW-TM-003"], ["SW-HK-001", "SW-HK-002"], ["SW-HK-002", "SW-HK-001"]],
-    "lost_parents": [["SW-MM-001", "ICU-0005", [["DPU-0007", "text"]]],
+    "lost_parents": [["INS-0008", "1009", []],
+                     ["SW-MM-001", "ICU-0005", [["DPU-0007", "text"]]],
                      ["SW-SM-001", "ICU-0006", []],
                      ["SW-TM-004", "ICU-0003", [["DPU-0003", "named"]]]],
-    "special_chars": []
+    "special_chars": [["Compliance", "C\nC", ["INS-0011"]]]
   }
 }

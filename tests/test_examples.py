@@ -141,9 +141,11 @@ def test_no_unexpected_leaf_rows(run):
     assert sorted(set(run["trace"]) - set(EXPECTED_TRACE)) == []
 
 
-@pytest.mark.parametrize("req_id", FINDINGS["duplicate_ids_reported"])
-def test_duplicate_ids_are_reported(run, req_id):
+@pytest.mark.parametrize("req_id", list(FINDINGS["warnings"]))
+def test_warning_names_the_requirement(run, req_id):
+    """Duplicates, ParentID prose and line breaks in short values are reported,
+    never silently resolved: a WARNING log record names the requirement."""
     assert run["error"] is None, f"pipeline failed: {run['error']!r}"
     assert any(req_id in record.getMessage() for record in run["records"]), (
-        f"no warning names the duplicate {req_id}"
+        f"no warning names {req_id} ({FINDINGS['warnings'][req_id]})"
     )
