@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from processors.excel_processor import ExcelProcessor
+from utils.cache import FileCache
 from utils.text_processing import clean_cell_value
 from utils.tracer.loader import load_requirements
 import compliance_matrix
@@ -59,6 +60,20 @@ def test_1_4_na_like_strings_are_values_not_blanks(tmp_path):
     assert compliance_matrix._load_df(xlsx)["Compliance"].tolist() == expected
 
 
+def test_1_5_later_alias_does_not_overwrite_an_earlier_column(tmp_path, monkeypatch):
+    src = _csv(tmp_path / "dup.csv", "Parent ID;Source;ID\nP-1;DOC-7;A\n")
+    asked = []
+
+    def answer(prompt, debug_key=None):
+        asked.append(prompt)
+        return "Notes"
+
+    monkeypatch.setattr("processors.excel_processor.debug_input", answer)
+    [req] = ExcelProcessor(cache=None).extract_requirements(src)
+    assert (req.parent_id, req.notes, req.requirement_id) == ("P-1", "DOC-7", "A")
+    assert len(asked) == 1 and "'source'" in asked[0]
+
+
 def test_1_6_csv_delimiter_is_sniffed_and_cp1252_is_read(tmp_path):
     comma = _csv(tmp_path / "comma.csv", "RequirementID,ParentID,Definition\nA,P,at 20 °C\n")
     reqs = ExcelProcessor(cache=None).extract_requirements(comma)
@@ -69,6 +84,20 @@ def test_1_6_csv_delimiter_is_sniffed_and_cp1252_is_read(tmp_path):
     )
     reqs = ExcelProcessor(cache=None).extract_requirements(legacy)
     assert [(r.requirement_id, r.definition) for r in reqs] == [("A", "at 20 °C")]
+
+
+@pytest.mark.parametrize("interrupt", [EOFError, KeyboardInterrupt])
+def test_1_7_eof_or_ctrl_c_at_a_prompt_aborts_and_is_not_cached(tmp_path, monkeypatch, interrupt):
+    src = _csv(tmp_path / "eof.csv", "RequirementID;Odd\nA;x\n")
+    cache = FileCache(cache_dir=tmp_path / "cache")
+
+    def no_answer(prompt):
+        raise interrupt
+
+    monkeypatch.setattr("builtins.input", no_answer)
+    with pytest.raises(KeyboardInterrupt):
+        ExcelProcessor(cache).extract_requirements(src)
+    assert "column_mappings" not in cache.get_choices(str(src))
 
 
 def test_1_18_numeric_header_does_not_crash(tmp_path, skip_prompts):

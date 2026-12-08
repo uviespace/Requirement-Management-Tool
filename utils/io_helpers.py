@@ -78,7 +78,12 @@ def debug_input(prompt, debug_key=None):
         
     Returns:
         User input string or debug response
-        
+
+    Raises:
+        KeyboardInterrupt: on Ctrl+C or end of input (EOF). A prompt nobody
+            answered aborts the run; it is never returned as a choice that a
+            caller could act on or cache.
+
     Example:
         >>> DEBUG_MODE = True
         >>> DEBUG_RESPONSES = {"test": "auto_response"}
@@ -92,9 +97,8 @@ def debug_input(prompt, debug_key=None):
     else:
         try:
             return input(prompt)
-        except (KeyboardInterrupt, EOFError):
-            print("\nOperation cancelled by user.")
-            return None
+        except EOFError:
+            raise KeyboardInterrupt from None
 
 
 def list_directory(path):

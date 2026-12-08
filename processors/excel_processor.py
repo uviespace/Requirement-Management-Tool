@@ -173,10 +173,6 @@ class ExcelProcessor(BaseProcessor):
                     f"Please enter the sheet name or number (1-{len(sheet_names)}): ",
                     "sheet_selection"
                 )
-                
-                if choice_raw is None:  # User cancelled (Ctrl+C returns None from debug_input)
-                    return None
-                    
                 choice = choice_raw.strip()
                 
                 if not choice:
@@ -198,9 +194,6 @@ class ExcelProcessor(BaseProcessor):
                     print(f"Sheet '{choice}' not found. Available sheets: {', '.join(sheet_names)}")
                     continue
                     
-            except KeyboardInterrupt:
-                print("\nOperation cancelled by user.")
-                return None
             except Exception as e:
                 print(f"Invalid input: {e}")
                 continue
@@ -239,10 +232,16 @@ class ExcelProcessor(BaseProcessor):
         cached_choices = self.cache.get_choices(str(input_path)) if self.cache else {}
         cached_mappings = cached_choices.get('column_mappings', {})
         
-        # First pass: automatic mapping
+        # First pass: automatic mapping. The first column to claim a target
+        # keeps it; a later one with the same alias target is asked about like
+        # an unmapped column instead of silently overwriting the first.
         for src_col in df.columns:
-            if src_col in COLUMN_MAPPING:
-                tgt_col = COLUMN_MAPPING[src_col]
+            tgt_col = COLUMN_MAPPING.get(src_col)
+            if tgt_col in assigned_targets:
+                print(f"Column '{src_col}' would also map to '{tgt_col}', "
+                      f"already taken by '{assigned_targets[tgt_col]}'")
+                unmapped_columns.append(src_col)
+            elif tgt_col:
                 print(f"Mapping column '{src_col}' to '{tgt_col}'")
                 mapped_df[tgt_col] = df[src_col].apply(clean_cell_value)
                 assigned_targets[tgt_col] = src_col
@@ -355,47 +354,25 @@ class ExcelProcessor(BaseProcessor):
         
         # Get user choice
         while True:
-            try:
-                choice_raw = debug_input(
-                    f"\nEnter target column name/number for '{source_column}' (or 'skip' to ignore): ",
-                    "column_mapping"
-                )
-                
-                if choice_raw is None:  # Cancelled
-                    return None, True
-                    
-                choice = choice_raw.strip()
-                
-                if not choice:
-                    continue
-                
-                # Handle skip
-                if choice.lower() == 'skip':
-                    print(f"Skipping column '{source_column}'")
-                    return None, True
-                
-                # Handle numeric choice
-                if choice.isdigit():
-                    choice_num = int(choice)
-                    if 1 <= choice_num <= len(COLUMNS):
-                        tgt_col = COLUMNS[choice_num - 1]
-                        
-                        # Warn if already mapped
-                        if tgt_col in already_mapped:
-                            print(f"  {DIM}Warning:{RESET} '{tgt_col}' is already mapped from '{already_mapped[tgt_col]}'")
-                            confirm_raw = debug_input("  Overwrite? (y/n): ", "column_mapping")
-                            if confirm_raw is None or confirm_raw.strip().lower() != 'y':
-                                continue
-                        
-                        print(f"Mapping column '{source_column}' → '{tgt_col}'")
-                        return tgt_col, False
-                    else:
-                        print(f"Please enter a number between 1 and {len(COLUMNS)}")
-                        continue
-                
-                # Handle name choice
-                elif choice in COLUMNS:
-                    tgt_col = choice
+            choice_raw = debug_input(
+                f"\nEnter target column name/number for '{source_column}' (or 'skip' to ignore): ",
+                "column_mapping"
+            )
+            choice = choice_raw.strip()
+            
+            if not choice:
+                continue
+            
+            # Handle skip
+            if choice.lower() == 'skip':
+                print(f"Skipping column '{source_column}'")
+                return None, True
+            
+            # Handle numeric choice
+            if choice.isdigit():
+                choice_num = int(choice)
+                if 1 <= choice_num <= len(COLUMNS):
+                    tgt_col = COLUMNS[choice_num - 1]
                     
                     # Warn if already mapped
                     if tgt_col in already_mapped:
@@ -407,13 +384,26 @@ class ExcelProcessor(BaseProcessor):
                     print(f"Mapping column '{source_column}' → '{tgt_col}'")
                     return tgt_col, False
                 else:
-                    print(f"Column '{choice}' not found. Available columns: {', '.join(COLUMNS)}")
+                    print(f"Please enter a number between 1 and {len(COLUMNS)}")
                     continue
-                    
-            except KeyboardInterrupt:
-                print("\nOperation cancelled by user.")
-                return None, True
-    
+            
+            # Handle name choice
+            elif choice in COLUMNS:
+                tgt_col = choice
+                
+                # Warn if already mapped
+                if tgt_col in already_mapped:
+                    print(f"  {DIM}Warning:{RESET} '{tgt_col}' is already mapped from '{already_mapped[tgt_col]}'")
+                    confirm_raw = debug_input("  Overwrite? (y/n): ", "column_mapping")
+                    if confirm_raw is None or confirm_raw.strip().lower() != 'y':
+                        continue
+                
+                print(f"Mapping column '{source_column}' → '{tgt_col}'")
+                return tgt_col, False
+            else:
+                print(f"Column '{choice}' not found. Available columns: {', '.join(COLUMNS)}")
+                continue
+
     def _dataframe_to_requirements(self, df: pd.DataFrame) -> List[Requirement]:
         """
         Convert normalized DataFrame to list of Requirement objects.

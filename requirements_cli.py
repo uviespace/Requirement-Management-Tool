@@ -106,4 +106,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:  # Ctrl+C or end of input at a prompt
+        print("\nOperation cancelled by user.")
+        sys.exit(130)
