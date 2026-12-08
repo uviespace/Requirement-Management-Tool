@@ -247,19 +247,19 @@ def main(argv: Optional[Sequence[str]] = None):
         epilog="""
 Examples:
   # Process a single PDF file
-  %(prog)s requirement_documents/sample.pdf
+  %(prog)s examples/documents/L2_FEE_front_end_requirements.pdf
 
   # Process all sources from a config file
-  %(prog)s -c example.cfg
+  %(prog)s -c examples/demo.cfg
   
   # Process Excel file with custom output
   %(prog)s archive/requirements.xlsx -o output/normalized.csv
   
   # Process all files in a directory
-  %(prog)s --batch requirement_documents/
+  %(prog)s --batch examples/documents/
   
   # Process only PDFs in a directory
-  %(prog)s --batch requirement_documents/ --type pdf
+  %(prog)s --batch examples/documents/ --type pdf
   
   # Generate a template file
   %(prog)s --template templates/requirements_template.xlsx

@@ -1,0 +1,7 @@
+RequirementID;ParentID;Title;Definition;Verification
+ICU-0001;INS-0001;Detector readout;The ICU shall read out the detector at up to 10 Hz.;T
+ICU-0002;INS-0002;Mass memory;The ICU shall provide 64 GB of mass memory.;I
+ICU-0003;INS-0003;Time distribution;The ICU shall distribute the on-board time to the detector electronics.;T
+ICU-0004;INS-0004;Command routing;The ICU shall decode telecommands and route them to the addressed unit.;T
+ICU-0005;INS-0007;Memory protection;The ICU shall protect the mass memory with an error detection and correction code.;A
+ICU-0006;INS-0010;Safe mode trigger;The ICU shall switch the instrument to safe mode on loss of spacecraft communication.;T

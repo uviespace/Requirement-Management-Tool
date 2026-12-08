@@ -1,0 +1,14 @@
+{
+  "mapping_answers": {
+    "rationale": "Remarks",
+    "area": "skip",
+    "num": "skip",
+    "1": "skip"
+  },
+  "warnings": {
+    "DPU-0005": "duplicate ID within DPU",
+    "INS-0005": "duplicate ID: the FEE block repeats an INS requirement",
+    "INS-0011": "line break in Compliance (value kept as written)",
+    "INS-0017": "ParentID text that is not an identifier"
+  }
+}

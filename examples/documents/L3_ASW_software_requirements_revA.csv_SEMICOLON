@@ -1,0 +1,14 @@
+Area;Num;Title;Text;Parent;Verification
+TM;001;Frame acquisition;The ASW shall acquire detector frames at the commanded cadence.;ICU-0001;T
+TM;002;Frame storage;The ASW shall write each science frame to mass memory within 0.5 s.;ICU-0002;T
+TM;003;Frame compression;The ASW shall compress science frames with the commanded algorithm.;ICU-0002;T
+TM;004;Frame time stamp;The ASW shall time-stamp each science frame with a resolution of ≤ 10 µs.;ICU-0003;T
+TM;005;Compression modes;{The ASW shall support three compression modes: none; lossless; near-lossless.};ICU-0002;T
+TC;001;Command check;The ASW shall verify the checksum of each received telecommand.;ICU-0004;T
+TC;002;Time-tagged commands;The ASW shall release time-tagged telecommands within 1 s of their release time.;ICU-0004;T
+TC;003;Unknown APID;{The ASW shall reject telecommands addressed to an unknown APID.};ICU-0004;T
+HK;001;Housekeeping collection;The ASW shall collect all housekeeping parameters once per second.;ICU-0004 SW-HK-002;T
+HK;002;Housekeeping packet;The ASW shall pack the collected parameters into one housekeeping packet.;SW-HK-001;T
+HK;003;Heater control;The ASW shall control the detector heater with a dead band of 0.2 °C.;THM-or-02;T
+MM;001;Error correction;The ASW shall correct single-bit errors when reading the mass memory.;ICU-0005;T
+SM;001;Communication loss;The ASW shall enter safe mode after 60 s without spacecraft communication.;ICU-0006;T

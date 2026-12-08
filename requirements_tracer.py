@@ -6,10 +6,10 @@ Requirements Tracer - Unified CLI Tool
 Traces parent-child relationships across requirement files (DOORS 18-column schema).
 
 Usage:
-    python requirements_tracer.py -c example.cfg
-    python requirements_tracer.py -c example.cfg -o output/custom/
-    python requirements_tracer.py -c example.cfg --debug
-    python requirements_tracer.py -c example.cfg --no-filter -v
+    python requirements_tracer.py -c examples/demo.cfg
+    python requirements_tracer.py -c examples/demo.cfg -o output/custom/
+    python requirements_tracer.py -c examples/demo.cfg --debug
+    python requirements_tracer.py -c examples/demo.cfg --no-filter -v
 
 Author: Christopher Granabetter Ifa - UVIE
 Date: April 2026
@@ -103,19 +103,19 @@ def main(argv=None) -> int:
         epilog="""
 Examples:
   # Run with a config file
-  %(prog)s -c example.cfg
+  %(prog)s -c examples/demo.cfg
 
   # Override output directory
-  %(prog)s -c example.cfg -o output/custom/
+  %(prog)s -c examples/demo.cfg -o output/custom/
 
   # Enable debug file output
-  %(prog)s -c example.cfg --debug
+  %(prog)s -c examples/demo.cfg --debug
 
   # Skip redundant-ancestry filtering
-  %(prog)s -c example.cfg --no-filter
+  %(prog)s -c examples/demo.cfg --no-filter
 
   # Verbose logging
-  %(prog)s -c example.cfg -v
+  %(prog)s -c examples/demo.cfg -v
         """,
     )
 
