@@ -102,27 +102,9 @@ class BraceProfile(RendererProfile):
         return "{" + value + "}" if needs_group else value
 
     def read_rows(self, text: str) -> list:
-        return [self._read_row(line) for line in text.splitlines() if line != ""]
+        from ..rm_bridge import rm  # the core's reader, the one every import uses
 
-    def _read_row(self, line: str) -> list:
-        fields, field, depth, grouped = [], [], 0, False
-        for char in line:
-            if char == "{":
-                depth += 1
-                if depth == 1 and not field:
-                    grouped = True  # opening brace of a grouped field: not content
-                    continue
-            elif char == "}":
-                depth -= 1
-                if depth == 0 and grouped:
-                    continue  # its closing brace
-            elif char == self.separator and depth == 0:
-                fields.append("".join(field))
-                field, grouped = [], False
-                continue
-            field.append(char)
-        fields.append("".join(field))
-        return fields
+        return rm().csvsimple_rows(text, self.separator)
 
 
 # The DOORS-compatible export RM itself reads back.

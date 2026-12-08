@@ -388,3 +388,20 @@ def test_1_21c_pipeline_normalizes_each_source_with_its_own_template(
     normalized = tmp_path / "out" / "normalized_for_trace"
     assert read_table(normalized / "a_normalized.xlsx")["RequirementID"].tolist() == ["A-1"]
     assert read_table(normalized / "b_normalized.xlsx")["RequirementID"].tolist() == ["B-1"]
+
+
+# ── Task 4b: integration bugs found by the DEMO example set ─────────────────
+
+def test_4b_A_csvsimple_braces_group_a_field(tmp_path):
+    """A .csv_SEMICOLON file is csvsimple's format: braces group a field that
+    holds the separator. Read as RFC 4180, the row was dropped (ParserError)."""
+    src = _csv(
+        tmp_path / "sw.csv_SEMICOLON",
+        "RequirementID;ParentID;Definition\n"
+        "A;P;{one; two}\n"
+        'B;P;{Count the "squash count"}\n'
+        "C;;plain\n",
+    )
+    df = read_table(src)
+    assert df["Definition"].tolist() == ["one; two", 'Count the "squash count"', "plain"]
+    assert df["ParentID"].tolist() == ["P", "P", ""]

@@ -32,7 +32,6 @@ from ..models import (
 )
 from ..rm_bridge import corrected_column_mapping, non_interactive, rm, source_text_kept
 from .changes import record_change
-from .render_profiles import CSVSIMPLE, RFC4180
 
 # ParentID / RequirementID cells may hold several identifiers
 ID_SPLIT_RE = re.compile(r"[\s,;]+")
@@ -130,75 +129,8 @@ def _norm_id(token: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", token).upper()
 
 EXCEL_EXTS = {".xlsx", ".xls", ".xlsm"}
+# ``.csv_SEMICOLON`` is csvsimple's brace format; the core reads it (utils/io_helpers.read_table).
 CSV_EXTS = {".csv", ".csv_semicolon"}
-# ``.csv_SEMICOLON`` is the file the UVIE LaTeX documents read through
-# csvsimple (software_requirements.tex: \importRequirements{\dbReq}...), so it
-# follows csvsimple's quoting rather than RFC 4180: a field holding the
-# separator is wrapped in braces, and double quotes are ordinary text. Read the
-# RFC 4180 way — which is all RM does — the braces end up in the stored values
-# (213 UVIE definitions) and a row with a semicolon inside braces has too many
-# fields and is dropped with only a pandas warning (5 rows in one real file).
-CSVSIMPLE_EXTS = {".csv_semicolon"}
-
-
-def _template_ids(template: str, header: list, rows: list) -> list:
-    """RequirementIDs synthesized from raw columns, e.g. ``R-{Cat}-{N}/{Type}{Ver}``.
-
-    Same substitution as RM's ExcelProcessor (placeholders matched to column
-    names case-insensitively, unknown placeholders dropped), except that a blank
-    cell contributes nothing: RM's version renders it as the text "nan", which
-    turns a row without a Type into ``R-XYZ-1.0/nanR``.
-    """
-    parts = re.split(r"\{[^}]+\}", template)
-    placeholders = re.findall(r"\{([^}]+)\}", template)
-    index = {name.strip().lower(): i for i, name in enumerate(header)}
-    ids = []
-    for row in rows:
-        out = parts[0]
-        for i, name in enumerate(placeholders):
-            col = index.get(name.strip().lower())
-            out += (row[col].strip() if col is not None else "") + parts[i + 1]
-        ids.append(out)
-    return ids
-
-
-def rm_readable(path: Path, id_template: str | None = None) -> tuple[Path, str | None]:
-    """The file RM should read, and the id template it should still apply.
-
-    RM reads every csv as RFC 4180, so a csvsimple file is rewritten once into
-    an RFC 4180 sibling (``<name>.rfc4180.csv``, overwritten on each import) and
-    RM reads that instead. The id template is applied during the rewrite, where
-    blank cells can be handled, so RM gets none. Every other file is returned
-    as it is.
-    """
-    if path.suffix.lower() not in CSVSIMPLE_EXTS:
-        return path, id_template
-    rows = CSVSIMPLE.read_rows(path.read_text(encoding="utf-8-sig"))
-    if not rows:
-        raise ValueError(f"{path.name} is empty")
-    header, body = rows[0], rows[1:]
-    for line_no, row in enumerate(body, start=2):
-        if len(row) > len(header):
-            # A separator outside any brace group: the row cannot be split
-            # unambiguously, and guessing would shift every column after it.
-            raise ValueError(
-                f"{path.name} line {line_no}: {len(row)} fields, header has {len(header)}"
-                " — a ';' outside braces?"
-            )
-        row.extend([""] * (len(header) - len(row)))
-    if id_template:
-        ids = _template_ids(id_template, header, body)
-        lowered = [h.strip().lower() for h in header]
-        if "requirementid" in lowered:
-            col = lowered.index("requirementid")
-            for row, req_id in zip(body, ids):
-                row[col] = req_id
-        else:
-            header = header + ["RequirementID"]
-            body = [row + [req_id] for row, req_id in zip(body, ids)]
-    converted = path.with_name(path.name + ".rfc4180.csv")
-    converted.write_text(RFC4180.render_rows([header] + body), encoding="utf-8")
-    return converted, None
 
 
 def detect_kind(path: Path) -> str:
@@ -302,9 +234,9 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
             sheets = [str(s) for s in xls.sheet_names]
             selected = sheet_name if sheet_name in sheets else sheets[0]
             df = pd.read_excel(xls, sheet_name=selected, nrows=0)
-    else:  # csv — same read parameters RM's ExcelProcessor uses
+    else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces)
         sheets, selected = [], None
-        df = pd.read_csv(path, encoding="utf-8", quotechar='"', sep=";", engine="python", nrows=0)
+        df = lib.read_table(path)
 
     # mirror RM's _standardize_columns
     columns = [str(c).strip().lower().replace('"', "") for c in df.columns]
@@ -468,19 +400,18 @@ def run_import(
         carried = set(mapping.values())
     else:
         lib = rm()
-        rm_path, rm_template = rm_readable(path, id_template or None)
         cache = lib.FileCache(cache_dir=str(settings.rm_cache_dir))
         if column_mappings:
-            cache.save_choices(str(rm_path), column_mappings=column_mappings)
+            cache.save_choices(str(path), column_mappings=column_mappings)
         if sheet_name:
-            cache.save_choices(str(rm_path), sheet_name=sheet_name)
+            cache.save_choices(str(path), sheet_name=sheet_name)
 
         # Columns RM would auto-map through its own alias table are corrected
         # here: the cache only reaches columns RM considers unmapped, so an
         # exact-name match and the user's own choice both have to go in
         # through the aliases. A "skip" goes in too: it has to win over the alias.
         overrides = {}
-        for column in inspect_file(rm_path, sheet_name=sheet_name).columns:
+        for column in inspect_file(path, sheet_name=sheet_name).columns:
             target = (column_mappings or {}).get(column) or _auto_target(lib, column)
             if target:
                 overrides[column] = target
@@ -488,7 +419,7 @@ def run_import(
         with corrected_column_mapping(overrides), non_interactive(), source_text_kept():
             processor = lib.ExcelProcessor(cache)
             requirements = processor.extract_requirements(
-                rm_path, sheet_name=sheet_name, id_template=rm_template
+                path, sheet_name=sheet_name, id_template=id_template or None
             )
             df = processor.requirements_to_dataframe(requirements)
             df = processor.normalize_dataframe(df)

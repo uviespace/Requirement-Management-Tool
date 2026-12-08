@@ -53,6 +53,7 @@ def rm() -> types.SimpleNamespace:
         _ensure_rm_on_path()
         from processors import ExcelProcessor, PDFProcessor
         from utils import COLUMN_MAPPING, COLUMNS, FileCache
+        from utils.io_helpers import csvsimple_rows, read_table
 
         _rm = types.SimpleNamespace(
             ExcelProcessor=ExcelProcessor,
@@ -60,6 +61,8 @@ def rm() -> types.SimpleNamespace:
             FileCache=FileCache,
             COLUMNS=list(COLUMNS),
             COLUMN_MAPPING=dict(COLUMN_MAPPING),
+            csvsimple_rows=csvsimple_rows,
+            read_table=read_table,
         )
     return _rm
 

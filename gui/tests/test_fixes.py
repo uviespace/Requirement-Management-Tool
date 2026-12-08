@@ -486,3 +486,16 @@ def test_a_non_integer_level_is_a_client_error(client, db, route):
         follow_redirects=False,
     )
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# Task 4b: integration of the core and GUI fixes (DEMO example set)
+# ---------------------------------------------------------------------------
+
+# ------------------------- D inspect_file reads csv the way the core reads it
+
+def test_inspect_file_reads_a_comma_cp1252_csv(tmp_path):
+    """It used to hard-code ';' and utf-8: a comma/cp1252 file raised UnicodeDecodeError."""
+    path = tmp_path / "thm.csv"
+    path.write_bytes("RequirementID,ParentID,Definition\nT-1,P-1,at 20 °C\n".encode("cp1252"))
+    assert importer.inspect_file(path).columns == ["requirementid", "parentid", "definition"]

@@ -25,16 +25,73 @@ def sniff_delimiter(filepath) -> str:
     return best if counts[best] else ","
 
 
+def csvsimple_rows(text: str, sep: str = ";") -> list:
+    """The rows of a LaTeX csvsimple file (``.csv_SEMICOLON``).
+
+    A field holding the separator is wrapped in braces; double quotes are
+    ordinary text. Read the RFC 4180 way, the braces stay in the values and a
+    row with a separator inside braces has too many fields.
+    """
+    rows = []
+    for line in text.splitlines():
+        if line == "":
+            continue
+        fields, chars, depth, grouped = [], [], 0, False
+        for char in line:
+            if char == "{":
+                depth += 1
+                if depth == 1 and not chars:
+                    grouped = True  # opening brace of a grouped field: not content
+                    continue
+            elif char == "}":
+                depth -= 1
+                if depth == 0 and grouped:
+                    continue  # its closing brace
+            elif char == sep and depth == 0:
+                fields.append("".join(chars))
+                chars, grouped = [], False
+                continue
+            chars.append(char)
+        fields.append("".join(chars))
+        rows.append(fields)
+    return rows
+
+
+def _read_csvsimple(path) -> pd.DataFrame:
+    raw = Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252")
+    rows = csvsimple_rows(text)
+    if not rows:
+        raise ValueError(f"{Path(path).name} is empty")
+    header, body = rows[0], rows[1:]
+    for line_no, row in enumerate(body, start=2):
+        if len(row) > len(header):
+            # A separator outside any brace group: guessing would shift every column after it.
+            raise ValueError(
+                f"{Path(path).name} line {line_no}: {len(row)} fields, header has {len(header)}"
+                " — a ';' outside braces?"
+            )
+        row.extend([""] * (len(header) - len(row)))
+    return pd.DataFrame(body, columns=header, dtype=str)
+
+
 def read_table(path, sheet_name=None) -> pd.DataFrame:
     """Read a CSV/TSV file or one Excel sheet with every cell as text.
 
     Only truly empty cells become "": "1001" stays "1001" (not 1001.0), and
     "N/A", "NA", "None", "null" stay as written instead of turning into blanks.
     Excel reads ``sheet_name`` (default: the first sheet). CSV delimiters are
-    sniffed; the encoding is UTF-8 (with or without BOM), else cp1252.
+    sniffed; the encoding is UTF-8 (with or without BOM), else cp1252. A
+    ``.csv_SEMICOLON`` file is read as csvsimple (see ``csvsimple_rows``).
     """
-    if Path(path).suffix.lower() in EXCEL_EXTS:
+    suffix = Path(path).suffix.lower()
+    if suffix in EXCEL_EXTS:
         return pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False)
+    if suffix == ".csv_semicolon":
+        return _read_csvsimple(path)
     kwargs = dict(sep=sniff_delimiter(path), dtype=str, keep_default_na=False)
     try:
         return pd.read_csv(path, encoding="utf-8-sig", **kwargs)

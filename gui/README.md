@@ -36,8 +36,8 @@ A typical session:
 
 ### Import
 
-- **Formats**: xlsx / xls / xlsm, csv, pdf. A `.csv` file is expected
-  semicolon-separated (DOORS convention). A `.csv_SEMICOLON` file is read with
+- **Formats**: xlsx / xls / xlsm, csv, pdf. A `.csv` file may be separated by
+  `;`, `,` or tabs, in UTF-8 or cp1252. A `.csv_SEMICOLON` file is read with
   brace-delimited fields, the format LaTeX's `csvsimple` reads.
 - **Sheet and column mapping** happen in the browser. Columns RM recognises
   are mapped automatically, so the form only asks about the rest. The choices
