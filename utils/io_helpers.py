@@ -3,6 +3,7 @@ I/O helper utilities for interactive prompts and file operations.
 """
 
 import os
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -78,18 +79,45 @@ def _read_csvsimple(path) -> pd.DataFrame:
     return pd.DataFrame(body, columns=header, dtype=str)
 
 
+# XML, and so xlsx, cannot hold these control characters. OOXML writes one as
+# _xHHHH_ (Excel decodes that on open); write_xlsx and read_table do the same,
+# so a value kept as written survives an xlsx file. Other _xHHHH_ text, such
+# as Excel's _x000D_, is left as it was.
+_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_XML_ILLEGAL_ESCAPED = re.compile(r"_x00(0[0-8BCEFbcef]|1[0-9A-Fa-f])_")
+
+
+def _escape_cell(value):
+    if not isinstance(value, str):
+        return value
+    return _XML_ILLEGAL.sub(lambda m: f"_x{ord(m.group()):04X}_", value)
+
+
+def _unescape_cell(value):
+    if not isinstance(value, str) or "_x" not in value:
+        return value
+    return _XML_ILLEGAL_ESCAPED.sub(lambda m: chr(int(m.group(1), 16)), value)
+
+
+def write_xlsx(df: pd.DataFrame, path, **kwargs) -> None:
+    """``df.to_excel`` that writes the control characters xlsx cannot hold as _xHHHH_."""
+    df.apply(lambda column: column.map(_escape_cell)).to_excel(path, **kwargs)
+
+
 def read_table(path, sheet_name=None) -> pd.DataFrame:
     """Read a CSV/TSV file or one Excel sheet with every cell as text.
 
     Only truly empty cells become "": "1001" stays "1001" (not 1001.0), and
     "N/A", "NA", "None", "null" stay as written instead of turning into blanks.
-    Excel reads ``sheet_name`` (default: the first sheet). CSV delimiters are
+    Excel reads ``sheet_name`` (default: the first sheet), decoding the control
+    characters ``write_xlsx`` escapes. CSV delimiters are
     sniffed; the encoding is UTF-8 (with or without BOM), else cp1252. A
     ``.csv_SEMICOLON`` file is read as csvsimple (see ``csvsimple_rows``).
     """
     suffix = Path(path).suffix.lower()
     if suffix in EXCEL_EXTS:
-        return pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False)
+        df = pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False)
+        return df.apply(lambda column: column.map(_unescape_cell))
     if suffix == ".csv_semicolon":
         return _read_csvsimple(path)
     kwargs = dict(sep=sniff_delimiter(path), dtype=str, keep_default_na=False)

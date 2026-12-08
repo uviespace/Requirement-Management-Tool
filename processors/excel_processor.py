@@ -9,7 +9,7 @@ from typing import List, Tuple, Optional, Union
 
 from utils.base_processor import BaseProcessor, Requirement
 from utils.constants import COLUMNS, COLUMN_MAPPING
-from utils.text_processing import clean_cell_value
+from utils.text_processing import clean_column
 from utils.io_helpers import debug_input, read_table
 
 
@@ -243,7 +243,7 @@ class ExcelProcessor(BaseProcessor):
                 unmapped_columns.append(src_col)
             elif tgt_col:
                 print(f"Mapping column '{src_col}' to '{tgt_col}'")
-                mapped_df[tgt_col] = df[src_col].apply(clean_cell_value)
+                mapped_df[tgt_col] = clean_column(df[src_col], tgt_col)
                 assigned_targets[tgt_col] = src_col
             else:
                 unmapped_columns.append(src_col)
@@ -266,7 +266,7 @@ class ExcelProcessor(BaseProcessor):
                         continue
                     elif cached_target in COLUMNS:
                         print(f"\nUsing cached mapping for '{src_col}' --> '{cached_target}' [from cache]")
-                        mapped_df[cached_target] = df[src_col].apply(clean_cell_value)
+                        mapped_df[cached_target] = clean_column(df[src_col], cached_target)
                         user_column_mappings[src_col] = cached_target
                         assigned_targets[cached_target] = src_col
                         continue
@@ -280,7 +280,7 @@ class ExcelProcessor(BaseProcessor):
                 if should_skip:
                     user_column_mappings[src_col] = 'skip'
                 else:
-                    mapped_df[target_col] = df[src_col].apply(clean_cell_value)
+                    mapped_df[target_col] = clean_column(df[src_col], target_col)
                     user_column_mappings[src_col] = target_col
                     assigned_targets[target_col] = src_col
             

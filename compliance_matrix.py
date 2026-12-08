@@ -28,7 +28,7 @@ from pathlib import Path
 import pandas as pd
 
 from utils.constants import COLUMNS
-from utils.io_helpers import read_table
+from utils.io_helpers import read_table, write_xlsx
 from utils.tracer.config import load_config, TracerConfig, SourceEntry, slugify_label
 from utils.tracer.loader import requirement_ids
 
@@ -174,7 +174,7 @@ def _extract_rows(
 def _write(df: pd.DataFrame, path: Path, fmt: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "xlsx":
-        df.to_excel(path, index=False)
+        write_xlsx(df, path, index=False)
     else:
         df.to_csv(path, sep=";", index=False, quotechar='"')
     print(f"  [{len(df):>4} rows] {path}")
