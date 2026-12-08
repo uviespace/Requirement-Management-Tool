@@ -182,8 +182,9 @@ def compute_traced_values(
 
     result: dict[int, TracedValues] = {}
     for req in reqs:
-        descendants = [by_id[i] for i in collect(req.id, children_of)]
-        ancestors = [by_id[i] for i in collect(req.id, parents_of)]
+        # A ParentID cycle reaches the requirement itself: never its own source.
+        descendants = [by_id[i] for i in collect(req.id, children_of) if i != req.id]
+        ancestors = [by_id[i] for i in collect(req.id, parents_of) if i != req.id]
         leaves = implementers(descendants)
         up_applicability, up_compliance = rollup(leaves) if leaves else ("", "")
         result[req.id] = TracedValues(
@@ -553,16 +554,32 @@ def build_flowdown(db: Session, project: Project) -> TraceResult:
 
     by_id = {r.id: r for r in reqs}
     links_of_child: dict[int, list] = {}
-    is_parent: set[int] = set()
+    children_of: dict[int, set] = {}
     for link in links:
         links_of_child.setdefault(link.child_id, []).append(link)
         if link.resolved and link.parent_id:
-            is_parent.add(link.parent_id)
+            children_of.setdefault(link.parent_id, set()).add(link.child_id)
 
-    # Leaves: requirements nobody derives from (RM default filter). A superseded
-    # document's requirements appear only where something still names them.
+    def ancestor_ids(start: int) -> set:
+        seen, stack = set(), [start]
+        while stack:
+            for link in links_of_child.get(stack.pop(), []):
+                if link.resolved and link.parent_id and link.parent_id not in seen:
+                    seen.add(link.parent_id)
+                    stack.append(link.parent_id)
+        return seen
+
+    # Leaves: requirements nobody derives from (RM default filter) — or only
+    # their own ancestors do: a ParentID cycle (A names B, B names A) would
+    # otherwise leave none of its members as a leaf and drop it from the trace.
+    # A superseded document's requirements appear only where something still
+    # names them.
     superseded = {d.id for d in docs if d.superseded_by_id is not None}
-    leaves = [r for r in reqs if r.id not in is_parent and r.document_id not in superseded]
+    leaves = [
+        r for r in reqs
+        if r.document_id not in superseded
+        and (r.id not in children_of or children_of[r.id] <= ancestor_ids(r.id))
+    ]
 
     result = TraceResult(
         documents=docs, deleted_keys={r.req_key for r in reqs if r.status == "deleted"}

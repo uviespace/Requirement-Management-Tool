@@ -299,3 +299,52 @@ def test_overlapping_imports_leave_no_alias_behind():
     release_b.set()
     b.join(5)
     assert "zz-test-col" not in utils.constants.COLUMN_MAPPING
+
+
+# --------------------------------------- 2.7 a requirement naming itself
+
+def test_a_requirement_naming_itself_stays_in_the_trace(db, seed_project, make_requirement):
+    from rm_sprint.services.tracing import build_flowdown, compute_traced_values, flowdown_resolution
+
+    project, doc = seed_project()
+    req = make_requirement(doc, "R-1", parent_refs="R-1", compliance="NC", applicability="Y")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert [row.leaf.req_key for row in build_flowdown(db, project).rows] == ["R-1"]
+    assert compute_traced_values(db, project)[req.id].up_count == 0  # no rollup from itself
+    assert flowdown_resolution(db, project)[0].unreviewed == [req]  # not its own child
+
+
+def test_a_parent_cycle_keeps_both_in_the_trace(db, seed_project, make_requirement):
+    from rm_sprint.services.tracing import build_flowdown, compute_traced_values
+
+    project, doc = seed_project()
+    a = make_requirement(doc, "A-1", parent_refs="B-1", compliance="NC")
+    make_requirement(doc, "B-1", parent_refs="A-1", compliance="C")
+    importer.rebuild_links(db, project)
+    db.commit()
+    rows = {row.leaf.req_key: row for row in build_flowdown(db, project).rows}
+    assert set(rows) == {"A-1", "B-1"}
+    assert rows["A-1"].ancestors_by_doc == {doc.id: ["B-1"]}
+    traced = compute_traced_values(db, project)[a.id]
+    assert (traced.up_count, traced.down_compliance) == (1, "C")  # B only, never A itself
+
+
+# ------------------------------------- 2.8 hierarchy level change, stale flags
+
+def test_changing_a_level_rebuilds_the_same_level_flags(client, db, seed_project, make_requirement):
+    from rm_sprint.models import RequirementLink
+
+    project, top = seed_project(level=0)
+    low = Document(project_id=project.id, label="low", hierarchy_level=1)
+    db.add(low)
+    db.flush()
+    make_requirement(top, "T-1")
+    make_requirement(low, "L-1", parent_refs="T-1")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert not db.query(RequirementLink).one().same_level
+    client.post(f"/projects/{project.slug}/documents/{top.id}/settings",
+                data={"label": top.label, "hierarchy_level": "1"})
+    db.expire_all()
+    assert db.query(RequirementLink).one().same_level

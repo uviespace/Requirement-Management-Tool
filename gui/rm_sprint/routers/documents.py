@@ -512,7 +512,9 @@ def document_settings_save(
     document.title = title.strip()
     document.doc_code = doc_code.strip()
     document.revision = revision.strip()
-    document.hierarchy_level = int(hierarchy_level) if hierarchy_level.strip() else None
+    level = int(hierarchy_level) if hierarchy_level.strip() else None
+    relevelled = level != document.hierarchy_level
+    document.hierarchy_level = level
     document.source_kind = source_kind
     successor = db.get(Document, int(superseded_by)) if superseded_by.strip().isdigit() else None
     try:
@@ -520,6 +522,9 @@ def document_settings_save(
     except ValueError as exc:
         db.rollback()
         return redirect(f"/projects/{project.slug}/documents/{document.id}/settings", err=str(exc))
+    if relevelled:  # every link's same_level flag is judged by the levels
+        db.flush()
+        importer.rebuild_links(db, project)
     db.commit()
     message = f"Settings of '{label}' saved"
     if withdrawn:

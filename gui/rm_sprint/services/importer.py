@@ -722,6 +722,11 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
                 counts.origin += 1
                 continue
             parent = by_key.get(parent_key) or by_norm.get(_norm_id(parent_key))
+            if parent is req:
+                # Naming itself traces nowhere: no edge, so the token is left
+                # over in the cell and listed by unparsed_parent_refs.
+                counts.ignored += 1
+                continue
             if parent is None and not looks_like_id(parent_key):
                 # Prose, placeholders and truncated ids in the source cell —
                 # tracked by tracing.unparsed_parent_refs, never a trace edge.
