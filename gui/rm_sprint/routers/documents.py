@@ -10,7 +10,7 @@ uses (see services/pdf_extract.py for why RM's own PDF importer isn't reused).
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -155,12 +155,15 @@ def import_pdf_page(
     project_slug: str,
     db: Session = Depends(get_db),
     stored_path: str = "",
-    page: int = 0,
-    dpi: int = 110,
+    page: int = Query(0, ge=0),
+    dpi: int = Query(110, ge=20, le=300),  # memory grows with dpi squared
 ):
     get_project_or_404(db, project_slug)
-    path = importer.validate_stored_path(stored_path)
-    png = pdf_extract.render_page_png(path, page, dpi=dpi)
+    try:
+        path = importer.validate_stored_path(stored_path)
+        png = pdf_extract.render_page_png(path, page, dpi=dpi)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
     return Response(content=png, media_type="image/png")
 
 
@@ -285,7 +288,7 @@ def import_run(
     title: str = Form(""),
     doc_code: str = Form(""),
     revision: str = Form(""),
-    hierarchy_level: str = Form(""),
+    hierarchy_level: int | None = Form(None),
     source_kind: str = Form("third_party"),
     id_template: str = Form(""),
     src_cols: list[str] = Form([]),
@@ -315,13 +318,13 @@ def import_run(
             title=title.strip(),
             doc_code=doc_code.strip(),
             revision=revision.strip(),
-            hierarchy_level=int(hierarchy_level) if hierarchy_level.strip() else None,
+            hierarchy_level=hierarchy_level,
             source_kind=source_kind,
         )
         db.add(document)
         db.flush()
     else:
-        document = db.get(Document, int(doc_mode))
+        document = db.get(Document, int(doc_mode)) if doc_mode.isdigit() else None
         if document is None or document.project_id != project.id:
             return redirect(f"/projects/{project.slug}/import", err="Unknown document selected")
         if revision.strip():
@@ -484,7 +487,7 @@ def document_settings_save(
     title: str = Form(""),
     doc_code: str = Form(""),
     revision: str = Form(""),
-    hierarchy_level: str = Form(""),
+    hierarchy_level: int | None = Form(None),
     source_kind: str = Form("third_party"),
     superseded_by: str = Form(""),
 ):
@@ -512,7 +515,8 @@ def document_settings_save(
     document.title = title.strip()
     document.doc_code = doc_code.strip()
     document.revision = revision.strip()
-    document.hierarchy_level = int(hierarchy_level) if hierarchy_level.strip() else None
+    relevelled = hierarchy_level != document.hierarchy_level
+    document.hierarchy_level = hierarchy_level
     document.source_kind = source_kind
     successor = db.get(Document, int(superseded_by)) if superseded_by.strip().isdigit() else None
     try:
@@ -520,6 +524,9 @@ def document_settings_save(
     except ValueError as exc:
         db.rollback()
         return redirect(f"/projects/{project.slug}/documents/{document.id}/settings", err=str(exc))
+    if relevelled:  # every link's same_level flag is judged by the levels
+        db.flush()
+        importer.rebuild_links(db, project)
     db.commit()
     message = f"Settings of '{label}' saved"
     if withdrawn:

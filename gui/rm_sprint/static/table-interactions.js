@@ -391,6 +391,12 @@
         return r.json();
       })
       .then(function (result) {
+        if (result && result.error) {
+          // Refused, e.g. saved elsewhere since this page loaded (409): a plain
+          // resubmit would fail the same way, so keep the edits on screen.
+          window.alert(result.error);
+          return;
+        }
         if (!result || !result.ok) throw new Error("save failed");
         edited.forEach(function (cell) {
           closeEditor(cell, result.values[cell.dataset.field] || "");
@@ -398,6 +404,7 @@
         row.querySelectorAll("input[name][form='" + form.id + "']").forEach(function (input) {
           if (result.values[input.name] !== undefined) input.value = result.values[input.name];
         });
+        row.querySelector("input[name='version'][form='" + form.id + "']").value = result.version;
         row.classList.add("row-saved");
         window.setTimeout(function () {
           row.classList.remove("row-saved");

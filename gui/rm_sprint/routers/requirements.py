@@ -125,6 +125,16 @@ def _form_fields(req: Requirement | None):
     return fields
 
 
+def _stale(req: Requirement, form) -> str:
+    """Why this save must not run, if it was rendered from an older version:
+    it would write back every field it shows over what was saved since. A
+    post without a version (curl, scripts) is not checked."""
+    sent = form.get("version")
+    if sent is None or str(sent) == str(req.version):
+        return ""
+    return f"{req.req_key} was saved elsewhere since (now v{req.version}) — reload it; nothing was saved"
+
+
 def _get_document(db: Session, project, document_id: int) -> Document | None:
     document = db.get(Document, document_id)
     if document is None or document.project_id != project.id:
@@ -356,6 +366,12 @@ async def requirement_inline_update(
         )
 
     form = await request.form()
+    back = f"/projects/{project.slug}/documents/{req.document_id}/requirements"
+    if stale := _stale(req, form):
+        if wants_json(request):
+            return JSONResponse({"ok": False, "error": stale}, status_code=409)
+        return redirect(back, err=stale)
+
     changed = []
     for attr, column in _INLINE_FIELDS:
         if attr not in form:
@@ -376,7 +392,6 @@ async def requirement_inline_update(
     if enforce_applicability(db, req) and "compliance" not in changed:
         changed.append("compliance")
 
-    back = f"/projects/{project.slug}/documents/{req.document_id}/requirements"
     message = ""
     if changed:
         req.version += 1
@@ -490,6 +505,8 @@ async def requirement_update(
         return redirect(f"/projects/{project.slug}", err="Unknown requirement")
 
     form = await request.form()
+    if stale := _stale(req, form):
+        return redirect(f"/projects/{project.slug}/requirements/{req.id}", err=stale)
     note = str(form.get("change_note", "")).strip()
     changed = False
     parents_changed = False
@@ -498,6 +515,8 @@ async def requirement_update(
         if col == "RequirementID" or attr not in form:
             continue
         new_value = str(form.get(attr, ""))
+        if col in SHORT_VALUE_COLUMNS:
+            new_value = clean_short_value(new_value)
         old_value = getattr(req, attr) or ""
         if new_value != old_value:
             record_change(db, req, col, old_value, new_value, source="manual", note=note)
@@ -555,9 +574,11 @@ def resolve_view(project_slug: str, request: Request, db: Session = Depends(get_
     """Review requirements without flowdown: decide per requirement whether it
     still needs to be implemented or is not applicable (= resolved)."""
     project = get_project_or_404(db, project_slug)
-    # Shared across the five calls below so the project's active requirements
-    # and links are loaded once instead of once per function.
-    reqs = db.query(Requirement).filter_by(project_id=project.id, status="active").all()
+    # Shared across the calls below so the project's requirements and links are
+    # loaded once instead of once per function. Deleted ones too (each function
+    # filters what it needs): held here, every link.child/link.parent is found in
+    # the session instead of costing one query per link.
+    reqs = db.query(Requirement).filter_by(project_id=project.id).all()
     links = db.query(RequirementLink).filter_by(project_id=project.id).all()
     groups = flowdown_resolution(db, project, reqs=reqs, links=links)
     parents = external_parent_review(db, project, reqs=reqs, links=links)
@@ -571,7 +592,7 @@ def resolve_view(project_slug: str, request: Request, db: Session = Depends(get_
             "parents": parents,
             "special_values": special_char_values(db, project, reqs=reqs),
             "same_level": same_level_parent_refs(db, project, links=links),
-            "lost": lost_parent_refs(db, project),
+            "lost": lost_parent_refs(db, project, reqs=reqs, links=links),
         },
     )
 

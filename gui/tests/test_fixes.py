@@ -1,0 +1,488 @@
+"""Regression tests for the GUI rows of the 2026-12-07 review (section 2).
+
+One test (or a small group) per row, named after what broke. Each failed
+before its fix.
+"""
+from pathlib import Path
+
+import pytest
+
+from rm_sprint.models import Document, Project, Requirement
+from rm_sprint.services import importer
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+SW_TEMPLATE = "R-{Cat}-{N}/{Type}{Ver}"
+SW_MAPPING = {
+    "cat": "skip",
+    "n": "skip",
+    "closeout": "ComplianceNotes",
+    "test": "VerificationNotes",
+    "codetrace": "ReferenceDocument",
+}
+
+
+@pytest.fixture
+def sw_doc(db):
+    """mini_sw.csv_SEMICOLON imported with an ID template — the file has no
+    RequirementID column of its own, so the template is its only identifier."""
+    project = Project(code="SW", name="Software")
+    db.add(project)
+    db.flush()
+    doc = Document(project_id=project.id, label="SW", hierarchy_level=1)
+    db.add(doc)
+    db.flush()
+    name = "mini_sw.csv_SEMICOLON"
+    stored = importer.save_upload(project, name, (FIXTURES / name).read_bytes())
+    importer.run_import(db, project, doc, stored, column_mappings=SW_MAPPING,
+                        id_template=SW_TEMPLATE, original_filename=name)
+    doc.id_template = SW_TEMPLATE
+    db.commit()
+    return {"project": project, "doc": doc, "path": stored}
+
+
+# ---------------------------------------------- 2.1 update without the template
+
+def test_import_form_offers_the_stored_id_template(client, sw_doc):
+    html = client.get(f"/projects/{sw_doc['project'].slug}/import").text
+    assert f'data-id-template="{SW_TEMPLATE}"' in html
+
+
+@pytest.mark.rm
+def test_update_that_yields_no_id_is_refused_and_changes_nothing(client, db, sw_doc):
+    """Left blank, the template used to make every row "without ID" and every
+    stored requirement "absent from the re-imported document": all deleted."""
+    d = sw_doc
+    active_before = db.query(Requirement).filter_by(document_id=d["doc"].id, status="active").count()
+    assert active_before
+    response = client.post(
+        f"/projects/{d['project'].slug}/import/run",
+        data={
+            "stored_path": str(d["path"]), "doc_mode": str(d["doc"].id), "id_template": "",
+            "src_cols": list(SW_MAPPING), "target_cols": list(SW_MAPPING.values()),
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert "RequirementID" in response.headers["location"]
+    db.expire_all()
+    assert db.query(Requirement).filter_by(document_id=d["doc"].id, status="active").count() == active_before
+    assert db.get(Document, d["doc"].id).id_template == SW_TEMPLATE
+
+
+# ------------------------------------- 2.2 "skip" on an auto-mapped column
+
+def _project_doc(db, code="P"):
+    project = Project(code=code, name="Proj")
+    db.add(project)
+    db.flush()
+    doc = Document(project_id=project.id, label="D", hierarchy_level=0)
+    db.add(doc)
+    db.flush()
+    return project, doc
+
+
+def _keyword_pdf(tmp_path, lines):
+    """A one-page PDF in the keyword-line layout pdf_extract reads by default."""
+    import fitz
+
+    pdf = fitz.open()
+    pdf.new_page().insert_text((72, 72), "\n".join(lines), fontsize=9)
+    path = tmp_path / "doc.pdf"
+    pdf.save(str(path))
+    return path
+
+
+@pytest.mark.rm
+def test_skip_wins_over_the_automatic_mapping_csv(db):
+    project, doc = _project_doc(db)
+    stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
+    importer.run_import(db, project, doc, stored, column_mappings={"notes": "skip"})
+    req = db.query(Requirement).filter_by(req_key="M-001").one()
+    assert req.notes == ""
+    assert req.title == "First"  # the other columns still arrive
+
+
+@pytest.mark.rm
+def test_skip_wins_over_the_automatic_mapping_pdf(db, tmp_path):
+    project, doc = _project_doc(db)
+    pdf = _keyword_pdf(tmp_path, [
+        "ID : P-1", "Object Type : Requirement", "Justification & Comments : a note",
+        "Compliance : C", "Compliance Comment : done",
+    ])
+    stored = importer.save_upload(project, "doc.pdf", pdf.read_bytes())
+    importer.run_import(db, project, doc, stored, column_mappings={"Notes": "skip"},
+                        pdf_settings='{"scheme": "keyword_line"}')
+    req = db.query(Requirement).filter_by(req_key="P-1").one()
+    assert req.notes == ""
+    assert req.compliance == "C"
+
+
+# ------------------------------------------------- 2.3 project URL and path
+
+def test_colliding_project_urls_are_refused(client, db):
+    """"A_B"+"C" and "A"+"B_C" used to share one URL: Delete hit the wrong one."""
+    client.post("/projects", data={"code": "A_B", "name": "C"})
+    response = client.post("/projects", data={"code": "A", "name": "B_C"}, follow_redirects=False)
+    assert "err=" in response.headers["location"]
+    assert db.query(Project).count() == 1
+
+
+def test_a_slash_in_the_name_keeps_the_project_reachable(client, db):
+    client.post("/projects", data={"code": "X", "name": "a/b?c#d"})
+    project = db.query(Project).one()
+    assert client.get(f"/projects/{project.slug}").status_code == 200
+
+
+def test_project_code_never_reaches_the_upload_path(db):
+    from rm_sprint.config import settings
+
+    project = Project(code="..", name="evil")
+    db.add(project)
+    db.flush()
+    stored = importer.save_upload(project, "f.csv", b"x")
+    assert stored.resolve().parent.parent == settings.upload_dir.resolve()
+
+
+# ----------------------------------------- 2.4 user values in inline script
+
+def test_labels_never_land_in_inline_script(client, db, seed_project):
+    project, doc = seed_project(code="Q'1", label="x');alert(1);('")
+    db.commit()
+    html = client.get(f"/projects/{project.slug}").text
+    assert "onsubmit" not in html
+    assert 'data-confirm="Delete document x&#39;);alert(1);(&#39; and all its requirements?"' in html
+
+
+def test_glossary_delete_has_no_inline_script(client, db, seed_project):
+    from rm_sprint.models import Glossary
+
+    project, _ = seed_project()
+    db.add(Glossary(project_id=project.id, acronym="GNC", definition="Guidance"))
+    db.commit()
+    html = client.get(f"/projects/{project.slug}/glossary").text
+    assert "onsubmit" not in html
+    assert 'data-confirm="Delete GNC?"' in html
+
+
+# ------------------------------------------------ 2.5 glossary "replace" box
+
+def test_unticked_replace_keeps_the_glossary(client, db, seed_project):
+    from rm_sprint.models import Glossary
+
+    project, _ = seed_project()
+    db.add(Glossary(project_id=project.id, acronym="OLD", definition="kept"))
+    db.commit()
+    client.post(  # an unticked checkbox is simply absent from the form
+        f"/projects/{project.slug}/glossary/import",
+        files={"file": ("g.csv", b"NEW;added\n", "text/csv")},
+    )
+    assert {g.acronym for g in db.query(Glossary).filter_by(project_id=project.id)} == {"OLD", "NEW"}
+
+
+# ------------------------------------------- 2.13 cross-site state changes
+
+@pytest.mark.parametrize("headers, allowed", [
+    ({}, True),  # curl, scripts, the test client
+    ({"Origin": "http://testserver"}, True),
+    ({"Referer": "http://testserver/projects"}, True),
+    ({"Origin": "http://evil.example"}, False),
+    ({"Origin": "null"}, False),
+    ({"Referer": "http://evil.example/page"}, False),
+])
+def test_cross_site_posts_are_refused(client, db, headers, allowed):
+    response = client.post("/projects", data={"code": "C", "name": "c"}, headers=headers,
+                           follow_redirects=False)
+    assert (response.status_code == 303) is allowed
+    assert db.query(Project).count() == (1 if allowed else 0)
+    if not allowed:
+        assert response.status_code == 403
+
+
+# ---------------------------------------- 2.14 search text in the sort links
+
+def test_sort_links_encode_the_search_text(client, db, seed_project):
+    project, doc = seed_project()
+    db.commit()
+    html = client.get(
+        f"/projects/{project.slug}/documents/{doc.id}/requirements",
+        params={"q": "a&b #c+d"},
+    ).text
+    import re
+
+    href = re.search(r'class="th-sort" href="([^"]*)"', html).group(1)
+    assert href.startswith("?q=a%26b%20%23c%2Bd&status=")
+
+
+# ----------------------------------------------- 2.11 saves from a stale page
+
+@pytest.fixture
+def v2_req(db, seed_project, make_requirement):
+    """A requirement someone else already saved once since it was loaded."""
+    project, doc = seed_project()
+    req = make_requirement(doc, "S-1", title="T", compliance="C", version=2)
+    db.commit()
+    return project, doc, req
+
+
+def test_table_rows_carry_the_version_they_show(client, v2_req):
+    project, doc, req = v2_req
+    html = client.get(f"/projects/{project.slug}/documents/{doc.id}/requirements").text
+    assert f'name="version" value="2" form="inline-{req.id}"' in html
+
+
+def test_stale_inline_save_is_refused(client, db, v2_req):
+    project, _, req = v2_req
+    response = client.post(
+        f"/projects/{project.slug}/requirements/{req.id}/inline",
+        data={"version": "1", "compliance": "NC"},
+        headers={"Accept": "application/json"},
+    )
+    assert response.status_code == 409
+    assert "v2" in response.json()["error"]
+    db.refresh(req)
+    assert (req.compliance, req.version) == ("C", 2)
+
+
+def test_current_inline_save_goes_through(client, db, v2_req):
+    project, _, req = v2_req
+    response = client.post(
+        f"/projects/{project.slug}/requirements/{req.id}/inline",
+        data={"version": "2", "compliance": "NC"},
+        headers={"Accept": "application/json"},
+    )
+    assert response.json()["version"] == 3
+    db.refresh(req)
+    assert req.compliance == "NC"
+
+
+def test_stale_edit_form_is_refused(client, db, v2_req):
+    project, _, req = v2_req
+    assert 'name="version" value="2"' in client.get(f"/projects/{project.slug}/requirements/{req.id}").text
+    response = client.post(
+        f"/projects/{project.slug}/requirements/{req.id}",
+        data={"version": "1", "title": "overwritten"},
+        follow_redirects=False,
+    )
+    assert "err=" in response.headers["location"]
+    db.refresh(req)
+    assert req.title == "T"
+
+
+# ------------------------------------------- 2.12 concurrent library patches
+
+def test_overlapping_imports_leave_no_alias_behind():
+    """Unlocked, B saves A's patch as "the original" and restores it after A
+    has cleaned up: the alias stays for the life of the process."""
+    import threading
+
+    from rm_sprint.rm_bridge import corrected_column_mapping, rm
+
+    rm()
+    import utils.constants
+
+    a_in, b_in, release_a, release_b = (threading.Event() for _ in range(4))
+
+    def hold(target, entered, release):
+        with corrected_column_mapping({"zz-test-col": target}):
+            entered.set()
+            release.wait(5)
+
+    a = threading.Thread(target=hold, args=("Notes", a_in, release_a))
+    b = threading.Thread(target=hold, args=("Title", b_in, release_b))
+    a.start()
+    assert a_in.wait(5)
+    b.start()
+    b_in.wait(0.3)  # unlocked, B is inside now; locked, it waits for A
+    release_a.set()
+    a.join(5)
+    release_b.set()
+    b.join(5)
+    assert "zz-test-col" not in utils.constants.COLUMN_MAPPING
+
+
+# --------------------------------------- 2.7 a requirement naming itself
+
+def test_a_requirement_naming_itself_stays_in_the_trace(db, seed_project, make_requirement):
+    from rm_sprint.services.tracing import build_flowdown, compute_traced_values, flowdown_resolution
+
+    project, doc = seed_project()
+    req = make_requirement(doc, "R-1", parent_refs="R-1", compliance="NC", applicability="Y")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert [row.leaf.req_key for row in build_flowdown(db, project).rows] == ["R-1"]
+    assert compute_traced_values(db, project)[req.id].up_count == 0  # no rollup from itself
+    assert flowdown_resolution(db, project)[0].unreviewed == [req]  # not its own child
+
+
+def test_a_parent_cycle_keeps_both_in_the_trace(db, seed_project, make_requirement):
+    from rm_sprint.services.tracing import build_flowdown, compute_traced_values
+
+    project, doc = seed_project()
+    a = make_requirement(doc, "A-1", parent_refs="B-1", compliance="NC")
+    make_requirement(doc, "B-1", parent_refs="A-1", compliance="C")
+    importer.rebuild_links(db, project)
+    db.commit()
+    rows = {row.leaf.req_key: row for row in build_flowdown(db, project).rows}
+    assert set(rows) == {"A-1", "B-1"}
+    assert rows["A-1"].ancestors_by_doc == {doc.id: ["B-1"]}
+    traced = compute_traced_values(db, project)[a.id]
+    assert (traced.up_count, traced.down_compliance) == (1, "C")  # B only, never A itself
+
+
+# ------------------------------------- 2.8 hierarchy level change, stale flags
+
+def test_changing_a_level_rebuilds_the_same_level_flags(client, db, seed_project, make_requirement):
+    from rm_sprint.models import RequirementLink
+
+    project, top = seed_project(level=0)
+    low = Document(project_id=project.id, label="low", hierarchy_level=1)
+    db.add(low)
+    db.flush()
+    make_requirement(top, "T-1")
+    make_requirement(low, "L-1", parent_refs="T-1")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert not db.query(RequirementLink).one().same_level
+    client.post(f"/projects/{project.slug}/documents/{top.id}/settings",
+                data={"label": top.label, "hierarchy_level": "1"})
+    db.expire_all()
+    assert db.query(RequirementLink).one().same_level
+
+
+# ------------------------------------------------------ 2.9 the 500s
+
+@pytest.fixture
+def stored_pdf(db, tmp_path):
+    project, _ = _project_doc(db)
+    db.commit()
+    pdf = _keyword_pdf(tmp_path, ["ID : P-1", "Compliance Comment : done"])
+    return project, importer.save_upload(project, "doc.pdf", pdf.read_bytes())
+
+
+def test_a_broken_pattern_is_reported_not_a_500(client, stored_pdf):
+    project, stored = stored_pdf
+    response = client.post(f"/projects/{project.slug}/import/pdf-preview", data={
+        "stored_path": str(stored), "scheme": "keyword_line", "start_pattern": "(",
+    })
+    assert response.status_code == 200
+    assert "alert-danger" in response.text
+
+
+def test_a_damaged_pdf_is_reported_not_a_500(client, db):
+    project, _ = _project_doc(db)
+    db.commit()
+    response = client.post(f"/projects/{project.slug}/import/inspect",
+                           files={"file": ("x.pdf", b"not a pdf", "application/pdf")},
+                           follow_redirects=False)
+    assert response.status_code == 303
+    assert "err=" in response.headers["location"]
+
+
+@pytest.mark.parametrize("page, dpi, status", [
+    (0, 40, 200),
+    (1, 40, 404),  # one page only
+    (-1, 40, 422),
+    (0, 100000, 422),  # a 100000 dpi render is a memory bomb
+])
+def test_pdf_page_answers_bad_requests_as_such(client, stored_pdf, page, dpi, status):
+    project, stored = stored_pdf
+    response = client.get(f"/projects/{project.slug}/import/pdf-page",
+                          params={"stored_path": str(stored), "page": page, "dpi": dpi})
+    assert response.status_code == status
+
+
+def test_pdf_page_outside_the_uploads_is_not_found(client, stored_pdf):
+    project, _ = stored_pdf
+    response = client.get(f"/projects/{project.slug}/import/pdf-page",
+                          params={"stored_path": "/etc/passwd", "page": 0})
+    assert response.status_code == 404
+
+
+# ------------------------------------------------- 2.10 query count, 10k scale
+
+def _queries(client, db, url):
+    from sqlalchemy import event
+
+    from rm_sprint.database import engine
+
+    db.expunge_all()  # a fresh request starts with an empty session
+    count = []
+    listener = lambda *args, **kwargs: count.append(1)  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        assert client.get(url).status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    return len(count)
+
+
+@pytest.mark.parametrize("page", ["", "/resolve"])
+def test_page_queries_do_not_grow_with_the_links(client, db, seed_project, make_requirement, page):
+    """Every link to a deleted requirement was one more lazy query (112 on a
+    10k project page)."""
+    project, top = seed_project(level=0)
+    low = Document(project_id=project.id, label="low", hierarchy_level=1)
+    db.add(low)
+    db.flush()
+    url = f"/projects/{project.slug}{page}"
+
+    def add(start, n):
+        top_req = make_requirement(top, f"T-{start}", status="deleted")
+        for i in range(start, start + n):
+            make_requirement(low, f"L-{i}", parent_refs=f"EXT-{i} T-{start}", status="deleted")
+            make_requirement(low, f"A-{i}", parent_refs=f"L-{i} T-{start}")
+        importer.rebuild_links(db, project)
+        db.commit()
+        return top_req
+
+    add(0, 2)
+    few = _queries(client, db, url)
+    add(100, 20)
+    assert _queries(client, db, url) == few
+
+
+def test_text_matching_does_not_score_every_text(monkeypatch):
+    """lost_parent_refs scored each withdrawn parent against every similar live
+    text with difflib: 55 s for /resolve at 10k requirements."""
+    import difflib
+    from types import SimpleNamespace
+
+    from rm_sprint.services import supersession
+
+    def req(n, definition):
+        return SimpleNamespace(id=n, status="active", definition=definition,
+                               original_esa_identifier="", updates_made="")
+
+    texts = [req(n, f"The unit shall switch heater {n} on and off within one second.") for n in range(200)]
+    texts.append(req(999, "The unit shall switch the decontamination heater on and off within one second."))
+    calls = []
+    real = difflib.SequenceMatcher.ratio
+    monkeypatch.setattr(difflib.SequenceMatcher, "ratio", lambda self: calls.append(1) or real(self))
+    found = supersession._Scope(texts).resembling(
+        "the unit shall switch the decontamination heater on and off within one second")
+    assert found[0][0].id == 999
+    assert len(calls) <= supersession.MAX_CANDIDATES
+
+
+def test_edit_form_cleans_short_values(client, db, v2_req):
+    """The row "clean_short_value": inline save, create form and importer tidy
+    Compliance/Applicability; the edit form stored the raw cell."""
+    project, _, req = v2_req
+    client.post(f"/projects/{project.slug}/requirements/{req.id}",
+                data={"compliance": "N\r\nC​", "subsys_applicability": "GNC\nASW"})
+    db.refresh(req)
+    assert (req.compliance, req.subsys_applicability) == ("N C", "GNC ASW")
+
+
+@pytest.mark.parametrize("route", ["documents", "documents/{doc}/settings", "import/run"])
+def test_a_non_integer_level_is_a_client_error(client, db, route):
+    project, doc = _project_doc(db)
+    db.commit()
+    stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
+    response = client.post(
+        f"/projects/{project.slug}/{route.format(doc=doc.id)}",
+        data={"label": "L2", "hierarchy_level": "one", "stored_path": str(stored)},
+        follow_redirects=False,
+    )
+    assert response.status_code == 422

@@ -27,7 +27,7 @@
             <td class="text-end">
               <form method="post" action="/projects/{{ project.slug }}/glossary/delete/{{ entry.id }}"
                     class="d-inline"
-                    onsubmit="return confirm('Delete {{ entry.acronym }}?');">
+                    data-confirm="Delete {{ entry.acronym }}?">
                 <button class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
             </td>

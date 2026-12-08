@@ -42,23 +42,46 @@ DEFAULT_END_LABEL = "Compliance Comment"
 DEFAULT_DELIMITER = ":"
 
 
+# Everything a user can get wrong here — a damaged file, a page that is not
+# there, a pattern that does not compile — is a ValueError, which every route
+# reports on the form instead of answering 500.
+
+def _open(path):
+    try:
+        return fitz.open(str(path))
+    except RuntimeError as exc:  # fitz.FileDataError and kin
+        raise ValueError(f"{Path(path).name} is not a readable PDF") from exc
+
+
+def _page(doc, index: int):
+    if not 0 <= index < doc.page_count:
+        raise ValueError(f"No page {index + 1}: the document has {doc.page_count}")
+    return doc[index]
+
+
+def _compile(pattern: str):
+    try:
+        return re.compile(pattern) if pattern else None
+    except re.error as exc:
+        raise ValueError(f"Pattern {pattern!r} does not compile: {exc}") from exc
+
+
 def page_count(path) -> int:
-    with fitz.open(str(path)) as doc:
+    with _open(path) as doc:
         return doc.page_count
 
 
 def render_page_png(path, page_index: int, dpi: int = 110) -> bytes:
-    with fitz.open(str(path)) as doc:
-        page = doc[page_index]
-        pix = page.get_pixmap(dpi=dpi)
+    with _open(path) as doc:
+        pix = _page(doc, page_index).get_pixmap(dpi=dpi)
         return pix.tobytes("png")
 
 
 def page_size(path, page_index: int = 0):
     """(width_pt, height_pt) of one page — assumes a uniform page size across
     the document, true of every source PDF sampled so far."""
-    with fitz.open(str(path)) as doc:
-        r = doc[page_index].rect
+    with _open(path) as doc:
+        r = _page(doc, page_index).rect
         return r.width, r.height
 
 
@@ -109,7 +132,7 @@ def extract_table(path, settings: dict):
 
     columns: list = []
     rows: list = []
-    with fitz.open(str(path)) as doc:
+    with _open(path) as doc:
         for i in _included_pages(doc, settings):
             page = doc[i]
             clip = _clip_rect(page, header_pt, footer_pt)
@@ -154,7 +177,7 @@ def extract_keyword_line(path, settings: dict):
     # start_label/end_label/fields behaviour unchanged.
     start_pattern = settings.get("start_pattern") or ""
     body_field = settings.get("body_field") or ""
-    start_re = re.compile(start_pattern) if start_pattern else None
+    start_re = _compile(start_pattern)
     # Without an end_label, a regex-started block has nothing marking where its
     # content actually ends — it runs until the next start_pattern match, which
     # on the SpaceWire spec means ~1 in 4 blocks absorb the next section's
@@ -164,7 +187,7 @@ def extract_keyword_line(path, settings: dict):
     # ends the block there, discarding whatever the crude next-match boundary
     # would otherwise have swept in after it.
     stop_pattern = settings.get("stop_pattern") or ""
-    stop_re = re.compile(stop_pattern) if stop_pattern else None
+    stop_re = _compile(stop_pattern)
 
     # "Target" is the usual case: the label's own value, and any further
     # unlabeled lines continue that same value. "Target>Continuation" is for a
@@ -181,7 +204,7 @@ def extract_keyword_line(path, settings: dict):
         return line.startswith(label + delimiter) or line.startswith(label + " " + delimiter)
 
     lines: list = []
-    with fitz.open(str(path)) as doc:
+    with _open(path) as doc:
         for i in _included_pages(doc, settings):
             page = doc[i]
             clip = _clip_rect(page, header_pt, footer_pt)

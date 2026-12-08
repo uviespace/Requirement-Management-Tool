@@ -55,7 +55,7 @@
             <td class="text-end text-nowrap">
               <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/documents/{{ d.id }}/settings">Settings</a>
               <form method="post" action="/projects/{{ project.slug }}/documents/{{ d.id }}/delete" class="d-inline"
-                    onsubmit="return confirm('Delete document {{ d.label }} and all its requirements?');">
+                    data-confirm="Delete document {{ d.label }} and all its requirements?">
                 <button class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
             </td>
@@ -125,7 +125,7 @@
     <div class="card border-danger">
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/delete"
-              onsubmit="return confirm('Delete project {{ project.code }} with all documents, requirements and history?');">
+              data-confirm="Delete project {{ project.code }} with all documents, requirements and history?">
           <button class="btn btn-outline-danger btn-sm">Delete project</button>
         </form>
       </div>

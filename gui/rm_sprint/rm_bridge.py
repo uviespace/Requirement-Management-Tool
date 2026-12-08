@@ -11,10 +11,19 @@ sure any prompt RM would still raise becomes an exception rather than a hung
 server process.
 """
 import sys
+import threading
 import types
 from contextlib import contextmanager
 
 from .config import settings
+
+# The patches below swap module globals of the RM library, shared by every
+# request thread: two imports interleaving would each save the other's patch
+# as "the original" and restore it after the other cleaned up, leaving it in
+# place for the life of the process. Held for the whole with-block, re-entrant
+# because one import nests all three.
+# ponytail: imports run one at a time; fine for a single-user tool.
+_patch_lock = threading.RLock()
 
 
 class InteractiveInputRequired(RuntimeError):
@@ -66,7 +75,8 @@ def corrected_column_mapping(targets: dict):
     another import or another consumer of the library.
 
     ``targets`` maps a standardized source column name to the RM column it
-    should land in.
+    should land in, or to "skip": that takes the column out of the table, so
+    RM's second pass reads the cached "skip" for it and drops it.
     """
     _ensure_rm_on_path()
     import utils.constants as _constants
@@ -74,18 +84,23 @@ def corrected_column_mapping(targets: dict):
     live = _constants.COLUMN_MAPPING
     missing = object()
     saved = {}
-    try:
-        for column, target in targets.items():
-            if live.get(column, missing) != target:
-                saved[column] = live.get(column, missing)
-                live[column] = target
-        yield
-    finally:
-        for column, previous in saved.items():
-            if previous is missing:
-                live.pop(column, None)
-            else:
-                live[column] = previous
+    with _patch_lock:
+        try:
+            for column, target in targets.items():
+                previous = live.get(column, missing)
+                if target == "skip":
+                    if previous is not missing:
+                        saved[column] = live.pop(column)
+                elif previous != target:
+                    saved[column] = previous
+                    live[column] = target
+            yield
+        finally:
+            for column, previous in saved.items():
+                if previous is missing:
+                    live.pop(column, None)
+                else:
+                    live[column] = previous
 
 
 @contextmanager
@@ -101,12 +116,13 @@ def source_text_kept():
     _ensure_rm_on_path()
     import utils.text_processing as _text_mod
 
-    original = _text_mod.normalize_unicode_text
-    _text_mod.normalize_unicode_text = lambda text: text if isinstance(text, str) else str(text)
-    try:
-        yield
-    finally:
-        _text_mod.normalize_unicode_text = original
+    with _patch_lock:
+        original = _text_mod.normalize_unicode_text
+        _text_mod.normalize_unicode_text = lambda text: text if isinstance(text, str) else str(text)
+        try:
+            yield
+        finally:
+            _text_mod.normalize_unicode_text = original
 
 
 @contextmanager
@@ -119,11 +135,12 @@ def non_interactive():
     def _raise(prompt, debug_key=None):
         raise InteractiveInputRequired(str(prompt))
 
-    patched = [(_excel_mod, _excel_mod.debug_input), (_io_mod, _io_mod.debug_input)]
-    for mod, _ in patched:
-        mod.debug_input = _raise
-    try:
-        yield
-    finally:
-        for mod, original in patched:
-            mod.debug_input = original
+    with _patch_lock:
+        patched = [(_excel_mod, _excel_mod.debug_input), (_io_mod, _io_mod.debug_input)]
+        for mod, _ in patched:
+            mod.debug_input = _raise
+        try:
+            yield
+        finally:
+            for mod, original in patched:
+                mod.debug_input = original

@@ -80,7 +80,7 @@
           {% set is_sorted = c.sort and c.sort == sort %}
           <th class="c-{{ c.key }}{{ ' sorted' if is_sorted }}" style="width: {{ c.width }}" data-col="{{ c.key }}">
             {%- if c.sort -%}
-            <a class="th-sort" href="?q={{ filter_q }}&status={{ filter_status }}&group={{ 'applicability' if grouped }}&sort={{ c.sort }}&dir={{ 'desc' if is_sorted and sort_dir == 'asc' else 'asc' }}">
+            <a class="th-sort" href="?q={{ filter_q|urlencode }}&status={{ filter_status|urlencode }}&group={{ 'applicability' if grouped }}&sort={{ c.sort }}&dir={{ 'desc' if is_sorted and sort_dir == 'asc' else 'asc' }}">
               {{ c.label }}{% if is_sorted %} <span class="sort-arrow">{{ '▲' if sort_dir == 'asc' else '▼' }}</span>{% endif %}
             </a>
             {%- else -%}
