@@ -166,7 +166,6 @@ Options:
 | `--type` | Filter batch mode by `all`, `pdf`, `excel`, or `csv` |
 | `--template` | Generate a blank template file |
 | `--clear-cache` | Clear `.cache/file_processing_cache.json` |
-| `-v`, `--verbose` | Enable verbose output |
 
 How normalization behaves:
 

@@ -1,10 +1,9 @@
 """Glossary management routes."""
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Glossary, Project
+from ..models import Glossary
 from ..services.glossary import import_glossary, parse_glossary
 from ..web import get_project_or_404, redirect, templates
 

@@ -39,8 +39,8 @@ ID_SPLIT_RE = re.compile(r"[\s,;]+")
 # Compliance / Applicability values are single tokens by convention, but source
 # documents deliver them with line breaks from wrapped spreadsheet cells. The
 # vocabulary itself is left alone — a project using "Y"/"-"/"???" instead of
-# C/PC/NC is not an error and aggregate_compliance concatenates it as-is (see
-# CONTEXT.md). Manual edits clean these columns (clean_short_value).
+# C/PC/NC is not an error and aggregate_compliance concatenates it as-is.
+# Manual edits clean these columns (clean_short_value).
 SHORT_VALUE_COLUMNS = ("Compliance", "Applicability", "SubSysApplicability")
 # Of those, the ones whose special characters indicate a defect worth listing.
 # An import keeps them as written and Resolve lists them (tracing.special_char_values):
@@ -86,7 +86,7 @@ def split_ids(cell: str) -> list:
 
 # A ParentID cell that says "Created" is not naming a parent: it states that
 # the requirement originates in the document it sits in. There is nothing to
-# trace up and nothing to review — see CONTEXT.md, "Origin Marker".
+# trace up and nothing to review.
 ORIGIN_MARKERS = {"created"}
 
 
@@ -168,15 +168,9 @@ class Inspection:
 
 
 def _auto_target(lib, column: str) -> str:
-    """The RM column a source column maps to, exact name first.
-
-    RM's COLUMN_MAPPING sends "applicability" to *SubSysApplicability* and
-    offers no route to Applicability at all, so a file carrying both columns —
-    the real sheets do — loses one of them: the Y/N lands in the subsystem
-    field and the subsystem abbreviations (OBC, PDU, "GNC/ASW") are dropped.
-    An exact name match therefore wins over the alias table; the aliases still
-    handle everything that isn't already named after its target.
-    """
+    """The RM column a source column maps to: a column named after an RM
+    column ("Parent ID", "sub_type") is that column, whatever the alias table
+    says; the aliases handle everything else."""
     exact = {c.lower(): c for c in lib.COLUMNS}
     return exact.get(_squashed(column)) or lib.COLUMN_MAPPING.get(column, "")
 
@@ -332,11 +326,6 @@ class ImportSummary:
     deleted_in_source: int = 0  # rows the file itself marks deleted (see is_marked_deleted)
     marked_deleted: list = field(default_factory=list)  # req_keys newly marked deleted by this import
     superseded: list = field(default_factory=list)  # labels of documents this import took over completely
-    # Never populated while the verdict engine is archived (archive/verdict-engine/) —
-    # left declared at their defaults so import_summary.html's guard on
-    # `summary.findings` keeps working unchanged either way.
-    findings: int = 0
-    reasons: dict = field(default_factory=dict)
 
 
 class RemovalsNeedConfirmation(Exception):

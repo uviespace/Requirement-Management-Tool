@@ -11,9 +11,6 @@ from utils.io_helpers import EXCEL_EXTS, read_table
 
 log = logging.getLogger(__name__)
 
-# Column aliases used when raw CSV columns don't match the DOORS schema names.
-_CSV_ALIASES = {k: v for k, v in COLUMN_MAPPING.items()}
-
 # "EID-A IRD 2001": a reference prefixed by the document that holds it. The
 # requirement is the trailing identifier, its separator a space: IRD-2001.
 # Only a document code (capitals) and a whole number count, so prose such as
@@ -150,7 +147,7 @@ def load_requirements(
         df.columns = [str(c).replace(" ", "") for c in df.columns]
     else:
         # Apply column aliases (case-insensitive) so DOORS names are used downstream
-        df = df.rename(columns={c: _CSV_ALIASES[c.lower()] for c in df.columns if c.lower() in _CSV_ALIASES})
+        df = df.rename(columns={c: COLUMN_MAPPING[c.lower()] for c in df.columns if c.lower() in COLUMN_MAPPING})
     entries = _entries_from_df(df, label, source_name=path.name)
     log.info("  Loaded %d requirements as '%s'", len(entries), label)
     return entries

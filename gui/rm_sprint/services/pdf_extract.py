@@ -296,19 +296,3 @@ def parse_page_ranges(spec: str, page_count: int) -> list:
                 excluded.add(n - 1)
     return sorted(excluded)
 
-
-def format_page_ranges(excluded_pages) -> str:
-    """Inverse of parse_page_ranges, for redisplaying a saved setting."""
-    pages = sorted(set(excluded_pages or []))
-    if not pages:
-        return ""
-    parts = []
-    start = prev = pages[0]
-    for n in pages[1:]:
-        if n == prev + 1:
-            prev = n
-            continue
-        parts.append(f"{start + 1}-{prev + 1}" if prev != start else str(start + 1))
-        start = prev = n
-    parts.append(f"{start + 1}-{prev + 1}" if prev != start else str(start + 1))
-    return ", ".join(parts)

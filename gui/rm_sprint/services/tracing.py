@@ -81,7 +81,7 @@ class TracedValues:
     # Traced values run over the whole chain, but the table only expands Direct
     # Links (one hop). These count the requirements contributing a value from
     # deeper than that hop, per field, so a row can say so instead of looking
-    # like the expansion accounts for the aggregate — CONTEXT.md, "Direct Links".
+    # like the expansion accounts for the aggregate.
     up_compliance_deeper: int = 0
     up_applicability_deeper: int = 0
     down_compliance_deeper: int = 0
@@ -418,8 +418,7 @@ class SameLevelRef:
     "implemented" by software that never touched it.
 
     So this is check-only, like an Unparsed Parent Reference: the edge still
-    traces, and the judgement is the project owner's rather than the importer's
-    (see .scratch/compliance-verdicts/issues/04-trace-ancestry-validated-at-import.md).
+    traces, and the judgement is the project owner's rather than the importer's.
     """
 
     child: Requirement
@@ -466,7 +465,7 @@ def same_level_parent_refs(db: Session, project: Project, links: list = None, re
             same_document=link.child.document_id == link.parent.document_id,
         )
         for link in same_level_links
-        if link.parent is not None and link.child.status == "active"
+        if link.child.status == "active"
     ]
     return sorted(refs, key=lambda r: (r.child.req_key, r.parent.req_key))
 

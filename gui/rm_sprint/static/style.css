@@ -294,7 +294,7 @@ textarea.form-control {
 }
 
 /* A traced value the Direct Links can't fully account for: contributors sit
-   deeper than the one hop this table expands (CONTEXT.md, "Direct Links"). */
+   deeper than the one hop this table expands. */
 .deeper {
   cursor: help;
   white-space: nowrap;

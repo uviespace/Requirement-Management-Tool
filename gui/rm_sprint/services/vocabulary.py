@@ -4,8 +4,8 @@ Two separate things live here because every output needs both, in this order:
 
 1. **Rollup** — what a requirement's Applicability/Compliance come to once the
    requirements implementing it are taken into account. The rule is the one the
-   existing quality report is built with (gen_compliance_matrices.py,
-   ``fold_compliance``), taken over a requirement's implementers — its live
+   existing quality report is built with (``fold_compliance``), taken over a
+   requirement's implementers — its live
    descendants in the most derived document level, the software on a real project
    (tracing.compute_traced_values):
 

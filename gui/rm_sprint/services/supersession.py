@@ -8,8 +8,7 @@ then holds for them — kept in the trace, no Compliance/Applicability, no
 implementer — so nothing else in the app needs to know about supersession.
 
 What it leaves to review is the live requirement that still names a withdrawn
-parent: ``lost_parent_refs``. See CONTEXT.md, "Superseded Document" and "Lost
-Parent Reference".
+parent: ``lost_parent_refs``.
 """
 import difflib
 import re

@@ -1,7 +1,6 @@
 """Exports: DOORS-compatible CSV (semicolon), LaTeX, and the flowdown trace matrix.
 
-Two rules this module owns, both learned the expensive way (see
-`.scratch/compliance-verdicts/issues/12-export-renderer-profile.md` and `13-…`):
+Two rules this module owns, both learned the expensive way:
 
 * the *destination's* quoting contract is declared and tested, never inferred
   from a file extension (``services/render_profiles.py``);
@@ -72,14 +71,6 @@ def account_export(scope: list, rendered: list, folded=(), excluded=()) -> Expor
 # ── CSV ───────────────────────────────────────────────────────────────────────
 
 
-def requirements_to_dataframe(requirements: list):
-    import pandas as pd
-
-    lib = rm()
-    data = [req.to_rm_dict() for req in requirements]
-    return pd.DataFrame(data, columns=lib.COLUMNS)
-
-
 def _output_dict(req, output: OutputValues) -> dict:
     """The requirement's RM columns, Applicability/Compliance as the project's
     output settings write them (rolled up or as entered, in its vocabulary)."""
@@ -117,8 +108,7 @@ def export_csv(requirements: list, profile=RFC4180, output: OutputValues = AS_ST
         raise ExportBlocked(str(exc)) from exc
 
 
-# The tracer's own convention (requirements-tracer, gen_compliance_matrices.py
-# strips it again), so a trace written here reads the same there.
+# The CLI tracer's own convention, so a trace written here reads the same there.
 DELETED_SUFFIX = " [DELETED]"
 
 

@@ -310,13 +310,6 @@ Examples:
         help='Clear the file processing cache'
     )
     
-    # Verbose output
-    parser.add_argument(
-        '-v', '--verbose',
-        action='store_true',
-        help='Enable verbose output'
-    )
-    
     args = parser.parse_args(argv)
     
     # Initialize cache

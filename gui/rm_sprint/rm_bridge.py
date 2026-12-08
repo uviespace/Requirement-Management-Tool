@@ -1,8 +1,8 @@
 """Bridge to the RM repository, used as a library.
 
-RM lives in its own repo (settings.rm_path) and uses absolute imports rooted
-at its own directory (``utils``, ``processors``), so that directory is put on
-sys.path before importing.
+RM is the repository root this app sits in (settings.rm_path, one level up
+from gui/) and uses absolute imports rooted there (``utils``, ``processors``),
+so that directory is put on sys.path before importing.
 
 RM's processors are interactive on the CLI (sheet selection, column mapping
 via ``debug_input``). In the web app those choices are collected in the import
@@ -51,14 +51,13 @@ def rm() -> types.SimpleNamespace:
     global _rm
     if _rm is None:
         _ensure_rm_on_path()
-        from processors import ExcelProcessor, PDFProcessor
+        from processors import ExcelProcessor
         from utils import COLUMN_MAPPING, COLUMNS, FileCache
         from utils.io_helpers import csvsimple_rows, read_table
         from utils.tracer.loader import is_marked_deleted, looks_like_id, norm_id, parent_ids
 
         _rm = types.SimpleNamespace(
             ExcelProcessor=ExcelProcessor,
-            PDFProcessor=PDFProcessor,
             FileCache=FileCache,
             COLUMNS=list(COLUMNS),
             COLUMN_MAPPING=dict(COLUMN_MAPPING),
@@ -137,20 +136,18 @@ def source_text_kept():
 
 @contextmanager
 def non_interactive():
-    """Replace RM's debug_input with one that raises instead of blocking."""
+    """Replace RM's prompt (debug_input, as the Excel processor imported it)
+    with one that raises instead of blocking."""
     _ensure_rm_on_path()
     import processors.excel_processor as _excel_mod
-    import utils.io_helpers as _io_mod
 
-    def _raise(prompt, debug_key=None):
+    def _raise(prompt):
         raise InteractiveInputRequired(str(prompt))
 
     with _patch_lock:
-        patched = [(_excel_mod, _excel_mod.debug_input), (_io_mod, _io_mod.debug_input)]
-        for mod, _ in patched:
-            mod.debug_input = _raise
+        original = _excel_mod.debug_input
+        _excel_mod.debug_input = _raise
         try:
             yield
         finally:
-            for mod, original in patched:
-                mod.debug_input = original
+            _excel_mod.debug_input = original

@@ -558,3 +558,13 @@ def test_4b_only_an_id_shaped_trailing_identifier_strips_the_prefix():
     assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
     assert parent_ids("EID-A Section 5") == ["EID-A", "Section", "5"]
     assert requirement_ids("EID-A IRD 2001") == ["IRD-2001"]
+
+
+# ── Task 5 ───────────────────────────────────────────────────────────────────
+
+def test_5_cli_hands_leading_options_to_the_command(tmp_path):
+    """'requirements_cli.py trace -c x.cfg' failed in argparse ("unrecognized
+    arguments: -c"): REMAINDER does not take a leading option."""
+    import requirements_cli
+
+    assert requirements_cli.main(["trace", "-c", str(tmp_path / "missing.cfg")]) == 1

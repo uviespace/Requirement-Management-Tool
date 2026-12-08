@@ -140,7 +140,7 @@ class RequirementsTracer:
 
         for _key, reqs in ancestry.items():
             for req_id, path in reqs.items():
-                clean_id = req_id.split(" [path ")[0].split(" [via ")[0].replace(" [DELETED]", "")
+                clean_id = req_id.split(" [via ")[0].replace(" [DELETED]", "")
                 ancestry_keys.add(clean_id)
                 for val_str in path.values():
                     for v in val_str.split("\n"):

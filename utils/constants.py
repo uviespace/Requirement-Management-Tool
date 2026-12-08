@@ -128,13 +128,6 @@ PDF_KEYWORDS = {
     "ompliance Comment :": "compliance_comment",
 }
 
-# Debug mode configuration
-DEBUG_MODE = False  # Set to True to enable automatic responses
-DEBUG_RESPONSES = {
-    "sheet_selection": "1",      # Always select first sheet
-    "column_mapping": "skip",    # Always skip unmapped columns
-}
-
 # Cache configuration
 CACHE_DIR = ".cache"
 CACHE_FILE = "file_processing_cache.json"

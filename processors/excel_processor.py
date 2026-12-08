@@ -5,12 +5,12 @@ Handles .xlsx, .xls, .xlsm, and .csv files with interactive column mapping.
 
 import pandas as pd
 from pathlib import Path
-from typing import List, Tuple, Optional, Union
+from typing import List, Tuple, Optional
 
 from utils.base_processor import BaseProcessor, Requirement
 from utils.constants import COLUMNS, COLUMN_MAPPING
 from utils.text_processing import clean_column
-from utils.io_helpers import debug_input, read_table
+from utils.io_helpers import EXCEL_EXTS, debug_input, read_table
 
 
 class ExcelProcessor(BaseProcessor):
@@ -48,9 +48,6 @@ class ExcelProcessor(BaseProcessor):
         # Load DataFrame with sheet selection if needed
         df = self._load_spreadsheet(input_path, sheet_name=sheet_name)
         
-        if df is None:
-            return []
-        
         if id_template:
             col_lk = {c.lower(): c for c in df.columns}
             import re as _re
@@ -75,36 +72,17 @@ class ExcelProcessor(BaseProcessor):
         self,
         input_path: Path,
         sheet_name: Optional[str] = None,
-    ) -> Union[pd.DataFrame, None]:
-        """
-        Load spreadsheet with multi-sheet handling.
-        
-        Args:
-            input_path: Path to file
-            sheet_name: Optional sheet override for Excel files
-            
-        Returns:
-            DataFrame or None if unsupported type
-        """
-        ext = input_path.suffix.lower()
-        
-        if ext in [".xls", ".xlsx", ".xlsm"]:
-            result = self._load_excel_with_sheet_selection(
-                input_path,
-                sheet_name=sheet_name,
-            )
-            return result if result is not None else pd.DataFrame()
-        elif ext == ".csv" or ext.lower() == ".csv_semicolon":
-            return read_table(input_path)
-        else:
-            print(f"Unsupported file type: {ext}")
-            return pd.DataFrame()
+    ) -> pd.DataFrame:
+        """Read a CSV file, or one sheet of an Excel file (see _load_excel_with_sheet_selection)."""
+        if input_path.suffix.lower() in EXCEL_EXTS:
+            return self._load_excel_with_sheet_selection(input_path, sheet_name=sheet_name)
+        return read_table(input_path)
     
     def _load_excel_with_sheet_selection(
         self,
         input_path: Path,
         sheet_name: Optional[str] = None,
-    ) -> Optional[pd.DataFrame]:
+    ) -> pd.DataFrame:
         """
         Load Excel file with interactive sheet selection if multiple sheets.
         
@@ -115,7 +93,7 @@ class ExcelProcessor(BaseProcessor):
             sheet_name: Optional sheet override for non-interactive loading
             
         Returns:
-            DataFrame from selected sheet or None if cancelled
+            DataFrame from selected sheet
         """
         excel_file = pd.ExcelFile(input_path)
         sheet_names : List[str] = [str(name) for name in excel_file.sheet_names]
@@ -143,16 +121,13 @@ class ExcelProcessor(BaseProcessor):
             selected_sheet = self._prompt_for_sheet(input_path, sheet_names)
             
             # Save sheet selection to cache
-            if self.cache and selected_sheet:
+            if self.cache:
                 self.cache.save_choices(str(input_path), sheet_name=selected_sheet)
         
-        if not selected_sheet:
-            return None
-            
         print(f"Reading sheet: '{selected_sheet}'")
         return read_table(input_path, selected_sheet)
     
-    def _prompt_for_sheet(self, input_path: Path, sheet_names: List[str]) -> Optional[str]:
+    def _prompt_for_sheet(self, input_path: Path, sheet_names: List[str]) -> str:
         """
         Prompt user to select a sheet from multiple options.
         
@@ -161,42 +136,23 @@ class ExcelProcessor(BaseProcessor):
             sheet_names: List of available sheet names
             
         Returns:
-            Selected sheet name or None if cancelled
+            Selected sheet name (an unanswered prompt raises, see debug_input)
         """
         print(f"\nFile '{input_path.name}' contains multiple sheets:")
         for i, sheet in enumerate(sheet_names, 1):
             print(f"  {i}. {sheet}")
         
         while True:
-            try:
-                choice_raw = debug_input(
-                    f"Please enter the sheet name or number (1-{len(sheet_names)}): ",
-                    "sheet_selection"
-                )
-                choice = choice_raw.strip()
-                
-                if not choice:
-                    continue
-                
-                # Check if user entered a number
-                if choice.isdigit():
-                    choice_num = int(choice)
-                    if 1 <= choice_num <= len(sheet_names):
-                        return sheet_names[choice_num - 1]
-                    else:
-                        print(f"Please enter a number between 1 and {len(sheet_names)}")
-                        continue
-                
-                # Check if user entered a sheet name
-                elif choice in sheet_names:
-                    return choice
-                else:
-                    print(f"Sheet '{choice}' not found. Available sheets: {', '.join(sheet_names)}")
-                    continue
-                    
-            except Exception as e:
-                print(f"Invalid input: {e}")
-                continue
+            choice = debug_input(
+                f"Please enter the sheet name or number (1-{len(sheet_names)}): "
+            ).strip()
+            if choice.isdigit() and 1 <= int(choice) <= len(sheet_names):
+                return sheet_names[int(choice) - 1]
+            if choice in sheet_names:
+                return choice
+            if choice:
+                print(f"Sheet '{choice}' not found. Enter a number between 1 and "
+                      f"{len(sheet_names)} or one of: {', '.join(sheet_names)}")
     
     def _standardize_columns(self, df: pd.DataFrame) -> pd.DataFrame:
         """
@@ -354,55 +310,35 @@ class ExcelProcessor(BaseProcessor):
         
         # Get user choice
         while True:
-            choice_raw = debug_input(
-                f"\nEnter target column name/number for '{source_column}' (or 'skip' to ignore): ",
-                "column_mapping"
-            )
-            choice = choice_raw.strip()
+            choice = debug_input(
+                f"\nEnter target column name/number for '{source_column}' (or 'skip' to ignore): "
+            ).strip()
             
             if not choice:
                 continue
             
-            # Handle skip
             if choice.lower() == 'skip':
                 print(f"Skipping column '{source_column}'")
                 return None, True
             
-            # Handle numeric choice
             if choice.isdigit():
-                choice_num = int(choice)
-                if 1 <= choice_num <= len(COLUMNS):
-                    tgt_col = COLUMNS[choice_num - 1]
-                    
-                    # Warn if already mapped
-                    if tgt_col in already_mapped:
-                        print(f"  {DIM}Warning:{RESET} '{tgt_col}' is already mapped from '{already_mapped[tgt_col]}'")
-                        confirm_raw = debug_input("  Overwrite? (y/n): ", "column_mapping")
-                        if confirm_raw is None or confirm_raw.strip().lower() != 'y':
-                            continue
-                    
-                    print(f"Mapping column '{source_column}' → '{tgt_col}'")
-                    return tgt_col, False
-                else:
+                if not 1 <= int(choice) <= len(COLUMNS):
                     print(f"Please enter a number between 1 and {len(COLUMNS)}")
                     continue
-            
-            # Handle name choice
+                tgt_col = COLUMNS[int(choice) - 1]
             elif choice in COLUMNS:
                 tgt_col = choice
-                
-                # Warn if already mapped
-                if tgt_col in already_mapped:
-                    print(f"  {DIM}Warning:{RESET} '{tgt_col}' is already mapped from '{already_mapped[tgt_col]}'")
-                    confirm_raw = debug_input("  Overwrite? (y/n): ", "column_mapping")
-                    if confirm_raw is None or confirm_raw.strip().lower() != 'y':
-                        continue
-                
-                print(f"Mapping column '{source_column}' → '{tgt_col}'")
-                return tgt_col, False
             else:
                 print(f"Column '{choice}' not found. Available columns: {', '.join(COLUMNS)}")
                 continue
+            
+            if tgt_col in already_mapped:
+                print(f"  {DIM}Warning:{RESET} '{tgt_col}' is already mapped from '{already_mapped[tgt_col]}'")
+                if debug_input("  Overwrite? (y/n): ").strip().lower() != 'y':
+                    continue
+            
+            print(f"Mapping column '{source_column}' → '{tgt_col}'")
+            return tgt_col, False
 
     def _dataframe_to_requirements(self, df: pd.DataFrame) -> List[Requirement]:
         """

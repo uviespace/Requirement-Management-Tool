@@ -90,25 +90,6 @@ def normalize_whitespace(text):
     return re.sub(r'\s+', ' ', text.strip())
 
 
-def truncate_keyword(text, keyword_map):
-    """
-    Handle truncated keywords by checking for partial matches.
-    
-    Used in PDF parsing where keywords may be split across lines.
-    Example: "Compliance Comment :" might appear as "ompliance Comment :"
-    
-    Args:
-        text: Line of text to check
-        keyword_map: Dictionary of keywords to field names
-        
-    Returns:
-        Tuple of (matched_keyword, field_name) or (None, None)
-    """
-    for keyword, field in keyword_map.items():
-        if keyword in text:
-            return keyword, field
-    return None, None
-
 def reformat_itemize_in_text(text: str) -> str:
     """Find and reformat all \\begin{itemize}...\\end{itemize} blocks in a text string."""
     blocks = _extract_itemize_blocks(text)
