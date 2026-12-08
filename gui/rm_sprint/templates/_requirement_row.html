@@ -89,6 +89,7 @@
       {%- if not expanded -%}
         <form id="inline-{{ r.id }}" method="post"
               action="/projects/{{ project.slug }}/requirements/{{ r.id }}/inline" class="d-inline"></form>
+        <input type="hidden" name="version" value="{{ r.version }}" form="inline-{{ r.id }}">
         <button class="btn btn-sm btn-outline-success" form="inline-{{ r.id }}"
                 title="Save this row's edits">Save</button>
         <a class="btn btn-sm btn-outline-primary" href="/projects/{{ project.slug }}/requirements/{{ r.id }}">Edit</a>

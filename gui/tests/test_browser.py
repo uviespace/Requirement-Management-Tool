@@ -259,3 +259,59 @@ def test_no_javascript_errors_anywhere(page, table):
     page.locator("td.c-definition .cell-editable").first.click()
     page.wait_for_timeout(200)
     assert [e for e in page.js_errors if "favicon" not in e.lower()] == []
+
+
+# ------------------------------------------------ review fixes (2.1, 2.4, 2.11)
+
+def _edit_first_definition(page, text):
+    page.locator("td.c-definition .cell-editable").first.click()
+    page.wait_for_timeout(200)
+    page.locator("td.c-definition textarea").first.fill(text)
+    return page.locator("tbody.req-group tr:not(.link-row)").filter(
+        has=page.locator("td.c-definition textarea")
+    ).first
+
+
+def test_a_row_saves_twice_in_a_row(page, table):
+    """Each save hands the page the new version, so the next one is not stale."""
+    for text in ("First edit.", "Second edit."):
+        _edit_first_definition(page, text).locator("button:has-text('Save')").click()
+        page.wait_for_timeout(900)
+    assert "Second edit." in page.locator("td.c-definition .cell-editable").first.inner_text()
+
+
+def test_a_stale_row_save_is_refused_and_keeps_the_edit(page, table, db):
+    """Saved elsewhere since the page loaded: the server answers 409, the page
+    says so and keeps what was typed instead of overwriting the newer values."""
+    table["parent"].version += 1
+    db.commit()
+    messages = []
+    page.once("dialog", lambda d: (messages.append(d.message), d.accept()))
+    _edit_first_definition(page, "Typed on a stale page.").locator("button:has-text('Save')").click()
+    page.wait_for_timeout(900)
+    assert messages and "saved elsewhere" in messages[0]
+    assert page.locator("td.c-definition textarea").first.input_value() == "Typed on a stale page."
+
+
+def test_dismissing_the_delete_question_keeps_the_document(page, server, db, seed_project):
+    """A quote in the label used to end the inline confirm('...') string, so the
+    question was never asked and the document deleted."""
+    project, doc = seed_project(code="DEL", label="it's here")
+    db.commit()
+    page.goto(f"{server}/projects/{project.slug}", wait_until="networkidle")
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    page.locator("form[action$='/delete'] button:has-text('Delete')").first.click()
+    page.wait_for_timeout(500)
+    assert asked == ["Delete document it's here and all its requirements?"]
+    db.expire_all()
+    assert db.get(type(doc), doc.id) is not None
+
+
+def test_updating_a_document_prefills_its_id_template(page, server, db, seed_project):
+    project, doc = seed_project(code="TPL", label="templated")
+    doc.id_template = "R-{Cat}-{N}"
+    db.commit()
+    page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    assert page.input_value("input[name=id_template]") == "R-{Cat}-{N}"

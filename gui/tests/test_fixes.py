@@ -212,3 +212,58 @@ def test_sort_links_encode_the_search_text(client, db, seed_project):
 
     href = re.search(r'class="th-sort" href="([^"]*)"', html).group(1)
     assert href.startswith("?q=a%26b%20%23c%2Bd&status=")
+
+
+# ----------------------------------------------- 2.11 saves from a stale page
+
+@pytest.fixture
+def v2_req(db, seed_project, make_requirement):
+    """A requirement someone else already saved once since it was loaded."""
+    project, doc = seed_project()
+    req = make_requirement(doc, "S-1", title="T", compliance="C", version=2)
+    db.commit()
+    return project, doc, req
+
+
+def test_table_rows_carry_the_version_they_show(client, v2_req):
+    project, doc, req = v2_req
+    html = client.get(f"/projects/{project.slug}/documents/{doc.id}/requirements").text
+    assert f'name="version" value="2" form="inline-{req.id}"' in html
+
+
+def test_stale_inline_save_is_refused(client, db, v2_req):
+    project, _, req = v2_req
+    response = client.post(
+        f"/projects/{project.slug}/requirements/{req.id}/inline",
+        data={"version": "1", "compliance": "NC"},
+        headers={"Accept": "application/json"},
+    )
+    assert response.status_code == 409
+    assert "v2" in response.json()["error"]
+    db.refresh(req)
+    assert (req.compliance, req.version) == ("C", 2)
+
+
+def test_current_inline_save_goes_through(client, db, v2_req):
+    project, _, req = v2_req
+    response = client.post(
+        f"/projects/{project.slug}/requirements/{req.id}/inline",
+        data={"version": "2", "compliance": "NC"},
+        headers={"Accept": "application/json"},
+    )
+    assert response.json()["version"] == 3
+    db.refresh(req)
+    assert req.compliance == "NC"
+
+
+def test_stale_edit_form_is_refused(client, db, v2_req):
+    project, _, req = v2_req
+    assert 'name="version" value="2"' in client.get(f"/projects/{project.slug}/requirements/{req.id}").text
+    response = client.post(
+        f"/projects/{project.slug}/requirements/{req.id}",
+        data={"version": "1", "title": "overwritten"},
+        follow_redirects=False,
+    )
+    assert "err=" in response.headers["location"]
+    db.refresh(req)
+    assert req.title == "T"

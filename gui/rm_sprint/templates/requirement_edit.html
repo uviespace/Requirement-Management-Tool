@@ -70,6 +70,7 @@
             <div class="col-md-9">
               <label class="form-label">Change note <span class="text-muted small">(stored with this edit in the change log)</span></label>
               <input class="form-control" name="change_note" placeholder="Why is this being changed?">
+              <input type="hidden" name="version" value="{{ req.version }}">
             </div>
           </div>
           {% endif %}

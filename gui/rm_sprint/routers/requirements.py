@@ -125,6 +125,16 @@ def _form_fields(req: Requirement | None):
     return fields
 
 
+def _stale(req: Requirement, form) -> str:
+    """Why this save must not run, if it was rendered from an older version:
+    it would write back every field it shows over what was saved since. A
+    post without a version (curl, scripts) is not checked."""
+    sent = form.get("version")
+    if sent is None or str(sent) == str(req.version):
+        return ""
+    return f"{req.req_key} was saved elsewhere since (now v{req.version}) — reload it; nothing was saved"
+
+
 def _get_document(db: Session, project, document_id: int) -> Document | None:
     document = db.get(Document, document_id)
     if document is None or document.project_id != project.id:
@@ -356,6 +366,12 @@ async def requirement_inline_update(
         )
 
     form = await request.form()
+    back = f"/projects/{project.slug}/documents/{req.document_id}/requirements"
+    if stale := _stale(req, form):
+        if wants_json(request):
+            return JSONResponse({"ok": False, "error": stale}, status_code=409)
+        return redirect(back, err=stale)
+
     changed = []
     for attr, column in _INLINE_FIELDS:
         if attr not in form:
@@ -376,7 +392,6 @@ async def requirement_inline_update(
     if enforce_applicability(db, req) and "compliance" not in changed:
         changed.append("compliance")
 
-    back = f"/projects/{project.slug}/documents/{req.document_id}/requirements"
     message = ""
     if changed:
         req.version += 1
@@ -490,6 +505,8 @@ async def requirement_update(
         return redirect(f"/projects/{project.slug}", err="Unknown requirement")
 
     form = await request.form()
+    if stale := _stale(req, form):
+        return redirect(f"/projects/{project.slug}/requirements/{req.id}", err=stale)
     note = str(form.get("change_note", "")).strip()
     changed = False
     parents_changed = False
