@@ -20,6 +20,7 @@ A modular Python project for normalizing requirement documents and tracing paren
 - **Batch Processing**: Process entire directories with file type filtering
 - **DOORS Integration**: Export to DOORS-compatible CSV (semicolon delimiter) or Excel
 - **Integrated Trace Workflow**: Normalize configured sources first, then run the tracer against the generated normalized files
+- **Web GUI**: Browser interface with a project database, compliance annotation, change history and CSV/LaTeX export (see [Web GUI](#web-gui))
 
 ## Installation
 
@@ -105,6 +106,7 @@ RM/
 │   ├── excel_processor.py           # Excel and CSV normalization
 │   ├── pdf_processor.py             # Keyword-based PDF normalization
 │   └── text_extraction_test.py      # Text Extraction test script
+├── gui/                             # Web GUI (RM-SPRINT), see gui/README.md
 ├── requirement_documents/           # Example and project input documents
 ├── templates/
 │   └── requirement_template_gen1.csv
@@ -440,6 +442,27 @@ Options:
 | `--normalized-dir` | Override the normalized intermediates directory |
 | `--fmt` | Output format: `csv` (default) or `xlsx` |
 | `-v`, `--verbose` | Enable DEBUG-level logging |
+
+## Web GUI
+
+`gui/` contains RM-SPRINT, a web application that uses this repository as a library. It adds a per-project database and a browser interface on top of the normalization engine:
+
+- import of xlsx / csv / pdf documents with sheet selection and column mapping in the browser
+- per-document requirement tables with inline Applicability and Compliance annotation
+- flowdown trace across the document hierarchy, with Applicability and Compliance traced up and down
+- review pages for unresolved parent references and superseded documents
+- change log, glossary, and CSV / LaTeX export
+
+It has its own dependencies and virtual environment:
+
+```bash
+cd gui
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python run.py            # http://127.0.0.1:8000
+```
+
+See [gui/README.md](gui/README.md) for the full description.
 
 ## Text Similarity Utilities
 
