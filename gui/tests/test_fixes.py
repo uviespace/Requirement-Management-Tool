@@ -542,3 +542,20 @@ def test_a_deleted_title_marks_the_requirement_deleted():
     assert importer.is_marked_deleted({"Title": " [DELETED]"})
     assert importer.is_marked_deleted({"Title": "Deleted"})
     assert not importer.is_marked_deleted({"Title": "Undeleted items", "Remarks": "deleted"})
+
+
+# --------------- 4b-5 a control character in Compliance is kept and listed
+
+@pytest.mark.rm
+def test_a_control_character_in_compliance_is_kept_and_listed(db, tmp_path):
+    """Why rm_bridge.source_text_kept stays: the core drops control characters,
+    the database keeps the value as written so Resolve can show it."""
+    from rm_sprint.services.tracing import special_char_values
+
+    project, doc = _project_doc(db)
+    src = tmp_path / "ctl.csv"
+    src.write_text("RequirementID;ParentID;Compliance\nK-1;;C\x07\n", encoding="utf-8")
+    stored = importer.save_upload(project, "ctl.csv", src.read_bytes())
+    importer.run_import(db, project, doc, stored)
+    assert db.query(Requirement).filter_by(req_key="K-1").one().compliance == "C\x07"
+    assert [v.raw for v in special_char_values(db, project)] == ["C\x07"]

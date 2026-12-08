@@ -116,11 +116,12 @@ def corrected_column_mapping(targets: dict):
 def source_text_kept():
     """Keep cell text as the source wrote it for the duration of one import.
 
-    RM's ``clean_cell_value`` transliterates every cell to ASCII — right for
-    RM's own LaTeX/csv outputs, wrong for a database of record: "250µs" was
-    stored as "250s", "10⁻⁶" lost its minus sign, "°", "Ω" and "§" vanished.
-    Only that step is switched off; the rest of RM's cleaning (whitespace,
-    _x000D_, line breaks) still runs. Restored on the way out.
+    RM's ``normalize_unicode_text`` keeps every printable character but drops
+    control characters and rewrites line-break and space variants — right for
+    RM's own outputs, wrong for a database of record that reports a control
+    character in Compliance instead of silently removing it (Resolve,
+    tracing.special_char_values). Only that step is switched off; the rest of
+    RM's cleaning (stripping, _x000D_) still runs. Restored on the way out.
     """
     _ensure_rm_on_path()
     import utils.text_processing as _text_mod
