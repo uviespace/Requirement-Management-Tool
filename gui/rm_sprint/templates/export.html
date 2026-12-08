@@ -5,10 +5,11 @@
 {% include "_project_nav.html" %}
 
 <p class="text-muted">
-  Every export writes Applicability/Compliance
+  The requirement exports and the flowdown trace write Applicability/Compliance
   <strong>{{ "rolled up" if project.output_rollup else "as entered" }}</strong>,
   vocabulary <strong>{{ presets[vocabulary.preset].label }}</strong>{% if vocabulary.custom.applicability or vocabulary.custom.compliance %} with own replacements{% endif %}
   — see Output settings. Deleted requirements are not exported (the flowdown trace keeps them, marked).
+  The table downloads write what the pages show: stored values, with the traced ↑/↓ columns.
 </p>
 
 <div class="row g-4">
@@ -21,7 +22,8 @@
            title="UVIE convention: \print macros over pnptable, to be \input into a master document">All requirements (LaTeX snippet)</a>
         <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/tex?standalone=1"
            title="Same macros wrapped in a compilable document for preview">LaTeX standalone preview</a>
-        <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/trace.csv">Flowdown trace (CSV)</a>
+        <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/table/trace.csv">Flowdown trace (CSV)</a>
+        <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/table/trace.xlsx">Flowdown trace (XLSX)</a>
       </div>
     </div>
 
@@ -46,6 +48,7 @@
               <td class="text-end text-nowrap">
                 <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/csv?document_id={{ d.id }}">CSV</a>
                 <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/tex?document_id={{ d.id }}">LaTeX</a>
+                {% with export_table="requirements", export_query="document_id=" ~ d.id %}{% include "_export_links.html" %}{% endwith %}
               </td>
             </tr>
             {% else %}
@@ -54,6 +57,26 @@
           </tbody>
         </table>
       </div>
+    </div>
+
+    <div class="card mt-4">
+      <div class="card-header">Tables <span class="text-muted small">(as the pages show them — CSV or XLSX; each page's own button honours its filters)</span></div>
+      <table class="table table-hover table-reqs mb-0" style="table-layout: auto">
+        <tbody>
+          {% for name, label in tables %}
+          <tr>
+            <td>{{ label }}</td>
+            <td class="text-end text-nowrap">{% with export_table=name %}{% include "_export_links.html" %}{% endwith %}</td>
+          </tr>
+          {% endfor %}
+          {% for d in documents if d.superseded_by_id %}
+          <tr>
+            <td>Superseded: {{ d.label }} → {{ d.superseded_by.label }}</td>
+            <td class="text-end text-nowrap">{% with export_table="superseded", export_query="doc=" ~ d.id %}{% include "_export_links.html" %}{% endwith %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 

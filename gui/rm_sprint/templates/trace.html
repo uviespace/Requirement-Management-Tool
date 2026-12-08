@@ -34,7 +34,7 @@
     Ancestors are grouped by document hierarchy level; unresolved parent IDs appear as <em>External</em>.
     Deleted requirements stay in the trace, <s class="text-danger">struck through</s>.
   </p>
-  <a class="btn btn-sm btn-outline-secondary text-nowrap" href="/projects/{{ project.slug }}/export/trace.csv">Export CSV</a>
+  {% with export_table="trace" %}{% include "_export_links.html" %}{% endwith %}
 </div>
 
 <div class="card">

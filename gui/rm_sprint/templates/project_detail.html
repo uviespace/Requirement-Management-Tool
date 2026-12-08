@@ -25,6 +25,7 @@
       <div class="card-header d-flex justify-content-between align-items-center">
         <span>Documents (flowdown hierarchy)</span>
         <span class="small text-muted">level 0 = most abstract</span>
+        {% with export_table="documents" %}{% include "_export_links.html" %}{% endwith %}
       </div>
       {# auto layout: .table-reqs is fixed-layout for the requirements table, and
          here the fixed widths left Title 0px wide — one letter per line #}

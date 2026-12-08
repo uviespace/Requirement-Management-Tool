@@ -1,0 +1,20 @@
+{# Download links for one table, as the page shows it right now.
+   Set before including (use {% with %}):
+     export_table  the table's name in services/table_exports.TABLES
+     export_query  what the table needs besides the page's own query string, e.g. "document_id=3"
+   The page's search, status, sort, grouping and show parameters are passed along, so the file
+   holds the rows that are on screen, not the unfiltered table. #}
+{% set ns = namespace(qs=export_query or '') %}
+{% for key in ('q', 'status', 'sort', 'dir', 'group', 'show') if request.query_params.get(key) is not none %}
+{% set ns.qs = ns.qs ~ ('&' if ns.qs) ~ key ~ '=' ~ (request.query_params.get(key)|urlencode) %}
+{% endfor %}
+<span class="d-inline-flex align-items-center gap-1 export-links">
+  <span class="small text-muted">Table</span>
+  <span class="btn-group btn-group-sm" role="group" aria-label="Download this table">
+    {% for fmt in ('csv', 'xlsx') %}
+    <a class="btn btn-outline-secondary"
+       href="/projects/{{ project.slug }}/export/table/{{ export_table }}.{{ fmt }}{{ '?' ~ ns.qs if ns.qs }}"
+       title="Download this table as {{ fmt|upper }}">{{ fmt|upper }}</a>
+    {% endfor %}
+  </span>
+</span>

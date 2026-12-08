@@ -8,6 +8,7 @@
   <input class="form-control form-control-sm w-auto" type="search" name="q" value="{{ filter_q }}"
          placeholder="Filter by requirement ID">
   <button class="btn btn-sm btn-outline-primary">Filter</button>
+  <span class="ms-auto">{% with export_table="changes" %}{% include "_export_links.html" %}{% endwith %}</span>
 </form>
 
 <div class="card">

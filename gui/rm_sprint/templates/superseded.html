@@ -47,6 +47,7 @@
       <a href="/projects/{{ project.slug }}/superseded?doc={{ view.document.id }}&show=all">show all {{ view.total }}</a>
       {% endif %}
     </span>
+    {% with export_table="superseded", export_query="doc=" ~ view.document.id %}{% include "_export_links.html" %}{% endwith %}
   </div>
   {% if view.rows %}
   <div class="table-responsive">
