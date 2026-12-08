@@ -5,6 +5,19 @@
 
 <div class="row justify-content-center">
   <div class="col-lg-8">
+    {% if confirm %}
+    <div class="alert alert-warning">
+      This update would mark <strong>{{ confirm.count }} of {{ confirm.total }}</strong> requirements of
+      <strong>{{ document.label }}</strong> deleted. Nothing has been changed yet. A wrong file, sheet or
+      RequirementID column looks like this; apply it only if the document really lost them.
+    </div>
+    <form method="post" action="/projects/{{ project.slug }}/import/run" class="d-flex gap-2">
+      {% for name, value in resend %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+      <input type="hidden" name="confirm_removals" value="1">
+      <button class="btn btn-danger">Apply the update</button>
+      <a class="btn btn-outline-secondary" href="/projects/{{ project.slug }}/import">Cancel</a>
+    </form>
+    {% else %}
     <div class="alert alert-success">
       Imported into document <strong>{{ document.label }}</strong>
       ({{ summary.total_rows }} source rows processed).
@@ -143,6 +156,7 @@
       <a class="btn btn-outline-primary" href="/projects/{{ project.slug }}/trace">Flowdown trace</a>
       <a class="btn btn-outline-secondary" href="/projects/{{ project.slug }}">Back to project</a>
     </div>
+    {% endif %}{# confirm #}
   </div>
 </div>
 {% endblock %}

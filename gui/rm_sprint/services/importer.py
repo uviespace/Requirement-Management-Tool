@@ -335,6 +335,14 @@ class ImportSummary:
     reasons: dict = field(default_factory=dict)
 
 
+class RemovalsNeedConfirmation(Exception):
+    """An update would mark most of a document's requirements deleted."""
+
+    def __init__(self, count: int, total: int):
+        super().__init__(f"this update would mark {count} of {total} requirements deleted")
+        self.count, self.total = count, total
+
+
 def _refuse_collisions(mapping: dict) -> None:
     clashes = _mapping_collisions(mapping)
     if clashes:
@@ -355,6 +363,7 @@ def run_import(
     id_template: str | None = None,
     original_filename: str = "",
     pdf_settings: str | None = None,
+    confirm_removals: bool = False,
 ) -> ImportSummary:
     kind = detect_kind(path)
 
@@ -460,6 +469,13 @@ def run_import(
             f"No row of {original_filename or path.name} yields a RequirementID — check the "
             "ID template and the RequirementID column. Nothing was changed."
         )
+
+    # Most of a document deleted by one update is more often a wrong file, sheet
+    # or ID column than a real revision: ask before applying anything.
+    active = [key for key, req in existing_in_doc.items() if req.status == "active"]
+    doomed = [key for key in active if key not in incoming or is_marked_deleted(incoming[key])]
+    if not confirm_removals and len(doomed) * 2 > len(active):
+        raise RemovalsNeedConfirmation(len(doomed), len(active))
 
     # Which fields were last written by hand: a re-import is about to overwrite
     # them from the file, and that loss should be reported rather than silent.

@@ -315,3 +315,21 @@ def test_updating_a_document_prefills_its_id_template(page, server, db, seed_pro
     page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
     page.select_option("select[name=doc_mode]", str(doc.id))
     assert page.input_value("input[name=id_template]") == "R-{Cat}-{N}"
+
+
+def test_choosing_a_document_keeps_a_typed_id_template(page, server, db, seed_project):
+    """The selector only prefills: a template the user typed is never overwritten."""
+    from rm_sprint.models import Document
+
+    project, doc = seed_project(code="TP2", label="templated")
+    doc.id_template = "R-{Cat}-{N}"
+    other = Document(project_id=project.id, label="other", hierarchy_level=1, id_template="O-{N}")
+    db.add(other)
+    db.commit()
+    page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    page.select_option("select[name=doc_mode]", str(other.id))
+    assert page.input_value("input[name=id_template]") == "O-{N}"  # a prefill follows the choice
+    page.fill("input[name=id_template]", "MY-{N}")
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    assert page.input_value("input[name=id_template]") == "MY-{N}"

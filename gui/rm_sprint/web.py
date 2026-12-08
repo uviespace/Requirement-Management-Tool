@@ -37,7 +37,11 @@ def get_project_or_404(db: Session, project_slug: str) -> Project:
     # Matched in Python, not by SQL column, because the slug (code_name) is
     # computed rather than stored — see Project.slug. Project counts are small
     # (single-user tool, one row per mission project), so the full scan is fine.
-    project = next((p for p in db.query(Project).all() if p.slug == project_slug), None)
+    # Links from before the slug was made URL-safe used the raw "code_name".
+    projects = db.query(Project).all()
+    project = next((p for p in projects if p.slug == project_slug), None) or next(
+        (p for p in projects if f"{p.code}_{p.name}" == project_slug), None
+    )
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return project

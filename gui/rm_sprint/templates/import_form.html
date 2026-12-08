@@ -13,8 +13,9 @@
             <label class="form-label">File <span class="text-danger">*</span></label>
             <input class="form-control" type="file" name="file" accept=".xlsx,.xls,.xlsm,.csv,.csv_SEMICOLON,.pdf" required>
             <div class="form-text">
-              CSV is expected semicolon-separated (DOORS convention), same as the RM CLI —
-              including DOORS exports named <span class="mono">*.csv_SEMICOLON</span>.
+              CSV may be separated by <span class="mono">;</span>, <span class="mono">,</span> or tabs,
+              in UTF-8 or cp1252, read the same way as by the RM CLI.
+              <span class="mono">*.csv_SEMICOLON</span> files use csvsimple's braces.
             </div>
           </div>
 
@@ -72,11 +73,13 @@
 {% block scripts %}
 <script>
   // An update re-applies the ID template the document was imported with:
-  // left blank, no row would have an identifier.
+  // left blank, no row would have an identifier. Only a prefill: a template
+  // the user typed stays (dataset.prefilled is what this script put there).
   document.querySelector("select[name=doc_mode]").addEventListener("change", function (e) {
     var template = e.target.selectedOptions[0].dataset.idTemplate || "";
     var input = document.querySelector("input[name=id_template]");
-    input.value = template;
+    if (input.value && input.value !== input.dataset.prefilled) return;
+    input.value = input.dataset.prefilled = template;
     if (template) input.closest("details").open = true;
   });
 </script>

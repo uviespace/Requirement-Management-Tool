@@ -620,3 +620,38 @@ def test_an_unresolved_collision_is_refused_without_a_cli_prompt(client, db, col
     location = response.headers["location"]
     assert "RequirementID" in location and "Enter" not in location and "skip" in location
     assert db.query(Requirement).count() == 0
+
+
+# ------------------------------- 4b item 8: links from before the slug fix
+
+def test_the_pre_sanitisation_slug_still_opens_the_project(client, db):
+    client.post("/projects", data={"code": "X", "name": "a b"})
+    project = db.query(Project).one()
+    assert project.slug == "X_a-b"
+    assert client.get("/projects/X_a b").status_code == 200
+    assert client.get("/projects/X_a c").status_code == 404
+
+
+# ------------------- 4b item 8: an update that would delete most of a document
+
+@pytest.mark.rm
+def test_an_update_deleting_most_requirements_asks_first(client, db, tmp_path):
+    project, doc = _project_doc(db, code="MASS")
+    stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
+    importer.run_import(db, project, doc, stored)
+    db.commit()
+    partial = tmp_path / "partial.csv"
+    partial.write_text("RequirementID;ParentID;Title\nM-001;Created;First\n", encoding="utf-8")
+    form = {"stored_path": str(importer.save_upload(project, "partial.csv", partial.read_bytes())),
+            "doc_mode": str(doc.id)}
+
+    asked = client.post(f"/projects/{project.slug}/import/run", data=form)
+    assert asked.status_code == 200
+    assert "3 of 4" in asked.text and 'name="confirm_removals" value="1"' in asked.text
+    db.expire_all()
+    assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 4
+
+    done = client.post(f"/projects/{project.slug}/import/run", data={**form, "confirm_removals": "1"})
+    assert done.status_code == 200
+    db.expire_all()
+    assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 1
