@@ -179,10 +179,12 @@ def _auto_target(lib, column: str) -> str:
     handle everything that isn't already named after its target.
     """
     exact = {c.lower(): c for c in lib.COLUMNS}
-    normalized = column.strip().lower().replace(" ", "").replace("_", "")
-    if normalized in exact:
-        return exact[normalized]
-    return lib.COLUMN_MAPPING.get(column, "")
+    return exact.get(_squashed(column)) or lib.COLUMN_MAPPING.get(column, "")
+
+
+def _squashed(column: str) -> str:
+    """A column name compared with an RM field name: "Parent ID" -> "parentid"."""
+    return column.strip().lower().replace(" ", "").replace("_", "")
 
 
 def _mapping_collisions(mapping: dict) -> list:
@@ -203,15 +205,17 @@ def _split_mapping(lib, columns: list) -> dict:
 
     Columns that map automatically to the same target (``ID`` and ``Object
     Identifier``, ``Status`` and ``Compliance``) leave the automatic mapping
-    and need a choice: the first keeps the target by default, the others
-    default to skip — the user can change either before the import runs.
+    and need a choice. The column named after the target keeps it by default
+    (``Compliance``, not ``Status``), else the first in file order; the others
+    default to skip — the user can change any of them before the import runs.
     """
     auto_mapping = {col: _auto_target(lib, col) for col in columns}
     collisions = _mapping_collisions(auto_mapping)
     defaults = {}
     for target, sources in collisions:
-        for i, src in enumerate(sources):
-            defaults[src] = "skip" if i else target
+        keeper = next((src for src in sources if _squashed(src) == target.lower()), sources[0])
+        for src in sources:
+            defaults[src] = target if src == keeper else "skip"
     return {
         "auto_mapping": {c: t for c, t in auto_mapping.items() if t and c not in defaults},
         "unmapped": [c for c, t in auto_mapping.items() if not t or c in defaults],

@@ -588,8 +588,10 @@ def test_colliding_columns_need_a_choice_with_a_default(colliding):
     ]
     for _, sources in inspection.collisions:
         assert all(src in inspection.unmapped and src not in inspection.auto_mapping for src in sources)
+    # the column named after the field keeps it (compliance, parent id); with
+    # none so named, the first in file order does (id)
     assert inspection.defaults == {
-        "status": "Compliance", "compliance": "skip", "parent id": "ParentID",
+        "status": "skip", "compliance": "Compliance", "parent id": "ParentID",
         "source": "skip", "id": "RequirementID", "object identifier": "skip",
     }
 

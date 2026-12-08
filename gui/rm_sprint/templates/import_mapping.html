@@ -52,7 +52,7 @@
           {% if inspection.collisions %}
           <div class="alert alert-warning py-2">
             <strong>Several source columns want the same target — only one can fill it.</strong>
-            The first is preselected below and the others skipped; point them elsewhere if their values matter.
+            The column named after the field (else the first) is preselected below and the others skipped; point them elsewhere if their values matter.
             <ul class="mb-0 mt-1">
               {% for target, sources in inspection.collisions %}
               <li><strong>{{ target }}</strong> ←
