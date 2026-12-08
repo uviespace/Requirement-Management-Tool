@@ -18,6 +18,8 @@ from utils.text_processing import clean_cell_value
 from utils.tracer.loader import load_requirements
 from utils.tracer.tracer import RequirementsTracer
 import compliance_matrix
+from requirements_tracer import run_trace
+from utils.tracer.config import load_config
 
 
 @pytest.fixture
@@ -213,6 +215,61 @@ tracer.link_extra(entries("X", [("X-1", "P-A P-B P-C P-D EXT-1 EXT-2 EXT-3")]))
 ancestry = tracer.filter_redundant(tracer.trace())
 sys.stdout.write(build_ancestry_dataframe(tracer, ancestry).to_csv(index=False))
 """
+
+
+def _trace_then_split(tmp_path, sources, extra=None):
+    """Trace CSV sources ({label: csv text}, most abstract first), split the
+    ancestry back into compliance matrices and return {label: DataFrame}."""
+    files = {**sources, **(extra or {})}
+    for label, text in files.items():
+        _csv(tmp_path / f"{label}.csv", text)
+    lines = ["[sources]"] + [f"{label} = {label}.csv" for label in sources]
+    lines += ["[hierarchy]", "order = " + ", ".join(sources)]
+    lines += ["[extra_links]"] + [f"{label} = {label}.csv" for label in extra or {}]
+    lines += ["[export]", "ancestry_xlsx = ancestry.csv"]
+    cfg = tmp_path / "trace.cfg"
+    cfg.write_text("\n".join(lines) + "\n")
+    out = tmp_path / "out"
+    assert run_trace(load_config(str(cfg)), output_dir=str(out)) == 0
+    compliance_matrix.run(
+        str(cfg), str(out / "ancestry.csv"), str(out / "cm"), str(tmp_path / "none"), "csv"
+    )
+    return {
+        label: compliance_matrix._load_df(out / "cm" / f"{label}_normalized_compliance_matrix.csv")
+        for label in files
+    }
+
+
+def test_1_12_extra_link_parent_id_is_its_own_parents(tmp_path):
+    matrices = _trace_then_split(
+        tmp_path,
+        {
+            "L0": "RequirementID;ParentID\nTOP-1;\nTOP-2;\n",
+            "L1": "RequirementID;ParentID;Notes\nMID-1;TOP-1;\nMID-2;TOP-1;Deleted\n",
+        },
+        extra={
+            "X": "RequirementID;ParentID\n"
+                 "X-1;MID-1 TOP-2\nX-2;MID-2\nX-3;Created\nX-4;MID-1 EXT-9\n"
+        },
+    )
+    parents = dict(zip(matrices["X"]["RequirementID"], matrices["X"]["ParentID"]))
+    assert parents == {
+        "X-1": "MID-1\nTOP-2", "X-2": "MID-2", "X-3": "Created", "X-4": "MID-1\nEXT-9",
+    }
+
+
+def test_1_13_split_back_matches_the_tracers_ids(tmp_path):
+    matrices = _trace_then_split(
+        tmp_path,
+        {
+            "L0": "RequirementID;ParentID\nTOP-1;\n",
+            "L1": "RequirementID;ParentID;Definition\n"
+                  "EID-A IRD 1234;TOP-1;first\nR-1 R-2;TOP-1;shared\n",
+        },
+    )
+    rows = dict(zip(matrices["L1"]["RequirementID"], matrices["L1"]["Definition"]))
+    assert rows == {"EID-A-IRD-1234": "first", "R-1": "shared", "R-2": "shared"}
+    assert matrices["L0"]["RequirementID"].tolist() == ["TOP-1"]
 
 
 def test_1_15_trace_output_does_not_depend_on_the_hash_seed():
