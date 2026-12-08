@@ -116,3 +116,99 @@ def test_skip_wins_over_the_automatic_mapping_pdf(db, tmp_path):
     req = db.query(Requirement).filter_by(req_key="P-1").one()
     assert req.notes == ""
     assert req.compliance == "C"
+
+
+# ------------------------------------------------- 2.3 project URL and path
+
+def test_colliding_project_urls_are_refused(client, db):
+    """"A_B"+"C" and "A"+"B_C" used to share one URL: Delete hit the wrong one."""
+    client.post("/projects", data={"code": "A_B", "name": "C"})
+    response = client.post("/projects", data={"code": "A", "name": "B_C"}, follow_redirects=False)
+    assert "err=" in response.headers["location"]
+    assert db.query(Project).count() == 1
+
+
+def test_a_slash_in_the_name_keeps_the_project_reachable(client, db):
+    client.post("/projects", data={"code": "X", "name": "a/b?c#d"})
+    project = db.query(Project).one()
+    assert client.get(f"/projects/{project.slug}").status_code == 200
+
+
+def test_project_code_never_reaches_the_upload_path(db):
+    from rm_sprint.config import settings
+
+    project = Project(code="..", name="evil")
+    db.add(project)
+    db.flush()
+    stored = importer.save_upload(project, "f.csv", b"x")
+    assert stored.resolve().parent.parent == settings.upload_dir.resolve()
+
+
+# ----------------------------------------- 2.4 user values in inline script
+
+def test_labels_never_land_in_inline_script(client, db, seed_project):
+    project, doc = seed_project(code="Q'1", label="x');alert(1);('")
+    db.commit()
+    html = client.get(f"/projects/{project.slug}").text
+    assert "onsubmit" not in html
+    assert 'data-confirm="Delete document x&#39;);alert(1);(&#39; and all its requirements?"' in html
+
+
+def test_glossary_delete_has_no_inline_script(client, db, seed_project):
+    from rm_sprint.models import Glossary
+
+    project, _ = seed_project()
+    db.add(Glossary(project_id=project.id, acronym="GNC", definition="Guidance"))
+    db.commit()
+    html = client.get(f"/projects/{project.slug}/glossary").text
+    assert "onsubmit" not in html
+    assert 'data-confirm="Delete GNC?"' in html
+
+
+# ------------------------------------------------ 2.5 glossary "replace" box
+
+def test_unticked_replace_keeps_the_glossary(client, db, seed_project):
+    from rm_sprint.models import Glossary
+
+    project, _ = seed_project()
+    db.add(Glossary(project_id=project.id, acronym="OLD", definition="kept"))
+    db.commit()
+    client.post(  # an unticked checkbox is simply absent from the form
+        f"/projects/{project.slug}/glossary/import",
+        files={"file": ("g.csv", b"NEW;added\n", "text/csv")},
+    )
+    assert {g.acronym for g in db.query(Glossary).filter_by(project_id=project.id)} == {"OLD", "NEW"}
+
+
+# ------------------------------------------- 2.13 cross-site state changes
+
+@pytest.mark.parametrize("headers, allowed", [
+    ({}, True),  # curl, scripts, the test client
+    ({"Origin": "http://testserver"}, True),
+    ({"Referer": "http://testserver/projects"}, True),
+    ({"Origin": "http://evil.example"}, False),
+    ({"Origin": "null"}, False),
+    ({"Referer": "http://evil.example/page"}, False),
+])
+def test_cross_site_posts_are_refused(client, db, headers, allowed):
+    response = client.post("/projects", data={"code": "C", "name": "c"}, headers=headers,
+                           follow_redirects=False)
+    assert (response.status_code == 303) is allowed
+    assert db.query(Project).count() == (1 if allowed else 0)
+    if not allowed:
+        assert response.status_code == 403
+
+
+# ---------------------------------------- 2.14 search text in the sort links
+
+def test_sort_links_encode_the_search_text(client, db, seed_project):
+    project, doc = seed_project()
+    db.commit()
+    html = client.get(
+        f"/projects/{project.slug}/documents/{doc.id}/requirements",
+        params={"q": "a&b #c+d"},
+    ).text
+    import re
+
+    href = re.search(r'class="th-sort" href="([^"]*)"', html).group(1)
+    assert href.startswith("?q=a%26b%20%23c%2Bd&status=")

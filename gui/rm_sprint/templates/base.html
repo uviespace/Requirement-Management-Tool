@@ -75,6 +75,14 @@
 <script src="{{ static_url('table-interactions.js') }}"></script>
 <script src="{{ static_url('theme-toggle.js') }}"></script>
 <script src="{{ static_url('acronym-tooltip.js') }}"></script>
+<script>
+  // A destructive form states its question in data-confirm. Never put a value
+  // inside inline script: a quote in a label ends the string (and runs the rest).
+  document.addEventListener("submit", function (e) {
+    var question = e.target.dataset.confirm;
+    if (question && !window.confirm(question)) e.preventDefault();
+  });
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -39,6 +39,11 @@ def create_project(
     if db.query(Project).filter_by(code=code).first():
         return redirect("/projects", err=f"Project code '{code}' already exists")
     project = Project(code=code, name=name.strip() or code, description=description.strip())
+    clash = next((p for p in db.query(Project).all() if p.slug == project.slug), None)
+    if clash:
+        return redirect(
+            "/projects", err=f"Project '{code}' would share the address of '{clash.code}' — change code or name"
+        )
     db.add(project)
     db.commit()
     return redirect(f"/projects/{project.slug}", msg=f"Project '{code}' created")

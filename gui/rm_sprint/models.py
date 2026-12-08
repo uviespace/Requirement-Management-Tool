@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -65,9 +66,11 @@ class Project(Base):
     @property
     def slug(self) -> str:
         """URL identifier: code alone isn't descriptive enough once a project's
-        name (e.g. "ASW") repeats across missions, so the two are combined —
-        unique because code already is, e.g. "PROJ_ASW"."""
-        return f"{self.code}_{self.name}"
+        name (e.g. "ASW") repeats across missions, so the two are combined,
+        e.g. "PROJ_ASW". Anything that is not URL-safe becomes "-" ("a/b" would
+        404 every page). Not unique by construction ("A_B"+"C" = "A"+"B_C"),
+        so create_project refuses a collision."""
+        return re.sub(r"[^A-Za-z0-9._-]+", "-", f"{self.code}_{self.name}")
 
     documents: Mapped[list["Document"]] = relationship(
         back_populates="project",

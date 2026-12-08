@@ -1,7 +1,7 @@
 """File import: inspect uploads, run RM processors, sync into the database.
 
 Flow:
-1. ``save_upload`` stores the uploaded file under data/uploads/<project code>/.
+1. ``save_upload`` stores the uploaded file under data/uploads/<project id>/.
 2. ``inspect_file`` reads sheet names + headers and applies RM's automatic
    column mapping so the web form only has to ask about unmapped columns.
 3. ``run_import`` seeds RM's FileCache with the user's choices, runs the
@@ -225,7 +225,7 @@ def _clean(value) -> str:
 
 def save_upload(project: Project, filename: str, content: bytes) -> Path:
     safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name)
-    dest_dir = settings.upload_dir / project.code
+    dest_dir = settings.upload_dir / str(project.id)  # never the code: ".." would escape
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{utcnow():%Y%m%d_%H%M%S}_{safe_name}"
     dest.write_bytes(content)
