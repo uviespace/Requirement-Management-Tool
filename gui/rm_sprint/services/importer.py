@@ -40,10 +40,12 @@ ID_SPLIT_RE = re.compile(r"[\s,;]+")
 # documents deliver them with line breaks from wrapped spreadsheet cells. The
 # vocabulary itself is left alone — a project using "Y"/"-"/"???" instead of
 # C/PC/NC is not an error and aggregate_compliance concatenates it as-is (see
-# CONTEXT.md) — only the characters that make the value unreadable are removed.
+# CONTEXT.md). Manual edits clean these columns (clean_short_value).
 SHORT_VALUE_COLUMNS = ("Compliance", "Applicability", "SubSysApplicability")
 # Of those, the ones whose special characters indicate a defect worth listing.
-# SubSysApplicability is cleaned but not flagged: it holds a *list* of subsystem
+# An import keeps them as written and Resolve lists them (tracing.special_char_values):
+# no silent rewrite, the fix belongs in the source document. SubSysApplicability
+# is cleaned on import instead, and not flagged: it holds a *list* of subsystem
 # abbreviations ("PDU\nFCU\nHAR"), where a line break is the separator rather
 # than damage, so flagging it would bury the real cases under the whole column.
 FLAGGED_VALUE_COLUMNS = ("Compliance", "Applicability")
@@ -316,7 +318,7 @@ class ImportSummary:
     links_external: int = 0
     links_origin: int = 0  # ParentID marked "Created" — originates in this document
     links_ignored: int = 0  # ParentID content that is not an identifier at all
-    cleaned_values: list = field(default_factory=list)  # (req_key, column, raw) tidied on the way in
+    cleaned_values: list = field(default_factory=list)  # (req_key, column, raw) subsystem lists flattened
     overwritten_edits: list = field(default_factory=list)  # (req_key, column, manual, imported)
     applicability_forced: list = field(default_factory=list)  # req_keys whose Compliance became "-"
     links_same_level: int = 0  # parent references that resolve to a sibling, not an ancestor
@@ -471,7 +473,7 @@ def run_import(
                 values[col] = getattr(existing, attr) or ""
                 continue
             value = _clean(row.get(col))
-            if col in SHORT_VALUE_COLUMNS:
+            if col in SHORT_VALUE_COLUMNS and col not in FLAGGED_VALUE_COLUMNS:
                 cleaned = clean_short_value(value)
                 if cleaned != value:
                     summary.cleaned_values.append((req_key, col, value))

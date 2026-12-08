@@ -81,6 +81,11 @@ def is_marked_deleted(values) -> bool:
     return any(_DELETED_MARKER.match(values.get(col) or "") for col in DELETED_MARKER_COLUMNS)
 
 
+# Whitespace other than a plain space, control and zero-width characters: in a
+# one-token value (C, PC, Y) a sign of a wrapped or damaged source cell.
+_SPECIAL_CHARS = re.compile(r"[^\S ]|[\x00-\x1f\x7f-\x9f\u200b-\u200f\ufeff]")
+
+
 def load_requirements(
     filepath: str,
     sheet: Optional[str],
@@ -177,6 +182,12 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
 
     entries: List[Dict] = []
     for req_id, row in req_df.iterrows():
+        for col in ("Compliance", "Applicability"):
+            if _SPECIAL_CHARS.search(row[col]):
+                log.warning(
+                    "%s of %s holds a line break or control character, kept as written: %r",
+                    col, req_id, row[col],
+                )
         req = Requirement(
             requirement_id=req_id,
             parent_id=row["ParentID"],

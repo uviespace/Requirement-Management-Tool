@@ -465,3 +465,17 @@ def test_4b_7_one_deleted_marker_rule(tmp_path):
     )
     deleted = {e["requirement"].requirement_id: e["deleted"] for e in load_requirements(str(src), None, "L")}
     assert deleted == {"T": True, "D": True, "N": True, "MID": False, "REM": False, "WORD": False}
+
+
+def test_4b_6_line_break_in_a_short_value_is_kept_and_reported(tmp_path, caplog):
+    src = _csv(
+        tmp_path / "c.csv",
+        'RequirementID;ParentID;Applicability;Compliance\nR-1;;Y;"C\nC"\nR-2;;"Y\x0b";C\nR-3;;Y;C\n',
+    )
+    with caplog.at_level(logging.WARNING):
+        entries = load_requirements(str(src), None, "L")
+    assert entries[0]["requirement"].compliance == "C\nC"
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("R-1" in m and "line break" in m and "Compliance" in m for m in messages)
+    assert any("R-2" in m and "Applicability" in m for m in messages)
+    assert not any("R-3" in m for m in messages)

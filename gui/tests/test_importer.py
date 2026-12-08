@@ -72,10 +72,16 @@ def test_subsystem_lists_are_flattened_not_lost(db, imported):
     assert _by_key(db, imported["project"])["M-002"].subsys_applicability == "GNC ASW"
 
 
-def test_short_values_are_cleaned_on_the_way_in(db, imported):
-    """M-004's Compliance is wrapped across two lines in the source."""
-    assert _by_key(db, imported["project"])["M-004"].compliance == "C C"
-    assert imported["summary"].cleaned_values
+def test_a_line_break_in_compliance_is_kept_and_listed(db, imported):
+    """M-004's Compliance is wrapped across two lines in the source. It is kept
+    as written (no silent rewrite at import) and Resolve lists it (4b ruling)."""
+    from rm_sprint.services.tracing import special_char_values
+
+    assert _by_key(db, imported["project"])["M-004"].compliance == "C\nC"
+    assert [(v.column, v.raw) for v in special_char_values(db, imported["project"])] == [
+        ("Compliance", "C\nC")
+    ]
+    assert [col for _, col, _ in imported["summary"].cleaned_values] == ["SubSysApplicability"]
 
 
 def test_the_applicability_rule_is_applied_at_import(db, imported):

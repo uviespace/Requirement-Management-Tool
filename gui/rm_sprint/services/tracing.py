@@ -471,9 +471,9 @@ def same_level_parent_refs(db: Session, project: Project, links: list = None, re
 
 @dataclass
 class DirtyValue:
-    """A Compliance/Applicability value still holding characters the import
-    would now strip — check-only, like an Unparsed Parent Reference: the fix
-    belongs in the source document, and re-importing applies it."""
+    """A Compliance/Applicability value holding line breaks or control
+    characters, kept as written at import — check-only, like an Unparsed
+    Parent Reference: the fix belongs in the source document."""
 
     column: str
     raw: str
@@ -484,9 +484,9 @@ class DirtyValue:
 def special_char_values(db: Session, project: Project, reqs: list = None) -> list:
     """Short values carrying line breaks or control characters, grouped.
 
-    Scanned from current data rather than recorded at import time, so values
-    that predate the cleaning show up too — and stop showing up by themselves
-    once the document is re-imported or the value edited.
+    Scanned from current data rather than recorded at import time, so a value
+    stops showing up once its corrected document is re-imported or the value
+    is edited (an edit cleans it).
     """
     attrs = [(col, RM_COLUMN_TO_ATTR[col]) for col in FLAGGED_VALUE_COLUMNS]
     if reqs is None:
