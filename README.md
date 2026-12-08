@@ -234,7 +234,7 @@ Standalone tracer options:
 
 ## Tracer Configuration Format
 
-The tracer and the pipeline share the same `.cfg` file format. Paths resolve relative to the config file location. Shortened from `examples/demo.cfg`:
+The tracer and the pipeline share the same `.cfg` file format. Source paths resolve relative to the config file location, `output_dir` relative to the working directory. Shortened from `examples/demo.cfg`:
 
 ```ini
 [general]
