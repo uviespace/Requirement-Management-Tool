@@ -457,10 +457,8 @@ def run_import(
         chosen = column_mappings or {}
         mapping = {}
         for column in columns:
-            target = chosen.get(column)
-            if not target or target == "skip":
-                target = _auto_target(lib, column)
-            if target:
+            target = chosen.get(column) or _auto_target(lib, column)
+            if target and target != "skip":
                 mapping[column] = target
 
         rows = [
@@ -480,11 +478,10 @@ def run_import(
         # Columns RM would auto-map through its own alias table are corrected
         # here: the cache only reaches columns RM considers unmapped, so an
         # exact-name match and the user's own choice both have to go in
-        # through the aliases.
+        # through the aliases. A "skip" goes in too: it has to win over the alias.
         overrides = {}
         for column in inspect_file(rm_path, sheet_name=sheet_name).columns:
-            chosen = (column_mappings or {}).get(column)
-            target = chosen if chosen and chosen != "skip" else _auto_target(lib, column)
+            target = (column_mappings or {}).get(column) or _auto_target(lib, column)
             if target:
                 overrides[column] = target
 
@@ -496,7 +493,7 @@ def run_import(
             df = processor.requirements_to_dataframe(requirements)
             df = processor.normalize_dataframe(df)
         rows = df.to_dict(orient="records")
-        carried = set(overrides.values())
+        carried = set(overrides.values()) - {"skip"}
     # The RM columns this file actually supplies. RM hands back all eighteen
     # whatever the file held, so a column the file never had arrives as blanks —
     # and writing those over an existing requirement would erase values that
@@ -533,6 +530,14 @@ def run_import(
         .filter(Requirement.project_id == project.id, Requirement.document_id != document.id)
         .all()
     }
+    # Not one row identifiable: the sync below would mark every stored
+    # requirement absent, i.e. delete the whole document. That is a missing ID
+    # template or a wrong RequirementID column, never a real update.
+    if existing_in_doc and not incoming:
+        raise ValueError(
+            f"No row of {original_filename or path.name} yields a RequirementID — check the "
+            "ID template and the RequirementID column. Nothing was changed."
+        )
 
     # Which fields were last written by hand: a re-import is about to overwrite
     # them from the file, and that loss should be reported rather than silent.

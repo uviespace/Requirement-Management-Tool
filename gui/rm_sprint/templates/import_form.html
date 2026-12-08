@@ -23,7 +23,7 @@
             <select class="form-select" name="doc_mode">
               <option value="new" selected>— create new document —</option>
               {% for d in documents %}
-              <option value="{{ d.id }}">update existing: {{ d.label }}{% if d.revision %} (rev {{ d.revision }}){% endif %}</option>
+              <option value="{{ d.id }}" data-id-template="{{ d.id_template }}">update existing:{{ d.label }}{% if d.revision %} (rev {{ d.revision }}){% endif %}</option>
               {% endfor %}
             </select>
             <div class="form-text">
@@ -68,4 +68,16 @@
     </div>
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // An update re-applies the ID template the document was imported with:
+  // left blank, no row would have an identifier.
+  document.querySelector("select[name=doc_mode]").addEventListener("change", function (e) {
+    var template = e.target.selectedOptions[0].dataset.idTemplate || "";
+    var input = document.querySelector("input[name=id_template]");
+    input.value = template;
+    if (template) input.closest("details").open = true;
+  });
+</script>
 {% endblock %}

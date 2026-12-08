@@ -66,7 +66,8 @@ def corrected_column_mapping(targets: dict):
     another import or another consumer of the library.
 
     ``targets`` maps a standardized source column name to the RM column it
-    should land in.
+    should land in, or to "skip": that takes the column out of the table, so
+    RM's second pass reads the cached "skip" for it and drops it.
     """
     _ensure_rm_on_path()
     import utils.constants as _constants
@@ -76,8 +77,12 @@ def corrected_column_mapping(targets: dict):
     saved = {}
     try:
         for column, target in targets.items():
-            if live.get(column, missing) != target:
-                saved[column] = live.get(column, missing)
+            previous = live.get(column, missing)
+            if target == "skip":
+                if previous is not missing:
+                    saved[column] = live.pop(column)
+            elif previous != target:
+                saved[column] = previous
                 live[column] = target
         yield
     finally:
