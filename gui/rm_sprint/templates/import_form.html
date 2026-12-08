@@ -23,7 +23,7 @@
             <select class="form-select" name="doc_mode">
               <option value="new" selected>— create new document —</option>
               {% for d in documents %}
-              <option value="{{ d.id }}" data-id-template="{{ d.id_template }}">update existing:{{ d.label }}{% if d.revision %} (rev {{ d.revision }}){% endif %}</option>
+              <option value="{{ d.id }}" data-id-template="{{ d.id_template }}">update existing: {{ d.label }}{% if d.revision %} (rev {{ d.revision }}){% endif %}</option>
               {% endfor %}
             </select>
             <div class="form-text">
