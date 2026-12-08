@@ -1,15 +1,15 @@
 import re
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Document, Requirement
-from ..services import exporter
+from ..services import exporter, table_exports
 from ..services.render_profiles import PROFILES, RFC4180
-from ..services.tracing import build_flowdown, ordered_documents
+from ..services.tracing import ordered_documents
 from ..services.vocabulary import (
     DEFAULT_PRESET,
     PRESETS,
@@ -43,6 +43,7 @@ def export_view(project_slug: str, request: Request, db: Session = Depends(get_d
         context={
             "project": project,
             "documents": ordered_documents(project),
+            "tables": [(name, table_exports.TABLES[name][0]) for name in table_exports.PROJECT_WIDE],
             "active_counts": active_counts,
             "vocabulary": OutputVocabulary.from_json(project.output_vocabulary),
             "presets": PRESETS,
@@ -173,13 +174,23 @@ def export_tex(
     )
 
 
-@router.get("/projects/{project_slug}/export/trace.csv")
-def export_trace(project_slug: str, db: Session = Depends(get_db)):
+@router.get("/projects/{project_slug}/export/table/{table}.{fmt}")
+def export_table(
+    project_slug: str, table: str, fmt: str, request: Request, db: Session = Depends(get_db)
+):
+    """Any table a project page shows, as CSV or XLSX, with the page's own query
+    string (search, status, sort, document) applied — services/table_exports.py."""
     project = get_project_or_404(db, project_slug)
-    trace = build_flowdown(db, project)
-    filename = _safe(f"{project.code}_flowdown_trace") + ".csv"
-    return Response(
-        content=exporter.export_trace_csv(trace, OutputValues.for_project(db, project)),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    if table not in table_exports.TABLES or fmt not in table_exports.FORMATS:
+        raise HTTPException(status_code=404, detail="Unknown table")
+    try:
+        built = table_exports.TABLES[table][1](db, project, request.query_params)
+    except table_exports.TableError as error:
+        return redirect(_export_view(project), err=str(error))
+    return table_exports.table_response(built, fmt, _safe(f"{project.code}_{built.name}"))
+
+
+@router.get("/projects/{project_slug}/export/trace.csv")
+def export_trace(project_slug: str, request: Request, db: Session = Depends(get_db)):
+    """The flowdown trace matrix; the address it had before every table got one."""
+    return export_table(project_slug, "trace", "csv", request, db)

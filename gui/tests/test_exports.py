@@ -5,12 +5,19 @@ missing from a delivered PDF, with no warning anywhere in the build log. One
 half checks that a target's quoting contract is a tested property rather than an
 assumption; the other that no row can leave the scope without being somewhere.
 """
+import io
 import shutil
 import subprocess
 
 import pytest
+from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 
+from rm_sprint.models import ChangeRecord, Document, Glossary, Project, Requirement
+from rm_sprint.services import importer, table_exports
 from rm_sprint.services.exporter import ExportBlocked, account_export, escape_latex, export_csv
+from rm_sprint.services.supersession import set_superseded
+from rm_sprint.services.tracing import compute_traced_values
 from rm_sprint.services.render_profiles import (
     CSVSIMPLE,
     PROFILES,
@@ -166,7 +173,9 @@ def test_exports_live_on_their_own_view_not_the_overview(client, chain):
     for doc in chain["docs"].values():
         assert f"/export/csv?document_id={doc.id}" in export
         assert f"/export/tex?document_id={doc.id}" in export
-    assert "/export/trace.csv" in export
+    for name in table_exports.PROJECT_WIDE:
+        assert f"/export/table/{name}.csv" in export
+        assert f"/export/table/{name}.xlsx" in export
 
 
 # ------------------------------------------------------ LaTeX escaping
@@ -221,3 +230,255 @@ def test_standalone_latex_compiles_with_units_and_a_backslash(db, chain, tmp_pat
     )
     assert done.returncode == 0, done.stdout[-2000:]
     assert (tmp_path / "standalone.pdf").exists()
+
+
+# ------------------------------------------------------ table downloads
+#
+# Every table a project page shows can be downloaded as CSV and XLSX. The
+# tests compare each download with the data its own page was rendered from
+# (response.context), so a table cannot drift from the page unnoticed.
+
+
+@pytest.fixture
+def world(db, make_requirement):
+    """A project in which every table has rows:
+
+        mission  M-1 (names CUST-1: external by definition)
+        sys      S-1, S-2 (also names UNKNOWN-7), S-3 deleted, S-4 (was O-1)
+        old      O-1, superseded by sys
+        sw       W-1 (applicability "Y\\n"), W-2 (prose as ParentID), W-3 (names its
+                 sibling W-1), W-4 (parent S-3 deleted), W-5 (parent O-1), W-6 deleted
+    """
+    project = Project(code="X", name="Exports")
+    db.add(project)
+    db.flush()
+    docs = {}
+    for label, level in (("mission", 0), ("sys", 1), ("old", 1), ("sw", 2)):
+        docs[label] = Document(project_id=project.id, label=label, hierarchy_level=level)
+        db.add(docs[label])
+    db.flush()
+
+    def req(label, key, parents="", **fields):
+        return make_requirement(docs[label], key, parent_refs=parents, **fields)
+
+    req("mission", "M-1", "CUST-1", applicability="Y", definition="Mission shall work.")
+    req("sys", "S-1", "M-1", applicability="Y", compliance="C", title="First",
+        definition="System one; with ; semicolons.")
+    req("sys", "S-2", "M-1 UNKNOWN-7", applicability="Y", compliance="PC", definition='Quote " and\nnewline')
+    req("sys", "S-3", "M-1", status="deleted", definition="Withdrawn.")
+    req("sys", "S-4", updates_made="was O-1", definition="Replaces the old one.")
+    req("old", "O-1", definition="Replaced thing.")
+    req("sw", "W-1", "S-1", applicability="Y\n", compliance="NC", definition="Software one.")
+    req("sw", "W-2", "see section three", applicability="Y", definition="Prose in the ParentID cell.")
+    req("sw", "W-3", "S-1 W-1", definition="Names a sibling.")
+    req("sw", "W-4", "S-3", definition="Lost its parent.")
+    req("sw", "W-5", "O-1", definition="Traced to the old document.")
+    req("sw", "W-6", "S-1", status="deleted", definition="Deleted leaf.")
+    set_superseded(db, docs["old"], docs["sys"])
+    db.flush()
+    importer.rebuild_links(db, project)
+    db.add(Glossary(project_id=project.id, acronym="ICU", definition="Instrument control unit"))
+    db.add(Glossary(project_id=project.id, acronym="ASW", definition="Application software"))
+    db.commit()
+    return {"project": project, "docs": docs, "base": f"/projects/{project.slug}"}
+
+
+def _parents_listed(ctx):
+    review = ctx["parents"]
+    return len(review.unreviewed) + len(review.missing_doc) + len(review.external)
+
+
+def _expected_rows(world):
+    """name -> (page path, download query, rows the page holds, given its context)."""
+    sys_id = world["docs"]["sys"].id
+    return {
+        "documents": ("", "", lambda c: len(c["documents"])),
+        "requirements": (f"/documents/{sys_id}/requirements", f"document_id={sys_id}",
+                         lambda c: len(c["requirements"])),
+        "trace": ("/trace", "", lambda c: len(c["trace"].rows)),
+        "resolve-parents": ("/resolve", "", _parents_listed),
+        "resolve-top-parents": ("/resolve", "", lambda c: len(c["parents"].top_refs)),
+        "resolve-unparsed": ("/resolve", "", lambda c: len(c["parents"].unparsed)),
+        "resolve-special-values": ("/resolve", "", lambda c: len(c["special_values"])),
+        "resolve-same-level": ("/resolve", "", lambda c: len(c["same_level"])),
+        "resolve-lost": ("/resolve", "", lambda c: len(c["lost"])),
+        "resolve-flowdown": ("/resolve", "", lambda c: sum(
+            len(g.unreviewed) + len(g.implement) + len(g.not_applicable) for g in c["groups"])),
+        "superseded": ("/superseded", "", lambda c: len(c["view"].rows)),
+        "glossary": ("/glossary", "", lambda c: len(c["glossary"])),
+        "changes": ("/changes", "", lambda c: len(c["changes"])),
+    }
+
+
+def _read(response, fmt):
+    """The downloaded table as a list of rows of strings, header first."""
+    if fmt == "csv":
+        return RFC4180.read_rows(response.text)
+    sheet = load_workbook(io.BytesIO(response.content)).active
+    return [["" if cell is None else str(cell) for cell in row] for row in sheet.iter_rows(values_only=True)]
+
+
+def _download(client, world, name, fmt="csv", query=""):
+    response = client.get(f"{world['base']}/export/table/{name}.{fmt}" + (f"?{query}" if query else ""))
+    assert response.status_code == 200, response.text[:300]
+    return response
+
+
+def _as_dicts(rows):
+    header, *body = rows
+    return [dict(zip(header, row)) for row in body]
+
+
+@pytest.mark.parametrize("name", list(table_exports.TABLES))
+def test_every_table_downloads_as_csv_and_xlsx_with_the_rows_of_its_page(client, world, name):
+    path, query, expected = _expected_rows(world)[name]  # a new table needs an entry here
+    page = client.get(world["base"] + path)
+    wanted = expected(page.context)
+    assert wanted > 0, "the fixture should give every table something to export"
+    # The page offers both downloads (the requirements one with its document).
+    assert f"/export/table/{name}.csv" in page.text and f"/export/table/{name}.xlsx" in page.text
+
+    tables = {}
+    for fmt in ("csv", "xlsx"):
+        response = _download(client, world, name, fmt, query)
+        assert response.headers["content-type"].startswith(table_exports.FORMATS[fmt])
+        disposition = response.headers["content-disposition"]
+        assert disposition.startswith('attachment; filename="X_') and disposition.endswith(f'.{fmt}"')
+        tables[fmt] = _read(response, fmt)
+
+    assert len(tables["csv"]) == wanted + 1  # the header and one row per row the page shows
+    assert tables["csv"] == tables["xlsx"]
+    assert all(len(row) == len(tables["csv"][0]) for row in tables["csv"])
+
+
+def test_the_requirements_download_follows_the_pages_filters_and_sort(client, world):
+    sys_id = world["docs"]["sys"].id
+    page_url = f"{world['base']}/documents/{sys_id}/requirements"
+    queries = [
+        "", "status=all", "status=deleted", "q=System", "q=S-&sort=compliance&dir=desc",
+        "status=all&sort=title&dir=asc", "status=all&group=applicability",
+    ]
+    for query in queries:
+        context = client.get(f"{page_url}?{query}").context
+        shown = [r for _, group in context["req_groups"] for r in group] if context["grouped"] \
+            else context["requirements"]
+        rows = _as_dicts(_read(_download(client, world, "requirements", "csv", f"document_id={sys_id}&{query}"), "csv"))
+        assert [row["ID"] for row in rows] == [r.req_key for r in shown], query
+    # The superseded default ("all") and the filters are not the same table:
+    assert len(client.get(f"{page_url}?status=all").context["requirements"]) > len(
+        client.get(page_url).context["requirements"]
+    )
+
+
+def test_the_requirements_download_carries_links_and_traced_values(db, client, world):
+    rows = {}
+    for label in ("sys", "sw"):
+        document_id = world["docs"][label].id
+        rows.update({r["ID"]: r for r in _as_dicts(_read(
+            _download(client, world, "requirements", "csv", f"document_id={document_id}&status=all"), "csv"))})
+    assert (rows["S-1"]["ParentID"], rows["S-1"]["Children"]) == ("M-1", "W-1 W-3 W-6")
+    assert rows["S-2"]["ParentID"] == "M-1 UNKNOWN-7"  # resolved parents, then external ones
+    assert (rows["S-3"]["Status"], rows["S-1"]["Status"]) == ("deleted", "active")
+
+    traced = compute_traced_values(db, world["project"])
+    by_key = {r.req_key: r for r in db.query(Requirement).filter_by(project_id=world["project"].id)}
+    seen = set()
+    for key, row in rows.items():
+        t = traced.get(by_key[key].id)
+        expected = ("", "", "", "") if t is None else (
+            t.up_applicability, t.up_compliance, t.down_applicability, t.down_compliance)
+        got = (row["Appl. ↑"], row["Comp. ↑"], row["Appl. ↓"], row["Comp. ↓"])
+        assert got == expected, key
+        seen.update(i for i, v in enumerate(got) if v)
+    assert seen == {0, 1, 2, 3}, "the fixture should exercise all four traced columns"
+
+
+def test_the_documents_download_counts_what_the_overview_counts(client, world):
+    rows = {r["Label"]: r for r in _as_dicts(_read(_download(client, world, "documents"), "csv"))}
+    assert (rows["sys"]["Active"], rows["sys"]["Deleted"]) == ("3", "1")
+    assert (rows["old"]["Superseded by"], rows["mission"]["Level"]) == ("sys", "0")
+
+
+def test_the_trace_matrix_carries_the_markers_the_page_shows(client, world):
+    rows = {r["RequirementID"]: r for r in _as_dicts(_read(_download(client, world, "trace"), "csv"))}
+    assert rows["S-2"]["External"].split() == ["CUST-1", "UNKNOWN-7"]  # unresolved parents on the path
+    assert rows["W-4"]["Level 1 (sys)"] == "S-3 [DELETED]"  # a deleted ancestor
+    assert "W-6 [DELETED]" in rows  # a deleted leaf keeps its row
+    assert (rows["W-3"]["Compliance ↓"], rows["W-3"]["Applicability ↓"]) == ("NC", "Y")  # grey values on the page
+    assert rows["W-3"]["Leaf Document"] == "sw"
+    # The address the trace CSV had before every table got one still works.
+    old = client.get(f"{world['base']}/export/trace.csv")
+    assert old.content == _download(client, world, "trace").content
+
+
+def test_the_trace_matrix_follows_the_output_settings(db, client, world):
+    world["project"].output_vocabulary = '{"preset": "ana"}'
+    db.commit()
+    rows = {r["RequirementID"]: r for r in _as_dicts(_read(_download(client, world, "trace"), "csv"))}
+    assert rows["W-2"]["Applicability"] == "A"  # written in the A/NA vocabulary...
+    assert rows["W-3"]["Applicability ↓"] == "Y"  # ...traced values as the page shows them
+
+
+def test_xlsx_has_a_bold_frozen_header_and_sensible_widths(client, world):
+    sys_id = world["docs"]["sys"].id
+    sheet = load_workbook(io.BytesIO(_download(client, world, "requirements", "xlsx", f"document_id={sys_id}").content)).active
+    assert sheet.freeze_panes == "A2"
+    assert sheet.title == "requirements_sys"
+    assert all(cell.font.bold for cell in sheet[1]) and not any(cell.font.bold for cell in sheet[2])
+    widths = [sheet.column_dimensions[get_column_letter(i)].width for i in range(1, sheet.max_column + 1)]
+    assert all(8 <= w <= 60 for w in widths)
+    assert widths[sheet[1].index(next(c for c in sheet[1] if c.value == "Definition"))] > widths[0]
+
+
+def test_xlsx_keeps_formula_looking_text_and_survives_control_characters(db, client, world):
+    sys_id = world["docs"]["sys"].id
+    reqs = {r.req_key: r for r in db.query(Requirement).filter_by(project_id=world["project"].id)}
+    reqs["S-1"].definition = "=1+1"
+    reqs["S-2"].definition = "bell\x07 and vertical\x0btab"
+    db.commit()
+    sheet = load_workbook(io.BytesIO(_download(client, world, "requirements", "xlsx", f"document_id={sys_id}").content)).active
+    definitions = {row[1].value: row[4] for row in sheet.iter_rows(min_row=2)}  # ID -> Definition cell
+    assert (definitions["S-1"].value, definitions["S-1"].data_type) == ("=1+1", "s")
+    assert definitions["S-2"].value == "bell and verticaltab"
+
+
+def test_the_change_log_download_is_not_cut_off_where_the_page_is(db, client, world):
+    req = db.query(Requirement).filter_by(project_id=world["project"].id, req_key="S-1").one()
+    db.add_all(
+        ChangeRecord(project_id=world["project"].id, requirement_id=req.id, req_key=req.req_key,
+                     field="Notes", old_value=str(i), new_value=str(i + 1))
+        for i in range(520)
+    )
+    db.commit()
+    total = db.query(ChangeRecord).count()
+    assert len(client.get(f"{world['base']}/changes").context["changes"]) == 500
+    assert len(_read(_download(client, world, "changes"), "csv")) == total + 1
+    # ...and it filters like the page does.
+    filtered = _read(_download(client, world, "changes", "csv", "q=S-1"), "csv")
+    assert len(filtered) == db.query(ChangeRecord).filter(ChangeRecord.req_key.like("%S-1%")).count() + 1
+
+
+def test_a_flowdown_download_can_be_limited_to_one_document(client, world):
+    groups = client.get(f"{world['base']}/resolve").context["groups"]
+    for group in groups:
+        rows = _as_dicts(_read(_download(
+            client, world, "resolve-flowdown", "csv", f"document_id={group.document.id}"), "csv"))
+        assert len(rows) == len(group.unreviewed) + len(group.implement) + len(group.not_applicable)
+        assert {r["Document"] for r in rows} <= {group.document.label}
+
+
+def test_the_download_links_carry_the_pages_own_query_but_not_its_flash(client, world):
+    sys_id = world["docs"]["sys"].id
+    html = client.get(f"{world['base']}/documents/{sys_id}/requirements?status=all&q=S&msg=Saved").text
+    assert f"/export/table/requirements.csv?document_id={sys_id}&amp;q=S&amp;status=all\"" in html
+    assert "export/table/requirements.xlsx?document_id" in html
+
+
+def test_unknown_tables_formats_and_documents_are_refused(client, chain):
+    base = f"/projects/{chain['project'].slug}/export/table"
+    assert client.get(f"{base}/nope.csv").status_code == 404
+    assert client.get(f"{base}/glossary.pdf").status_code == 404
+    for url in (f"{base}/requirements.csv", f"{base}/requirements.csv?document_id=99999",
+                f"{base}/superseded.csv"):  # no document / no such document / nothing superseded
+        refused = client.get(url, follow_redirects=False)
+        assert refused.status_code == 303 and "err=" in refused.headers["location"], url

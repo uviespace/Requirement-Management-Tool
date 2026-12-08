@@ -1,4 +1,4 @@
-"""Exports: DOORS-compatible CSV (semicolon), LaTeX, and trace CSV.
+"""Exports: DOORS-compatible CSV (semicolon), LaTeX, and the flowdown trace matrix.
 
 Two rules this module owns, both learned the expensive way (see
 `.scratch/compliance-verdicts/issues/12-export-renderer-profile.md` and `13-…`):
@@ -9,8 +9,6 @@ Two rules this module owns, both learned the expensive way (see
   the export is **blocked** if one is not — a warning in a log is how half an
   appendix goes missing.
 """
-import csv
-import io
 import re
 from dataclasses import dataclass, field
 
@@ -124,9 +122,16 @@ def export_csv(requirements: list, profile=RFC4180, output: OutputValues = AS_ST
 DELETED_SUFFIX = " [DELETED]"
 
 
-def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> bytes:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, delimiter=";")
+def trace_matrix(trace: TraceResult, traced: dict, output: OutputValues = AS_STORED) -> tuple[list, list]:
+    """The flowdown trace as (header, rows): what the Trace page shows, one row
+    per leaf requirement.
+
+    External carries the unresolved parent keys on the path, each Level column
+    the ancestors in that document, and a deleted requirement keeps its place
+    with " [DELETED]" after its key (the tracer's own marker). Applicability and
+    Compliance are written the way the project's output settings say; the two
+    "↓" columns are the traced values the page prints in grey, as it prints them.
+    """
     header = ["External"]
     header += [f"Level {i} ({doc.label})" for i, doc in enumerate(trace.documents)]
     header += [
@@ -138,12 +143,14 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
         "Compliance",
         "ComplianceNotes",
         "Verification",
+        "Applicability ↓",
+        "Compliance ↓",
     ]
-    writer.writerow(header)
 
     def marked(key: str) -> str:
         return key + DELETED_SUFFIX if key in trace.deleted_keys else key
 
+    rows = []
     for row in trace.rows:
         record = [" ".join(row.external)]
         record += [
@@ -152,6 +159,7 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
         ]
         leaf = row.leaf
         applicability, compliance = output.pair(leaf)
+        t = traced.get(leaf.id)
         record += [
             leaf.document.label,
             marked(leaf.req_key),
@@ -161,9 +169,11 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
             compliance,
             leaf.compliance_notes,
             leaf.verification,
+            t.down_applicability if t else "",
+            t.down_compliance if t else "",
         ]
-        writer.writerow(record)
-    return buffer.getvalue().encode("utf-8")
+        rows.append(record)
+    return header, rows
 
 
 # ── LaTeX (UVIE / SPRINT tex_generator conventions) ──────────────────────────

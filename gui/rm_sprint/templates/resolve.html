@@ -111,6 +111,7 @@
       <span data-count-state="missing_doc">{{ parents.missing_doc|length }}</span> document missing ·
       <span data-count-state="external">{{ parents.external|length }}</span> legit external
     </span>
+    {% with export_table="resolve-parents" %}{% include "_export_links.html" %}{% endwith %}
   </div>
   {% if parents.top_documents and parents.top_refs %}
   <div class="card-body py-2 border-bottom">
@@ -123,6 +124,7 @@
       <div class="mt-2">
         {% for key, count in parents.top_refs %}<span class="badge text-bg-light text-muted me-1 mb-1 mono">{{ key }}{% if count > 1 %} ×{{ count }}{% endif %}</span>{% endfor %}
       </div>
+      <div class="mt-2">{% with export_table="resolve-top-parents" %}{% include "_export_links.html" %}{% endwith %}</div>
     </details>
   </div>
   {% endif %}
@@ -143,6 +145,7 @@
         text that is not an identifier ({{ parents.unparsed|length }} distinct) — not traced,
         listed so the source document can be corrected.
       </summary>
+      <div class="mt-2">{% with export_table="resolve-unparsed" %}{% include "_export_links.html" %}{% endwith %}</div>
       <table class="table table-sm mt-2 mb-0">
         <thead><tr><th style="width: 22rem">Cell text</th><th>Requirements</th></tr></thead>
         <tbody>
@@ -170,6 +173,7 @@
         hold line breaks or control characters ({{ special_values|length }} distinct) — shown as they will read
         once cleaned, which happens on the next import of that document or when the value is edited.
       </summary>
+      <div class="mt-2">{% with export_table="resolve-special-values" %}{% include "_export_links.html" %}{% endwith %}</div>
       <table class="table table-sm mt-2 mb-0">
         <thead><tr><th style="width: 11rem">Column</th><th style="width: 11rem">Reads as</th><th>Requirements</th></tr></thead>
         <tbody>
@@ -262,6 +266,7 @@
       <span class="badge text-bg-secondary">{{ same_level|length }}</span>
     </span>
     <span class="text-muted small">check only — the fix belongs in the source document</span>
+    {% with export_table="resolve-same-level" %}{% include "_export_links.html" %}{% endwith %}
   </div>
   <div class="card-body py-2 text-muted small">
     These ParentID values resolve to a requirement that is not above the child —
@@ -311,6 +316,7 @@
       <span class="badge text-bg-secondary">{{ lost|length }}</span>
     </span>
     <span class="text-muted small">check only — the fix belongs in the source document</span>
+    {% with export_table="resolve-lost" %}{% include "_export_links.html" %}{% endwith %}
   </div>
   <div class="card-body py-2 text-muted small">
     These requirements name a parent that was deleted, or that sits in a superseded document, and trace to
@@ -373,6 +379,7 @@
       <span data-count-state="not_applicable">{{ g.not_applicable|length }}</span> not applicable ·
       <span data-count-state="open">{{ g.unreviewed|length }}</span> to review
     </span>
+    {% with export_table="resolve-flowdown", export_query="document_id=" ~ g.document.id %}{% include "_export_links.html" %}{% endwith %}
   </div>
   {% if g.unreviewed or g.implement or g.not_applicable %}
   <div class="table-responsive">

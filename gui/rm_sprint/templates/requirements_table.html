@@ -19,6 +19,7 @@
     <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/csv?document_id={{ document.id }}">Export CSV</a>
     <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/tex?document_id={{ document.id }}"
        title="UVIE convention: \print macros over pnptable, to be \input into a master document">Export LaTeX</a>
+    {% with export_table="requirements", export_query="document_id=" ~ document.id %}{% include "_export_links.html" %}{% endwith %}
     <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/documents/{{ document.id }}/settings">Settings</a>
   </div>
 </div>
