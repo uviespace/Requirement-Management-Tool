@@ -182,25 +182,51 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
 # (shared/template/univie.tex + colours.tex); the standalone variant below
 # embeds compatible definitions so the same macros compile on their own.
 
-_LATEX_REPLACEMENTS = [
-    ("\\", r"\textbackslash{}"),
-    ("&", r"\&"),
-    ("%", r"\%"),
-    ("$", r"\$"),
-    ("#", r"\#"),
-    ("_", r"\_"),
-    ("{", r"\{"),
-    ("}", r"\}"),
-    ("~", r"\textasciitilde{}"),
-    ("^", r"\textasciicircum{}"),
-]
+#
+# One str.translate pass: a replacement is never scanned again. (Replacing
+# one character after another escaped the braces of \textbackslash{} itself.)
+# The Unicode entries are the engineering characters pdflatex's utf8 inputenc
+# has no setup for (Latin-1 such as µ ° ± × it already carries); written as
+# math/text macros so they also compile in a master document that only
+# loads inputenc.
+_GREEK = dict(zip(
+    "αβγδεζηθικλμνξπρστυφχψω",
+    "alpha beta gamma delta varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(),
+))
+_GREEK.update(zip(
+    "ΓΔΘΛΞΠΣΥΦΨΩ∆Ω",  # the last two: increment sign and ohm sign, typed for Δ and Ω
+    "Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega Delta Omega".split(),
+))
+_MATH = {
+    "−": "-", "≤": r"\leq", "≥": r"\geq", "≈": r"\approx", "≠": r"\neq", "∞": r"\infty",
+    "√": r"\surd", "∂": r"\partial", "∼": r"\sim", "∓": r"\mp", "∝": r"\propto", "∈": r"\in",
+    "⋅": r"\cdot", "≪": r"\ll", "≫": r"\gg", "⇒": r"\Rightarrow", "⇔": r"\Leftrightarrow",
+    "′": "'", "″": "''",
+}
+_LATEX_ESCAPES = str.maketrans({
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+    "\n": r"\newline ",
+    " ": r"\,",  # thin space
+    " ": r"\,",  # narrow no-break space
+    "​": "",  # zero-width space
+    **{char: rf"\ensuremath{{\{name}}}" for char, name in _GREEK.items()},
+    **{char: rf"\ensuremath{{{tex}}}" for char, tex in _MATH.items()},
+    **{char: rf"\textsuperscript{{{plain}}}" for char, plain in zip("⁰⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ", "0456789+-=()n")},
+    **{char: rf"\textsubscript{{{plain}}}" for char, plain in zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎", "0123456789+-=()")},
+})
 
 
 def escape_latex(text: str) -> str:
-    text = text or ""
-    for char, replacement in _LATEX_REPLACEMENTS:
-        text = text.replace(char, replacement)
-    return text.replace("\n", r"\newline ")
+    return (text or "").translate(_LATEX_ESCAPES)
 
 
 # Digits are invalid in TeX macro names; same translation SPRINT's
@@ -312,7 +338,9 @@ def export_latex_snippet(
 # uvie colours per shared/template/colours.tex — embedded so the standalone
 # preview compiles without the shared template.
 _STANDALONE_PREAMBLE = r"""\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
+\usepackage{textcomp}
 \usepackage[margin=2.2cm]{geometry}
 \usepackage{longtable}
 \usepackage{array}

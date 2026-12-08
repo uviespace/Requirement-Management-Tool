@@ -5,9 +5,12 @@ missing from a delivered PDF, with no warning anywhere in the build log. One
 half checks that a target's quoting contract is a tested property rather than an
 assumption; the other that no row can leave the scope without being somewhere.
 """
+import shutil
+import subprocess
+
 import pytest
 
-from rm_sprint.services.exporter import ExportBlocked, account_export, export_csv
+from rm_sprint.services.exporter import ExportBlocked, account_export, escape_latex, export_csv
 from rm_sprint.services.render_profiles import (
     CSVSIMPLE,
     PROFILES,
@@ -164,3 +167,57 @@ def test_exports_live_on_their_own_view_not_the_overview(client, chain):
         assert f"/export/csv?document_id={doc.id}" in export
         assert f"/export/tex?document_id={doc.id}" in export
     assert "/export/trace.csv" in export
+
+
+# ------------------------------------------------------ LaTeX escaping
+
+
+def test_escape_latex_does_not_escape_its_own_output():
+    """The backslash became a macro that itself contains braces, and the brace
+    pass then escaped those: ``C:\\data`` came out as ``C:\\textbackslash\\{\\}data``,
+    which typesets as "C:\\{}data"."""
+    assert escape_latex("C:\\data") == r"C:\textbackslash{}data"
+    assert escape_latex(r"\{") == r"\textbackslash{}\{"
+    assert escape_latex("a & b % c $ d # e _ f ^ g ~ h") == (
+        r"a \& b \% c \$ d \# e \_ f \textasciicircum{} g \textasciitilde{} h"
+    )
+    assert escape_latex("two\nlines") == r"two\newline lines"
+    assert escape_latex(None) == ""
+
+
+@pytest.mark.parametrize(
+    "char, latex",
+    [
+        ("Ω", r"\ensuremath{\Omega}"),
+        ("μ", r"\ensuremath{\mu}"),
+        ("⁻", r"\textsuperscript{-}"),
+        ("₂", r"\textsubscript{2}"),
+        ("≤", r"\ensuremath{\leq}"),
+        ("−", r"\ensuremath{-}"),
+    ],
+)
+def test_escape_latex_maps_characters_pdflatex_has_no_setup_for(char, latex):
+    assert escape_latex(f"1{char}2") == f"1{latex}2"
+
+
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex is not installed")
+def test_standalone_latex_compiles_with_units_and_a_backslash(db, chain, tmp_path):
+    """The preview is only useful if it compiles: ⁻ Ω µ ° and a path with a
+    backslash all used to stop pdflatex."""
+    from rm_sprint.services.exporter import export_latex_standalone
+
+    chain["mid"].definition = "Input 50 Ω, 3 µA, 10⁻³ K⁻¹, 85 °C, ≤ 5 %, path C:\\data\\{x}_y & z"
+    chain["mid"].title = "Ω µ ⁻ ° ± × ≥"
+    db.commit()
+    documents = list(chain["docs"].values())
+    reqs = (chain["top"], chain["mid"], chain["leaf"])
+    by_doc = {d.id: [r for r in reqs if r.document_id == d.id] for d in documents}
+    source = tmp_path / "standalone.tex"
+    source.write_text(export_latex_standalone(chain["project"], documents, by_doc), encoding="utf-8")
+
+    done = subprocess.run(
+        ["pdflatex", "-interaction=nonstopmode", "-halt-on-error", source.name],
+        cwd=tmp_path, capture_output=True, text=True, timeout=120,
+    )
+    assert done.returncode == 0, done.stdout[-2000:]
+    assert (tmp_path / "standalone.pdf").exists()
