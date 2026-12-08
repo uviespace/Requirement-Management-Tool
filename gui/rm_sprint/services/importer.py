@@ -162,8 +162,9 @@ class Inspection:
     auto_mapping: dict  # source -> target (RM automatic)
     unmapped: list  # source columns needing a user decision
     targets: list  # the 18 RM target columns
-    collisions: list = field(default_factory=list)  # (target, [source columns]) — only one survives
+    collisions: list = field(default_factory=list)  # (target, [source columns]) — only one can fill it
     samples: dict = field(default_factory=dict)  # source column -> a few real values, PDF only
+    defaults: dict = field(default_factory=dict)  # colliding column -> preselected target or "skip"
 
 
 def _auto_target(lib, column: str) -> str:
@@ -196,6 +197,28 @@ def _mapping_collisions(mapping: dict) -> list:
     return [(target, sources) for target, sources in sorted(by_target.items()) if len(sources) > 1]
 
 
+def _split_mapping(lib, columns: list) -> dict:
+    """auto_mapping / unmapped / collisions / defaults for the mapping screen.
+
+    Columns that map automatically to the same target (``ID`` and ``Object
+    Identifier``, ``Status`` and ``Compliance``) leave the automatic mapping
+    and need a choice: the first keeps the target by default, the others
+    default to skip — the user can change either before the import runs.
+    """
+    auto_mapping = {col: _auto_target(lib, col) for col in columns}
+    collisions = _mapping_collisions(auto_mapping)
+    defaults = {}
+    for target, sources in collisions:
+        for i, src in enumerate(sources):
+            defaults[src] = "skip" if i else target
+    return {
+        "auto_mapping": {c: t for c, t in auto_mapping.items() if t and c not in defaults},
+        "unmapped": [c for c, t in auto_mapping.items() if not t or c in defaults],
+        "collisions": collisions,
+        "defaults": defaults,
+    }
+
+
 def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
     import pandas as pd
 
@@ -216,14 +239,6 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
 
     # mirror RM's _standardize_columns
     columns = [str(c).strip().lower().replace('"', "") for c in df.columns]
-    auto_mapping, unmapped = {}, []
-    for col in columns:
-        target = _auto_target(lib, col)
-        if target:
-            auto_mapping[col] = target
-        else:
-            unmapped.append(col)
-
     return Inspection(
         stored_path=str(path),
         filename=path.name,
@@ -231,10 +246,8 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
         sheet_names=sheets,
         sheet_name=selected,
         columns=columns,
-        auto_mapping=auto_mapping,
-        unmapped=unmapped,
-        collisions=_mapping_collisions(auto_mapping),
         targets=lib.COLUMNS,
+        **_split_mapping(lib, columns),
     )
 
 
@@ -248,14 +261,6 @@ def inspect_pdf(path: Path, pdf_settings: dict) -> Inspection:
 
     lib = rm()
     columns, rows = pdf_extract_rows(path, pdf_settings)
-
-    auto_mapping, unmapped = {}, []
-    for col in columns:
-        target = _auto_target(lib, col)
-        if target:
-            auto_mapping[col] = target
-        else:
-            unmapped.append(col)
 
     # A PDF's raw column "name" is really just whatever the table's cell
     # detector split off — see services/pdf_extract.py's _join_wrapped for one
@@ -274,11 +279,9 @@ def inspect_pdf(path: Path, pdf_settings: dict) -> Inspection:
         sheet_names=[],
         sheet_name=None,
         columns=columns,
-        auto_mapping=auto_mapping,
-        unmapped=unmapped,
-        collisions=_mapping_collisions(auto_mapping),
         samples=samples,
         targets=lib.COLUMNS,
+        **_split_mapping(lib, columns),
     )
 
 
@@ -332,6 +335,15 @@ class ImportSummary:
     reasons: dict = field(default_factory=dict)
 
 
+def _refuse_collisions(mapping: dict) -> None:
+    clashes = _mapping_collisions(mapping)
+    if clashes:
+        raise ValueError(
+            "; ".join(f"columns {', '.join(srcs)} all map to {target}" for target, srcs in clashes)
+            + " — map one of them there and skip or re-map the others. Nothing was changed."
+        )
+
+
 def run_import(
     db: Session,
     project: Project,
@@ -369,6 +381,7 @@ def run_import(
             if target and target != "skip":
                 mapping[column] = target
 
+        _refuse_collisions(mapping)
         rows = [
             {target: row.get(src, "") for src, target in mapping.items()}
             for row in extracted
@@ -391,6 +404,8 @@ def run_import(
             target = (column_mappings or {}).get(column) or _auto_target(lib, column)
             if target:
                 overrides[column] = target
+        # Left to RM, a second column for one target would be a terminal prompt.
+        _refuse_collisions(overrides)
 
         with corrected_column_mapping(overrides), non_interactive(), source_text_kept():
             processor = lib.ExcelProcessor(cache)

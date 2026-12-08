@@ -559,3 +559,64 @@ def test_a_control_character_in_compliance_is_kept_and_listed(db, tmp_path):
     importer.run_import(db, project, doc, stored)
     assert db.query(Requirement).filter_by(req_key="K-1").one().compliance == "C\x07"
     assert [v.raw for v in special_char_values(db, project)] == ["C\x07"]
+
+
+# ----------------------------- 4b item 2: columns that map to the same field
+
+COLLIDING_CSV = (
+    "ID;Object Identifier;Status;Compliance;Parent ID;Source;Text\n"
+    "C-1;OBJ-1;C;NC;P-1;doc A;The first.\n"
+)
+
+
+@pytest.fixture
+def colliding(db, tmp_path):
+    project, doc = _project_doc(db, code="COL")
+    stored = importer.save_upload(project, "col.csv", COLLIDING_CSV.encode())
+    db.commit()
+    return project, doc, stored
+
+
+def test_colliding_columns_need_a_choice_with_a_default(colliding):
+    inspection = importer.inspect_file(colliding[2])
+    assert inspection.collisions == [
+        ("Compliance", ["status", "compliance"]),
+        ("ParentID", ["parent id", "source"]),
+        ("RequirementID", ["id", "object identifier"]),
+    ]
+    for _, sources in inspection.collisions:
+        assert all(src in inspection.unmapped and src not in inspection.auto_mapping for src in sources)
+    assert inspection.defaults == {
+        "status": "Compliance", "compliance": "skip", "parent id": "ParentID",
+        "source": "skip", "id": "RequirementID", "object identifier": "skip",
+    }
+
+
+def test_the_mapping_form_preselects_the_default_and_the_import_runs(client, db, colliding):
+    project, doc, stored = colliding
+    html = client.post(f"/projects/{project.slug}/import/inspect",
+                       data={"stored_path": str(stored)}).text
+    assert '<option value="RequirementID" selected>' in html
+    # the user moves Object Identifier to Notes instead of skipping it
+    choices = {"id": "RequirementID", "object identifier": "Notes", "status": "skip",
+               "compliance": "Compliance", "parent id": "ParentID", "source": "skip"}
+    response = client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "src_cols": list(choices), "target_cols": list(choices.values()),
+    })
+    assert response.status_code == 200
+    req = db.query(Requirement).filter_by(req_key="C-1").one()
+    assert (req.notes, req.compliance, req.parent_refs) == ("OBJ-1", "NC", "P-1")
+
+
+@pytest.mark.rm
+def test_an_unresolved_collision_is_refused_without_a_cli_prompt(client, db, colliding):
+    project, doc, stored = colliding
+    response = client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "src_cols": ["id", "object identifier"], "target_cols": ["RequirementID", "RequirementID"],
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert "RequirementID" in location and "Enter" not in location and "skip" in location
+    assert db.query(Requirement).count() == 0

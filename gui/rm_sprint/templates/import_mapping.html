@@ -51,8 +51,8 @@
 
           {% if inspection.collisions %}
           <div class="alert alert-warning py-2">
-            <strong>Two source columns want the same target — only one will survive.</strong>
-            Point one of them somewhere else, or skip it, or the other's values are lost.
+            <strong>Several source columns want the same target — only one can fill it.</strong>
+            The first is preselected below and the others skipped; point them elsewhere if their values matter.
             <ul class="mb-0 mt-1">
               {% for target, sources in inspection.collisions %}
               <li><strong>{{ target }}</strong> ←
@@ -74,7 +74,7 @@
              mapped fine is the reason to be here at all. #}
           {% set current = {} %}
           {% for src in inspection.columns %}
-            {% set _ = current.update({src: saved_mapping.get(src) or inspection.auto_mapping.get(src) or 'skip'}) %}
+            {% set _ = current.update({src: saved_mapping.get(src) or inspection.auto_mapping.get(src) or inspection.defaults.get(src) or 'skip'}) %}
           {% endfor %}
           {% set id_source = (current.items() | selectattr('1', 'equalto', 'RequirementID') | map(attribute='0') | list | first) or '' %}
           <input type="hidden" name="orig_id_source" value="{{ id_source }}">
@@ -133,13 +133,15 @@
           {% endif %}
 
           {% if inspection.unmapped %}
-          <h6 class="mt-3">Unmapped columns — choose a target or skip</h6>
+          <h6 class="mt-3">Columns to map — choose a target or skip</h6>
           <table class="table table-sm w-auto">
             <tbody>
               {% for src in inspection.unmapped %}
+              {% set chosen = inspection.defaults.get(src, 'skip') %}
               <tr>
                 <td class="mono pe-3">
                   {{ src }}
+                  {% if src in inspection.defaults %}<span class="badge text-bg-warning">same target as another column</span>{% endif %}
                   {% if inspection.samples.get(src) %}
                   <div class="text-muted small">{% for v in inspection.samples[src] %}"{{ v[:60] }}"{% if not loop.last %}, {% endif %}{% endfor %}</div>
                   {% endif %}
@@ -147,9 +149,9 @@
                 <td>
                   <input type="hidden" name="src_cols" value="{{ src }}">
                   <select class="form-select form-select-sm" name="target_cols">
-                    <option value="skip" selected>— skip —</option>
+                    <option value="skip" {% if chosen == 'skip' %}selected{% endif %}>— skip —</option>
                     {% for tgt in inspection.targets %}
-                    <option value="{{ tgt }}">{{ tgt }}</option>
+                    <option value="{{ tgt }}" {% if chosen == tgt %}selected{% endif %}>{{ tgt }}</option>
                     {% endfor %}
                   </select>
                 </td>

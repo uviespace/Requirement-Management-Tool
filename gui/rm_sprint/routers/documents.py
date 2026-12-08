@@ -374,9 +374,13 @@ def import_run(
             original_filename=original_filename,
             pdf_settings=pdf_settings or None,
         )
-    except InteractiveInputRequired as exc:
-        db.rollback()
-        return redirect(f"/projects/{project.slug}/import", err=str(exc))
+    except InteractiveInputRequired:
+        db.rollback()  # never the library's terminal prompt: it means nothing here
+        return redirect(
+            f"/projects/{project.slug}/import",
+            err="The import needs a choice the mapping screen did not provide — check the sheet "
+            "and the column mapping. Nothing was changed.",
+        )
     except Exception as exc:  # surface RM parsing errors to the user
         db.rollback()
         return redirect(f"/projects/{project.slug}/import", err=f"Import failed: {exc}")
