@@ -348,3 +348,65 @@ def test_changing_a_level_rebuilds_the_same_level_flags(client, db, seed_project
                 data={"label": top.label, "hierarchy_level": "1"})
     db.expire_all()
     assert db.query(RequirementLink).one().same_level
+
+
+# ------------------------------------------------------ 2.9 the 500s
+
+@pytest.fixture
+def stored_pdf(db, tmp_path):
+    project, _ = _project_doc(db)
+    db.commit()
+    pdf = _keyword_pdf(tmp_path, ["ID : P-1", "Compliance Comment : done"])
+    return project, importer.save_upload(project, "doc.pdf", pdf.read_bytes())
+
+
+def test_a_broken_pattern_is_reported_not_a_500(client, stored_pdf):
+    project, stored = stored_pdf
+    response = client.post(f"/projects/{project.slug}/import/pdf-preview", data={
+        "stored_path": str(stored), "scheme": "keyword_line", "start_pattern": "(",
+    })
+    assert response.status_code == 200
+    assert "alert-danger" in response.text
+
+
+def test_a_damaged_pdf_is_reported_not_a_500(client, db):
+    project, _ = _project_doc(db)
+    db.commit()
+    response = client.post(f"/projects/{project.slug}/import/inspect",
+                           files={"file": ("x.pdf", b"not a pdf", "application/pdf")},
+                           follow_redirects=False)
+    assert response.status_code == 303
+    assert "err=" in response.headers["location"]
+
+
+@pytest.mark.parametrize("page, dpi, status", [
+    (0, 40, 200),
+    (1, 40, 404),  # one page only
+    (-1, 40, 422),
+    (0, 100000, 422),  # a 100000 dpi render is a memory bomb
+])
+def test_pdf_page_answers_bad_requests_as_such(client, stored_pdf, page, dpi, status):
+    project, stored = stored_pdf
+    response = client.get(f"/projects/{project.slug}/import/pdf-page",
+                          params={"stored_path": str(stored), "page": page, "dpi": dpi})
+    assert response.status_code == status
+
+
+def test_pdf_page_outside_the_uploads_is_not_found(client, stored_pdf):
+    project, _ = stored_pdf
+    response = client.get(f"/projects/{project.slug}/import/pdf-page",
+                          params={"stored_path": "/etc/passwd", "page": 0})
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("route", ["documents", "documents/{doc}/settings", "import/run"])
+def test_a_non_integer_level_is_a_client_error(client, db, route):
+    project, doc = _project_doc(db)
+    db.commit()
+    stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
+    response = client.post(
+        f"/projects/{project.slug}/{route.format(doc=doc.id)}",
+        data={"label": "L2", "hierarchy_level": "one", "stored_path": str(stored)},
+        follow_redirects=False,
+    )
+    assert response.status_code == 422

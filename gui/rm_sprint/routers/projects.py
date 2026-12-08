@@ -108,7 +108,7 @@ def create_document(
     title: str = Form(""),
     doc_code: str = Form(""),
     revision: str = Form(""),
-    hierarchy_level: str = Form(""),
+    hierarchy_level: int | None = Form(None),
     source_kind: str = Form("internal"),
 ):
     """Create an empty document (e.g. to establish internal requirements manually)."""
@@ -124,7 +124,7 @@ def create_document(
         title=title.strip(),
         doc_code=doc_code.strip(),
         revision=revision.strip(),
-        hierarchy_level=int(hierarchy_level) if hierarchy_level.strip() else None,
+        hierarchy_level=hierarchy_level,
         source_kind=source_kind,
     )
     db.add(document)
