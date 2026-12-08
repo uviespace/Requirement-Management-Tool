@@ -80,6 +80,8 @@ class RequirementsTracer:
 
         for entry in entries:
             req = entry["requirement"]
+            if self.all_requirements[req.requirement_id]["Requirement"] is not req:
+                continue  # duplicate ID, not added by add_source
             self._add_relationship(req.parent_id, req.requirement_id, entry["deleted"])
 
     def trace(self) -> Dict[str, Dict[str, Dict[int, str]]]:

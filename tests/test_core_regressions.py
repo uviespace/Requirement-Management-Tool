@@ -199,6 +199,10 @@ def test_1_11_duplicate_requirement_id_keeps_the_first_and_warns(caplog):
     assert tracer.all_requirements["R-1"]["Requirement"].parent_id == ""
     assert "R-1" in caplog.text
 
+    # An extra-link duplicate does not lend its parents to the kept requirement
+    tracer = _tracer({"L0": [("R-1", "")]}, extra=_entries("X", [("R-1", "P-9")]))
+    assert tracer.trace()["L0"]["R-1"] == {}
+
 
 _HASH_SEED_SCRIPT = """
 import sys
