@@ -374,7 +374,8 @@ def import_run(
             id_template=id_template.strip() or None,
             original_filename=original_filename,
             pdf_settings=pdf_settings or None,
-            confirm_removals=confirm_removals == "1",
+            # the re-map form's acknowledgement already accepts replacing them all
+            confirm_removals="1" in (confirm_removals, id_change_ack),
         )
     except importer.RemovalsNeedConfirmation as exc:
         db.rollback()  # nothing changes until the user confirms
