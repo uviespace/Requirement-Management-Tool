@@ -399,6 +399,16 @@ def test_pdf_page_outside_the_uploads_is_not_found(client, stored_pdf):
     assert response.status_code == 404
 
 
+def test_edit_form_cleans_short_values(client, db, v2_req):
+    """The row "clean_short_value": inline save, create form and importer tidy
+    Compliance/Applicability; the edit form stored the raw cell."""
+    project, _, req = v2_req
+    client.post(f"/projects/{project.slug}/requirements/{req.id}",
+                data={"compliance": "N\r\nC​", "subsys_applicability": "GNC\nASW"})
+    db.refresh(req)
+    assert (req.compliance, req.subsys_applicability) == ("N C", "GNC ASW")
+
+
 @pytest.mark.parametrize("route", ["documents", "documents/{doc}/settings", "import/run"])
 def test_a_non_integer_level_is_a_client_error(client, db, route):
     project, doc = _project_doc(db)

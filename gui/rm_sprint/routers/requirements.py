@@ -515,6 +515,8 @@ async def requirement_update(
         if col == "RequirementID" or attr not in form:
             continue
         new_value = str(form.get(attr, ""))
+        if col in SHORT_VALUE_COLUMNS:
+            new_value = clean_short_value(new_value)
         old_value = getattr(req, attr) or ""
         if new_value != old_value:
             record_change(db, req, col, old_value, new_value, source="manual", note=note)
