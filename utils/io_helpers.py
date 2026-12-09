@@ -55,12 +55,14 @@ def csvsimple_rows(text: str, sep: str = ";") -> list:
     return rows
 
 
-def _read_csvsimple(path) -> pd.DataFrame:
+def _read_csvsimple(path, nrows=None) -> pd.DataFrame:
     raw = Path(path).read_bytes()
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("cp1252")
+    if nrows == 0:  # the header only: its first non-empty line
+        text = next((line for line in text.splitlines() if line), "")
     rows = csvsimple_rows(text)
     if not rows:
         raise ValueError(f"{Path(path).name} is empty")
@@ -101,7 +103,7 @@ def write_xlsx(df: pd.DataFrame, path, **kwargs) -> None:
     df.apply(lambda column: column.map(escape_cell)).to_excel(path, **kwargs)
 
 
-def read_table(path, sheet_name=None) -> pd.DataFrame:
+def read_table(path, sheet_name=None, nrows=None) -> pd.DataFrame:
     """Read a CSV/TSV file or one Excel sheet with every cell as text.
 
     Only truly empty cells become "": "1001" stays "1001" (not 1001.0), and
@@ -110,14 +112,15 @@ def read_table(path, sheet_name=None) -> pd.DataFrame:
     characters ``write_xlsx`` escapes. CSV delimiters are
     sniffed; the encoding is UTF-8 (with or without BOM), else cp1252. A
     ``.csv_SEMICOLON`` file is read as csvsimple (see ``csvsimple_rows``).
+    ``nrows=0`` reads the header only.
     """
     suffix = Path(path).suffix.lower()
     if suffix in EXCEL_EXTS:
-        df = pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False)
+        df = pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False, nrows=nrows)
         return df.apply(lambda column: column.map(_unescape_cell))
     if suffix == ".csv_semicolon":
-        return _read_csvsimple(path)
-    kwargs = dict(sep=sniff_delimiter(path), dtype=str, keep_default_na=False)
+        return _read_csvsimple(path, nrows)
+    kwargs = dict(sep=sniff_delimiter(path), dtype=str, keep_default_na=False, nrows=nrows)
     try:
         return pd.read_csv(path, encoding="utf-8-sig", **kwargs)
     except UnicodeDecodeError:

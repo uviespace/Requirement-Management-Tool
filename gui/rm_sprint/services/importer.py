@@ -220,9 +220,9 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
             sheets = [str(s) for s in xls.sheet_names]
             selected = sheet_name if sheet_name in sheets else sheets[0]
             df = pd.read_excel(xls, sheet_name=selected, nrows=0)
-    else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces)
+    else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces), header only
         sheets, selected = [], None
-        df = lib.read_table(path)
+        df = lib.read_table(path, nrows=0)
 
     # mirror RM's _standardize_columns
     columns = [str(c).strip().lower().replace('"', "") for c in df.columns]

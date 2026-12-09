@@ -342,6 +342,7 @@ def import_run(
     # matching, is marked deleted, and its links and annotations are orphaned.
     # The form states the count and asks for an acknowledgement; enforcing it
     # here rather than in a dialog means a stale or scripted post can't skip it.
+    identity_changed = False
     if orig_id_source or orig_id_template:
         new_id_source = next(
             (src for src, tgt in zip(src_cols, target_cols) if tgt == "RequirementID"), ""
@@ -376,8 +377,9 @@ def import_run(
             id_template=id_template.strip() or None,
             original_filename=original_filename,
             pdf_settings=pdf_settings or None,
-            # the re-map form's acknowledgement already accepts replacing them all
-            confirm_removals="1" in (confirm_removals, id_change_ack),
+            # acknowledging a changed ID mapping already accepts replacing them all;
+            # the tick alone, with the mapping unchanged, accepts nothing
+            confirm_removals=confirm_removals == "1" or (identity_changed and id_change_ack == "1"),
         )
     except importer.RemovalsNeedConfirmation as exc:
         db.rollback()  # nothing changes until the user confirms

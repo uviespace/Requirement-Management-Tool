@@ -4,6 +4,7 @@ One test (or a small group) per row, named after what broke. Each failed
 before its fix.
 """
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -704,3 +705,91 @@ def test_an_update_deleting_most_requirements_asks_first(client, db, tmp_path):
     assert done.status_code == 200
     db.expire_all()
     assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 1
+
+
+# ------------------------------------------- Task 5: import guards and costs
+
+@pytest.mark.rm
+def test_the_id_change_tick_alone_does_not_confirm_a_mass_deletion(client, db, tmp_path):
+    """The re-map form's acknowledgement accepts replacing every requirement
+    when the RequirementID mapping changes; sent with the mapping unchanged
+    (a stale tick, a scripted post) it must not skip the deletion question."""
+    project, doc = _project_doc(db, code="ACK")
+    importer.run_import(db, project, doc, importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes()))
+    db.commit()
+    partial = tmp_path / "partial.csv"
+    partial.write_text("RequirementID;ParentID;Title\nM-001;Created;First\n", encoding="utf-8")
+    asked = client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(importer.save_upload(project, "partial.csv", partial.read_bytes())),
+        "doc_mode": str(doc.id), "orig_id_source": "requirementid", "orig_id_template": "",
+        "id_change_ack": "1", "src_cols": ["requirementid"], "target_cols": ["RequirementID"],
+    })
+    assert asked.status_code == 200 and "3 of 4" in asked.text
+    db.expire_all()
+    assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 4
+
+
+@pytest.mark.rm
+def test_a_remap_onto_colliding_columns_is_refused_and_changes_nothing(client, db, colliding):
+    project, doc, stored = colliding
+    choices = {"id": "RequirementID", "object identifier": "skip", "status": "skip",
+               "compliance": "Compliance", "parent id": "ParentID", "source": "skip"}
+    client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "src_cols": list(choices), "target_cols": list(choices.values()),
+    })
+    db.expire_all()
+    saved = db.get(Document, doc.id).column_mappings
+    assert client.get(f"/projects/{project.slug}/documents/{doc.id}/remap").status_code == 200
+
+    remapped = {**choices, "status": "Compliance"}  # two columns onto Compliance
+    response = client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "orig_id_source": "id", "orig_id_template": "",
+        "src_cols": list(remapped), "target_cols": list(remapped.values()),
+    }, follow_redirects=False)
+    assert response.status_code == 303
+    assert "status, compliance all map to Compliance" in unquote(response.headers["location"])
+    db.expire_all()
+    assert db.get(Document, doc.id).column_mappings == saved
+    assert db.query(Requirement).filter_by(req_key="C-1").one().compliance == "NC"
+
+
+def test_an_interactive_prompt_never_reaches_the_page(client, db, monkeypatch):
+    """The library's terminal prompt means nothing in the browser and may quote
+    the file's own column names: the message says what to check instead."""
+    from rm_sprint.rm_bridge import InteractiveInputRequired
+
+    project, doc = _project_doc(db, code="ASK")
+    stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
+    db.commit()
+
+    def prompt(*args, **kwargs):
+        raise InteractiveInputRequired("Enter column number for 'SECRET-PROMPT-TEXT': ")
+
+    monkeypatch.setattr(importer, "run_import", prompt)
+    response = client.post(f"/projects/{project.slug}/import/run",
+                           data={"stored_path": str(stored), "doc_mode": str(doc.id)}, follow_redirects=False)
+    assert response.status_code == 303
+    location = unquote(response.headers["location"])
+    assert "column mapping" in location and "SECRET-PROMPT-TEXT" not in location and "Enter" not in location
+
+
+@pytest.mark.rm
+def test_an_import_parses_the_csv_once(db, monkeypatch):
+    """inspect_file only needs the header; the processor reads the rows."""
+    import pandas as pd
+
+    project, doc = _project_doc(db, code="ONE")
+    stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
+    whole_reads, read_csv = [], pd.read_csv
+
+    def counting(*args, **kwargs):
+        if kwargs.get("nrows") is None:
+            whole_reads.append(args[0])
+        return read_csv(*args, **kwargs)
+
+    monkeypatch.setattr(pd, "read_csv", counting)
+    importer.run_import(db, project, doc, stored)
+    assert len(whole_reads) == 1
+    assert db.query(Requirement).filter_by(document_id=doc.id).count() == 4
