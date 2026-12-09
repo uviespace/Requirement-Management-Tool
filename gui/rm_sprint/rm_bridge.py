@@ -53,7 +53,7 @@ def rm() -> types.SimpleNamespace:
         _ensure_rm_on_path()
         from processors import ExcelProcessor, pdf_extract
         from utils import COLUMN_MAPPING, COLUMNS, FileCache
-        from utils.io_helpers import csvsimple_rows, read_table
+        from utils.io_helpers import csvsimple_rows, escape_cell, read_table
         from utils.tracer.loader import (
             has_special_chars,
             is_marked_deleted,
@@ -71,6 +71,7 @@ def rm() -> types.SimpleNamespace:
             COLUMN_MAPPING=dict(COLUMN_MAPPING),
             csvsimple_rows=csvsimple_rows,
             read_table=read_table,
+            escape_cell=escape_cell,  # a control character as xlsx can hold it, _xHHHH_
             # the rules CLI and GUI share: RequirementID and ParentID tokens,
             # matching, ID shape, the deleted marker, special characters
             requirement_ids=requirement_ids,

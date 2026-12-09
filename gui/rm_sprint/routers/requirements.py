@@ -1,8 +1,5 @@
-from dataclasses import dataclass
-
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -15,17 +12,18 @@ from ..models import (
     RequirementLink,
 )
 from ..services.changes import record_change
-from ..services.rules import enforce_applicability, is_not_applicable
+from ..services.rules import enforce_applicability
 from ..services.importer import (
     SHORT_VALUE_COLUMNS,
     clean_short_value,
-    has_origin_marker,
     rebuild_links,
 )
 from ..services.supersession import lost_parent_refs, superseded_comparison
+from ..services.requirements_table import TABLE_COLUMNS, document_requirement_rows
 from ..services.tracing import (
+    DECISION_LABELS,
+    RESOLUTION_LABELS,
     build_flowdown,
-    compute_orphaned,
     compute_traced_values,
     external_parent_review,
     flowdown_resolution,
@@ -33,73 +31,12 @@ from ..services.tracing import (
     same_level_parent_refs,
     special_char_values,
 )
-from ..web import get_project_or_404, redirect, templates, wants_json
+from ..web import get_project_or_404, project_row, redirect, templates, wants_json
 
 router = APIRouter()
 
 # Fields rendered as textarea in the edit form; the rest are single-line inputs
 _TEXTAREA_COLS = {"Definition", "Notes", "Remarks", "ComplianceNotes", "VerificationNotes", "UpdatesMade"}
-
-
-@dataclass(frozen=True)
-class Column:
-    """One column of the requirements table.
-
-    The single source of truth for the header, the body cells, the width
-    defaults and the show/hide chooser, so those four can't drift apart.
-
-    Every column is always rendered: which ones you actually see is a client-side
-    preference stored per project, which is why the table carries no <colgroup> —
-    widths sit on the <th> (fixed layout reads them the same way) so hiding a
-    column is a plain class toggle that can't desynchronise from the rows.
-    """
-
-    key: str  # stable id — used in the chooser and in the saved width/visibility state
-    label: str
-    kind: str  # how the cell renders: see the {% if %} ladder in requirements_table.html
-    width: str
-    attr: str = ""  # Requirement attribute this column reads
-    sort: str = ""  # sortable on this attribute when set
-    default: bool = True  # part of the default visible set
-
-
-# Widths sum to ~86.5rem for the default set, which fits a 1440px viewport
-# inside container-fluid px-4 without a horizontal scrollbar. Dragging a column
-# grows the table past that — the point of the fixed layout.
-TABLE_COLUMNS = [
-    Column("parents", "ParentID", "parents", "5.5rem"),
-    Column("req_key", "ID", "key", "7.5rem", attr="req_key", sort="req_key"),
-    Column("children", "Children", "children", "5.5rem"),
-    Column("title", "Title", "prose", "7.5rem", attr="title", sort="title"),
-    Column("definition", "Definition", "prose-edit", "12rem", attr="definition"),
-    Column("notes", "Notes", "prose-edit", "5rem", attr="notes"),
-    Column("subsys_applicability", "SubSys Appl.", "text", "5rem",
-           attr="subsys_applicability", sort="subsys_applicability"),
-    Column("applicability", "Applicability", "annotation", "7.5rem",
-           attr="applicability", sort="applicability"),
-    Column("down_applicability", "Appl. ↓", "traced", "4.5rem"),
-    Column("compliance", "Compliance", "annotation", "7rem",
-           attr="compliance", sort="compliance"),
-    Column("down_compliance", "Comp. ↓", "traced", "4.5rem"),
-    Column("compliance_notes", "Compliance Notes", "annotation", "7rem", attr="compliance_notes"),
-    Column("req_type", "Type", "text", "7rem", attr="req_type", sort="req_type", default=False),
-    Column("sub_type", "SubType", "text", "7rem", attr="sub_type", sort="sub_type", default=False),
-    Column("remarks", "Remarks", "prose", "12rem", attr="remarks", default=False),
-    Column("responsibility", "Responsibility", "text", "8rem",
-           attr="responsibility", sort="responsibility", default=False),
-    Column("verification", "Verification", "text", "7rem",
-           attr="verification", sort="verification", default=False),
-    Column("verification_notes", "VerificationNotes", "prose", "10rem",
-           attr="verification_notes", default=False),
-    Column("reference_document", "ReferenceDocument", "text", "9rem",
-           attr="reference_document", default=False),
-    Column("original_esa_identifier", "OriginalESAIdentifier", "text", "9rem",
-           attr="original_esa_identifier", default=False),
-    Column("updates_made", "UpdatesMade", "prose", "10rem", attr="updates_made", default=False),
-    Column("actions", "", "actions", "8rem"),
-]
-
-_SORTABLE = {c.sort: c for c in TABLE_COLUMNS if c.sort}
 
 
 def _form_fields(req: Requirement | None):
@@ -135,62 +72,6 @@ def _stale(req: Requirement, form) -> str:
     return f"{req.req_key} was saved elsewhere since (now v{req.version}) — reload it; nothing was saved"
 
 
-def _get_document(db: Session, project, document_id: int) -> Document | None:
-    document = db.get(Document, document_id)
-    if document is None or document.project_id != project.id:
-        return None
-    return document
-
-
-def _direct_links(db: Session, project, requirements: list[Requirement]) -> dict:
-    """For each requirement, its Direct Links: the immediate (one-hop) parent/child
-    Requirement rows, not the transitive flowdown chain (see services/tracing.py).
-
-    Lets the requirements table render clickable, expandable parent/child rows
-    inline so an imported document's auto-resolved links can be eyeballed against
-    the neighboring definitions. External (unresolved) parent keys are kept
-    verbatim since there's no requirement row to expand; this doesn't distinguish
-    a genuinely external reference from a broken/typo'd one.
-    """
-    ids = [r.id for r in requirements]
-    links = {
-        r.id: {
-            "parents": [],
-            "children": [],
-            "external_parents": [],
-            # "Created" in ParentID: originates here, so no parent is missing.
-            "origin": has_origin_marker(r.parent_refs),
-        }
-        for r in requirements
-    }
-    if not ids:
-        return links
-
-    req_links = (
-        db.query(RequirementLink)
-        .filter(RequirementLink.project_id == project.id)
-        .filter(or_(RequirementLink.child_id.in_(ids), RequirementLink.parent_id.in_(ids)))
-        .all()
-    )
-    related_ids = {rl.child_id for rl in req_links} | {rl.parent_id for rl in req_links if rl.parent_id}
-    related = {r.id: r for r in db.query(Requirement).filter(Requirement.id.in_(related_ids)).all()}
-
-    for rl in req_links:
-        if rl.child_id in links:
-            if rl.parent_id and rl.parent_id in related:
-                links[rl.child_id]["parents"].append(related[rl.parent_id])
-            elif not rl.resolved:
-                links[rl.child_id]["external_parents"].append(rl.parent_key)
-        if rl.parent_id in links and rl.child_id in related:
-            links[rl.parent_id]["children"].append(related[rl.child_id])
-
-    for entry in links.values():
-        entry["parents"].sort(key=lambda r: r.req_key)
-        entry["children"].sort(key=lambda r: r.req_key)
-        entry["external_parents"].sort()
-    return links
-
-
 @router.get("/projects/{project_slug}/documents/{document_id}/requirements")
 def document_requirements(
     project_slug: str,
@@ -204,44 +85,10 @@ def document_requirements(
     group: str = "",
 ):
     project = get_project_or_404(db, project_slug)
-    document = _get_document(db, project, document_id)
+    document = project_row(db, Document, document_id, project)
     if document is None:
         return redirect(f"/projects/{project.slug}", err="Unknown document")
-
-    # Every row of a superseded document is withdrawn: opening it on "active"
-    # would show an empty table.
-    status = status or ("all" if document.superseded_by_id else "active")
-    query = db.query(Requirement).filter_by(project_id=project.id, document_id=document.id)
-    if status in ("active", "deleted"):
-        query = query.filter(Requirement.status == status)
-    if q.strip():
-        needle = f"%{q.strip()}%"
-        query = query.filter(
-            or_(
-                Requirement.req_key.like(needle),
-                Requirement.title.like(needle),
-                Requirement.definition.like(needle),
-            )
-        )
-
-    # Sorting composes with the status/search filter rather than replacing it,
-    # so a review pass can be "the NC rows matching this search". req_key is the
-    # tiebreaker everywhere, so equal values keep the document's own order.
-    if sort not in _SORTABLE:
-        sort = "req_key"
-    descending = dir == "desc"
-    order = getattr(Requirement, sort)
-    query = query.order_by(order.desc() if descending else order.asc())
-    if sort != "req_key":
-        query = query.order_by(Requirement.req_key.asc())
-    requirements = query.all()
-    # Shared across compute_traced_values and compute_orphaned so the project's
-    # requirements/links are loaded once instead of once per function.
-    all_reqs = db.query(Requirement).filter_by(project_id=project.id).all()
-    resolved_links = db.query(RequirementLink).filter_by(project_id=project.id, resolved=True).all()
-    traced = compute_traced_values(db, project, reqs=all_reqs, links=resolved_links)
-    links = _direct_links(db, project, requirements)
-    orphaned = compute_orphaned(db, project, reqs=all_reqs, links=resolved_links)
+    rows = document_requirement_rows(db, project, document, status, q, sort, dir, group)
 
     # External-parent badge state: the most abstract document's references are
     # unverifiable by definition; elsewhere they carry the review decision.
@@ -252,40 +99,25 @@ def document_requirements(
         for d in db.query(ParentKeyDecision).filter_by(project_id=project.id)
     }
 
-    # Grouped view: same rows, split into Applicable / Not Applicable per the
-    # Applicability Rule, so a reviewer can work through one bucket at a time
-    # instead of scanning a mixed list. A GET param, not a client-side
-    # reshuffle, so it composes with search/sort/status like the rest of the
-    # filter row and survives a reload.
-    grouped = group == "applicability"
-    req_groups = None
-    if grouped:
-        not_applicable = [r for r in requirements if is_not_applicable(r.applicability)]
-        skip = {r.id for r in not_applicable}
-        req_groups = [
-            ("Applicable", [r for r in requirements if r.id not in skip]),
-            ("Not applicable", not_applicable),
-        ]
-
     return templates.TemplateResponse(
         request=request,
         name="requirements_table.html",
         context={
             "project": project,
             "document": document,
-            "requirements": requirements,
-            "traced": traced,
-            "links": links,
-            "orphaned": orphaned,
+            "requirements": rows.requirements,
+            "traced": rows.traced,
+            "links": rows.links,
+            "orphaned": rows.orphaned,
             "top_doc": top_doc,
             "parent_decisions": parent_decisions,
             "filter_q": q,
-            "filter_status": status,
-            "grouped": grouped,
-            "req_groups": req_groups,
+            "filter_status": rows.status,
+            "grouped": rows.groups is not None,
+            "req_groups": rows.groups,
             "columns": TABLE_COLUMNS,
-            "sort": sort,
-            "sort_dir": "desc" if descending else "asc",
+            "sort": rows.sort,
+            "sort_dir": "desc" if rows.descending else "asc",
         },
     )
 
@@ -308,8 +140,8 @@ def requirement_row(
     show/hide state applies to the fragment without the server knowing it.
     """
     project = get_project_or_404(db, project_slug)
-    req = db.get(Requirement, requirement_id)
-    if req is None or req.project_id != project.id:
+    req = project_row(db, Requirement, requirement_id, project)
+    if req is None:
         return JSONResponse({"ok": False, "error": "Unknown requirement"}, status_code=404)
 
     # No traced values: an expanded row shows the requirement's own entries, not
@@ -359,8 +191,8 @@ async def requirement_inline_update(
     "not submitted" arrive identically and one of the two behaviours is lost.
     """
     project = get_project_or_404(db, project_slug)
-    req = db.get(Requirement, requirement_id)
-    if req is None or req.project_id != project.id:
+    req = project_row(db, Requirement, requirement_id, project)
+    if req is None:
         return _decision_failed(
             request, f"/projects/{project.slug}", "Unknown requirement"
         )
@@ -445,8 +277,8 @@ async def requirement_create(project_slug: str, request: Request, db: Session = 
             f"/projects/{project.slug}/requirements/new",
             err=f"Requirement '{req_key}' already exists in this project",
         )
-    document = db.get(Document, int(form.get("document_id", 0) or 0))
-    if document is None or document.project_id != project.id:
+    document = project_row(db, Document, form.get("document_id"), project)
+    if document is None:
         return redirect(f"/projects/{project.slug}/requirements/new", err="Please select a document")
 
     req = Requirement(project_id=project.id, document_id=document.id, req_key=req_key)
@@ -471,8 +303,8 @@ def requirement_edit_form(
     project_slug: str, requirement_id: int, request: Request, db: Session = Depends(get_db)
 ):
     project = get_project_or_404(db, project_slug)
-    req = db.get(Requirement, requirement_id)
-    if req is None or req.project_id != project.id:
+    req = project_row(db, Requirement, requirement_id, project)
+    if req is None:
         return redirect(f"/projects/{project.slug}", err="Unknown requirement")
     changes = (
         db.query(ChangeRecord)
@@ -500,8 +332,8 @@ async def requirement_update(
     project_slug: str, requirement_id: int, request: Request, db: Session = Depends(get_db)
 ):
     project = get_project_or_404(db, project_slug)
-    req = db.get(Requirement, requirement_id)
-    if req is None or req.project_id != project.id:
+    req = project_row(db, Requirement, requirement_id, project)
+    if req is None:
         return redirect(f"/projects/{project.slug}", err="Unknown requirement")
 
     form = await request.form()
@@ -619,7 +451,7 @@ def parent_key_decision(
     or every currently undecided key of a prefix group. Empty decision clears."""
     project = get_project_or_404(db, project_slug)
     back = f"/projects/{project.slug}/resolve"
-    if decision not in ("", "external", "missing_doc"):
+    if decision not in DECISION_LABELS:
         return _decision_failed(request, back, "Unknown decision")
     if not parent_key and not prefix:
         return _decision_failed(request, back, "No parent key given")
@@ -662,9 +494,8 @@ def parent_key_decision(
             row.decision, row.note = decision, note
     db.commit()
 
-    labels = {"": "back to review", "external": "legit external", "missing_doc": "document missing"}
     scope = parent_key or f"{len(targets)} reference(s) '{prefix}…'"
-    message = f"{scope}: {labels[decision]}"
+    message = f"{scope}: {DECISION_LABELS[decision]}"
     if wants_json(request):
         return JSONResponse(
             {"ok": True, "keys": targets, "decision": decision, "note": note, "message": message}
@@ -684,26 +515,25 @@ def requirement_resolution(
     """Record the flowdown-resolution decision for one requirement."""
     project = get_project_or_404(db, project_slug)
     back = f"/projects/{project.slug}/resolve"
-    req = db.get(Requirement, requirement_id)
-    if req is None or req.project_id != project.id:
+    req = project_row(db, Requirement, requirement_id, project)
+    if req is None:
         return _decision_failed(request, back, "Unknown requirement")
-    if resolution not in ("", "implement", "not_applicable"):
+    if resolution not in RESOLUTION_LABELS:
         return _decision_failed(request, back, "Unknown resolution")
 
     note = note.strip()
-    labels = {"": "open", "implement": "needs implementation", "not_applicable": "not applicable"}
     old = req.resolution or ""
     unchanged = resolution == old and note == (req.resolution_note or "")
     if not unchanged:
         record_change(
-            db, req, "Resolution", labels[old], labels[resolution], source="manual", note=note
+            db, req, "Resolution", RESOLUTION_LABELS[old], RESOLUTION_LABELS[resolution], source="manual", note=note
         )
         req.resolution = resolution
         req.resolution_note = note if resolution else ""
         req.version += 1
         db.commit()
 
-    message = "" if unchanged else f"{req.req_key}: {labels[resolution]}"
+    message = "" if unchanged else f"{req.req_key}: {RESOLUTION_LABELS[resolution]}"
     if wants_json(request):
         return JSONResponse(
             {

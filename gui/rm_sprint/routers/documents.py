@@ -18,7 +18,7 @@ from ..models import Document, Requirement
 from ..rm_bridge import InteractiveInputRequired, rm
 from ..services import importer, supersession
 from ..services.tracing import ordered_documents
-from ..web import get_project_or_404, redirect, templates
+from ..web import get_project_or_404, project_row, redirect, templates
 
 router = APIRouter()
 
@@ -327,8 +327,8 @@ def import_run(
         db.add(document)
         db.flush()
     else:
-        document = db.get(Document, int(doc_mode)) if doc_mode.isdigit() else None
-        if document is None or document.project_id != project.id:
+        document = project_row(db, Document, doc_mode, project)
+        if document is None:
             return redirect(f"/projects/{project.slug}/import", err="Unknown document selected")
         if revision.strip():
             document.revision = revision.strip()
@@ -417,8 +417,8 @@ def document_settings_form(
     project_slug: str, document_id: int, request: Request, db: Session = Depends(get_db)
 ):
     project = get_project_or_404(db, project_slug)
-    document = db.get(Document, document_id)
-    if document is None or document.project_id != project.id:
+    document = project_row(db, Document, document_id, project)
+    if document is None:
         return redirect(f"/projects/{project.slug}", err="Unknown document")
     return templates.TemplateResponse(
         request=request,
@@ -446,8 +446,8 @@ def document_remap_form(
     against the source rather than patched by hand row by row.
     """
     project = get_project_or_404(db, project_slug)
-    document = db.get(Document, document_id)
-    if document is None or document.project_id != project.id:
+    document = project_row(db, Document, document_id, project)
+    if document is None:
         return redirect(f"/projects/{project.slug}", err="Unknown document")
     if not document.stored_path:
         return redirect(
@@ -516,8 +516,8 @@ def document_settings_save(
     superseded_by: str = Form(""),
 ):
     project = get_project_or_404(db, project_slug)
-    document = db.get(Document, document_id)
-    if document is None or document.project_id != project.id:
+    document = project_row(db, Document, document_id, project)
+    if document is None:
         return redirect(f"/projects/{project.slug}", err="Unknown document")
     label = label.strip()
     if not label:
@@ -535,6 +535,9 @@ def document_settings_save(
             f"/projects/{project.slug}/documents/{document.id}/settings",
             err=f"Another document is already labelled '{label}'",
         )
+    successor = project_row(db, Document, superseded_by, project) if superseded_by.strip() else None
+    if superseded_by.strip() and successor is None:
+        return redirect(f"/projects/{project.slug}/documents/{document.id}/settings", err="Unknown successor document")
     document.label = label
     document.title = title.strip()
     document.doc_code = doc_code.strip()
@@ -542,7 +545,6 @@ def document_settings_save(
     relevelled = hierarchy_level != document.hierarchy_level
     document.hierarchy_level = hierarchy_level
     document.source_kind = source_kind
-    successor = db.get(Document, int(superseded_by)) if superseded_by.strip().isdigit() else None
     try:
         withdrawn = supersession.set_superseded(db, document, successor)
     except ValueError as exc:
@@ -564,8 +566,8 @@ def document_settings_save(
 @router.post("/projects/{project_slug}/documents/{document_id}/delete")
 def delete_document(project_slug: str, document_id: int, db: Session = Depends(get_db)):
     project = get_project_or_404(db, project_slug)
-    document = db.get(Document, document_id)
-    if document is None or document.project_id != project.id:
+    document = project_row(db, Document, document_id, project)
+    if document is None:
         return redirect(f"/projects/{project.slug}", err="Unknown document")
     label = document.label
     # What this document superseded has no successor any more.

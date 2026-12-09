@@ -270,6 +270,12 @@ class UnparsedRef:
     children: list = field(default_factory=list)  # requirements whose cell holds it
 
 
+# What a parent-key decision and a flowdown resolution read as on the Resolve
+# page, in its downloads, its messages and the change log.
+DECISION_LABELS = {"": "to review", "missing_doc": "document missing", "external": "legit external"}
+RESOLUTION_LABELS = {"": "to review", "implement": "needs implementation", "not_applicable": "not applicable"}
+
+
 @dataclass
 class ParentReview:
     top_documents: list  # most abstract level — parents unverifiable by definition

@@ -84,7 +84,7 @@ _XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _XML_ILLEGAL_ESCAPED = re.compile(r"_x00(0[0-8BCEFbcef]|1[0-9A-Fa-f])_")
 
 
-def _escape_cell(value):
+def escape_cell(value):
     if not isinstance(value, str):
         return value
     return _XML_ILLEGAL.sub(lambda m: f"_x{ord(m.group()):04X}_", value)
@@ -98,7 +98,7 @@ def _unescape_cell(value):
 
 def write_xlsx(df: pd.DataFrame, path, **kwargs) -> None:
     """``df.to_excel`` that writes the control characters xlsx cannot hold as _xHHHH_."""
-    df.apply(lambda column: column.map(_escape_cell)).to_excel(path, **kwargs)
+    df.apply(lambda column: column.map(escape_cell)).to_excel(path, **kwargs)
 
 
 def read_table(path, sheet_name=None) -> pd.DataFrame:

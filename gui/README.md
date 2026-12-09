@@ -210,6 +210,7 @@ gui/
 │   ├── services/
 │   │   ├── importer.py      # upload → inspect → RM processor → database sync with diffing
 │   │   ├── tracing.py       # flowdown trace, traced values, review lists for Resolve
+│   │   ├── requirements_table.py  # a document's requirements table: columns and rows (page and download)
 │   │   ├── vocabulary.py    # rollup rule and output vocabulary
 │   │   ├── rules.py         # consistency rules applied on every write
 │   │   ├── supersession.py  # superseded documents and lost parent references

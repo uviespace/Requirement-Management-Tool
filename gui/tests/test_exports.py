@@ -5,6 +5,7 @@ missing from a delivered PDF, with no warning anywhere in the build log. One
 half checks that a target's quoting contract is a tested property rather than an
 assumption; the other that no row can leave the scope without being somewhere.
 """
+import codecs
 import io
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 from rm_sprint.models import ChangeRecord, Document, Glossary, Project, Requirement
+from rm_sprint.rm_bridge import rm
 from rm_sprint.services import importer, table_exports
 from rm_sprint.services.exporter import ExportBlocked, account_export, escape_latex, export_csv
 from rm_sprint.services.supersession import set_superseded
@@ -174,8 +176,8 @@ def test_exports_live_on_their_own_view_not_the_overview(client, chain):
         assert f"/export/csv?document_id={doc.id}" in export
         assert f"/export/tex?document_id={doc.id}" in export
     for name in table_exports.PROJECT_WIDE:
-        assert f"/export/table/{name}.csv" in export
-        assert f"/export/table/{name}.xlsx" in export
+        assert export.count(f"/export/table/{name}.csv") == 1  # the trace among them, once
+        assert export.count(f"/export/table/{name}.xlsx") == 1
 
 
 # ------------------------------------------------------ LaTeX escaping
@@ -313,7 +315,8 @@ def _expected_rows(world):
 def _read(response, fmt):
     """The downloaded table as a list of rows of strings, header first."""
     if fmt == "csv":
-        return RFC4180.read_rows(response.text)
+        assert response.content.startswith(codecs.BOM_UTF8)  # so Excel reads it as UTF-8
+        return RFC4180.read_rows(response.content.decode("utf-8-sig"))
     sheet = load_workbook(io.BytesIO(response.content)).active
     return [["" if cell is None else str(cell) for cell in row] for row in sheet.iter_rows(values_only=True)]
 
@@ -430,16 +433,24 @@ def test_xlsx_has_a_bold_frozen_header_and_sensible_widths(client, world):
     assert widths[sheet[1].index(next(c for c in sheet[1] if c.value == "Definition"))] > widths[0]
 
 
-def test_xlsx_keeps_formula_looking_text_and_survives_control_characters(db, client, world):
+def test_formula_looking_text_stays_as_written_and_control_characters_survive(db, client, world, tmp_path):
     sys_id = world["docs"]["sys"].id
     reqs = {r.req_key: r for r in db.query(Requirement).filter_by(project_id=world["project"].id)}
     reqs["S-1"].definition = "=1+1"
     reqs["S-2"].definition = "bell\x07 and vertical\x0btab"
     db.commit()
-    sheet = load_workbook(io.BytesIO(_download(client, world, "requirements", "xlsx", f"document_id={sys_id}").content)).active
+    xlsx = _download(client, world, "requirements", "xlsx", f"document_id={sys_id}").content
+    sheet = load_workbook(io.BytesIO(xlsx)).active
     definitions = {row[1].value: row[4] for row in sheet.iter_rows(min_row=2)}  # ID -> Definition cell
     assert (definitions["S-1"].value, definitions["S-1"].data_type) == ("=1+1", "s")
-    assert definitions["S-2"].value == "bell and verticaltab"
+    # Written as the CLI writes them (_xHHHH_), so the CLI reads them back.
+    assert definitions["S-2"].value == "bell_x0007_ and vertical_x000B_tab"
+    (tmp_path / "t.xlsx").write_bytes(xlsx)
+    read_back = dict(zip(*(rm().read_table(tmp_path / "t.xlsx")[c] for c in ("ID", "Definition"))))
+    assert read_back["S-2"] == "bell\x07 and vertical\x0btab"
+    rows = _as_dicts(_read(_download(client, world, "requirements", "csv", f"document_id={sys_id}"), "csv"))
+    assert {r["ID"]: r["Definition"] for r in rows}["S-1"] == "=1+1"  # the Export page says so
+    assert "may read one starting with =, +, - or @ as a formula" in client.get(world["base"] + "/export").text
 
 
 def test_the_change_log_download_is_not_cut_off_where_the_page_is(db, client, world):
@@ -479,6 +490,9 @@ def test_unknown_tables_formats_and_documents_are_refused(client, chain):
     assert client.get(f"{base}/nope.csv").status_code == 404
     assert client.get(f"{base}/glossary.pdf").status_code == 404
     for url in (f"{base}/requirements.csv", f"{base}/requirements.csv?document_id=99999",
-                f"{base}/superseded.csv"):  # no document / no such document / nothing superseded
+                f"{base}/superseded.csv",  # no document / no such document / nothing superseded
+                f"{base}/requirements.csv?document_id=%C2%B2",  # "²".isdigit() is True
+                f"{base}/resolve-flowdown.csv?document_id={10 ** 30}",  # too large for SQLite
+                f"/projects/{chain['project'].slug}/export/csv?document_id={10 ** 30}"):
         refused = client.get(url, follow_redirects=False)
         assert refused.status_code == 303 and "err=" in refused.headers["location"], url
