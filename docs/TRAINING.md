@@ -1521,9 +1521,9 @@ The refreshed column holds, per requirement:
   INS-0012's parent SW-TM-003 is not loaded here (no ASW), so it is an
   external parent, not a warning.
 
-  Its last three lines are
+  It ends with these lines:
   `Column 'ReferenceId' of 'UVIE' refreshed from the trace: …/examples/output/uvie/UVIE_software_requirements_refreshed.csv_SEMICOLON`,
-  `WARNING  1 requirement(s) of 'UVIE' Untraced: R-MON-02/F2` and
+  `WARNING  1 requirement(s) of 'UVIE' Untraced: R-MON-02/F2`, `Done.` and, last,
   `Generated pipeline config: …/examples/output/uvie/normalized_for_trace/trace_pipeline.generated.cfg`.
   The trace is `examples/output/uvie/uvie_trace.csv` (25 rows).
 - Step 3, first `diff`: only the `ReferenceId` cells differ:
