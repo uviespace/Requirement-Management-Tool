@@ -37,6 +37,7 @@ UI/output/
 # configs reference private documents; only the invented example ships
 *.cfg
 !examples/demo.cfg
+!examples/uvie/uvie.cfg
 # private notes / scratch
 RM_Notes.txt
 testfile

@@ -62,6 +62,7 @@ def rm() -> types.SimpleNamespace:
             parent_ids,
             requirement_ids,
         )
+        from utils.tracer.reference_fill import reference_cell, refill_source
 
         _rm = types.SimpleNamespace(
             ExcelProcessor=ExcelProcessor,
@@ -80,6 +81,10 @@ def rm() -> types.SimpleNamespace:
             looks_like_id=looks_like_id,
             is_marked_deleted=is_marked_deleted,
             has_special_chars=has_special_chars,
+            # the reference fill: a source file written back with one column
+            # refreshed from the trace, by the rule the CLI fills with
+            reference_cell=reference_cell,
+            refill_source=refill_source,
         )
     return _rm
 

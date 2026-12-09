@@ -57,6 +57,13 @@ A typical session:
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.
+- **Reference column**: a document's Settings also download the stored file
+  in its own format (xlsx, csv, `.csv_SEMICOLON`) with one column, by default
+  the one mapped to ParentID, rewritten from the current trace: each
+  requirement's nearest traced parents (deleted ones marked `[DELETED]`),
+  else `Created` when its ParentID says so, else `Untraced`. Nothing else in
+  the file changes. It is the CLI's `[reference_fill]` by the same rule; see
+  `../examples/uvie/README.md` for UVIE's workflow.
 - The **import summary** reports what happened: created, updated and deleted
   rows, resolved and unresolved parent references, duplicate IDs, tidied
   values, and manual edits the file overwrote.

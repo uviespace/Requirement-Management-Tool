@@ -22,8 +22,11 @@ def run_normalize_and_trace(
     output_dir: Optional[str | Path] = None,
     debug: Optional[bool] = None,
     no_filter: bool = False,
-) -> Tuple[TracerConfig, Path]:
-    """Run the management pipeline first, then trace the normalized outputs."""
+) -> Tuple[TracerConfig, Path, int]:
+    """Run the management pipeline first, then trace the normalized outputs.
+
+    Returns the generated config, its path and run_trace's status (0 = success).
+    """
     cfg_path = Path(cfg_path).resolve()
     config = load_config(str(cfg_path))
 
@@ -46,13 +49,13 @@ def run_normalize_and_trace(
     write_generated_trace_config(generated_config_path, generated_config)
 
     log.info("Running tracer against normalized sources...")
-    run_trace(
+    status = run_trace(
         generated_config,
         output_dir=str(trace_output_dir),
         debug=generated_config.debug,
         no_filter=no_filter,
     )
-    return generated_config, generated_config_path
+    return generated_config, generated_config_path, status
 
 
 def _build_generated_config(
@@ -93,6 +96,8 @@ def _build_generated_config(
         extra_links=generated_extra_links,
         export_xlsx=config.export_xlsx,
         debug=config.debug if debug is None else debug,
+        # the fill writes back the original source file, not its normalized copy
+        reference_fill=config.reference_fill,
     )
 
 
@@ -126,6 +131,8 @@ def write_generated_trace_config(output_path: Path, config: TracerConfig) -> Non
     parser["export"] = {
         "ancestry_xlsx": config.export_xlsx
     }
+    # ponytail: [reference_fill] is not written here; this file reproduces the
+    # trace, the fill runs from the original cfg. Add a file key if a rerun needs it.
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as file_handle:

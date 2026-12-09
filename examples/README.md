@@ -14,6 +14,7 @@ the results the CLI and the GUI should produce.
 | `expected/cli_findings.json` | Mapping answers for the CLI prompts; requirements a CLI warning must name, with the kind of warning (`duplicate`, `not an identifier`, `line break`); Remarks the `Rationale` mapping must produce |
 | `expected/gui_trace.csv` | Expected GUI flowdown trace after all imports (deleted keys marked ` [DELETED]`) |
 | `expected/gui_findings.json` | Expected import summaries, requirement status per document, Remarks from the `Rationale` mapping, Resolve lists |
+| `uvie/` | UVIE's own software requirements below MRD, INS and DPU: the reference fill and UVIE's workflow, CLI and GUI (its own README) |
 
 Multi-ID cells in the expected CSVs are separated by `, `; the checks compare
 them as sets.

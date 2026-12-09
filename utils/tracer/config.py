@@ -18,6 +18,16 @@ class SourceEntry:
 
 
 @dataclass
+class ReferenceFill:
+    """[reference_fill]: write the file of source ``source`` back into the
+    output directory as ``output``, its ``column`` refreshed from the trace
+    (utils/tracer/reference_fill.py)."""
+    source: SourceEntry
+    column: str
+    output: str
+
+
+@dataclass
 class TracerConfig:
     """All settings parsed from a .cfg file.
 
@@ -30,6 +40,7 @@ class TracerConfig:
     extra_links: List[SourceEntry] = field(default_factory=list)
     export_xlsx: str = "ancestry_trace.xlsx"
     debug: bool = False
+    reference_fill: Optional[ReferenceFill] = None
 
 
 def load_config(cfg_path: str) -> TracerConfig:
@@ -84,6 +95,22 @@ def load_config(cfg_path: str) -> TracerConfig:
     # [export]
     if parser.has_section("export"):
         config.export_xlsx = parser.get("export", "ancestry_xlsx", fallback="ancestry_trace.xlsx")
+
+    # [reference_fill]
+    if parser.has_section("reference_fill"):
+        fill = parser["reference_fill"]
+        label = fill.get("source", "").strip()
+        entry = next((s for s in config.sources + config.extra_links if s.label == label), None)
+        if entry is None:
+            raise ValueError(f"[reference_fill] source '{label}' is not a label of [sources] or [extra_links]")
+        if not fill.get("column", "").strip():
+            raise ValueError("[reference_fill] needs the column to refresh: column = <header>")
+        path = Path(entry.filepath)
+        config.reference_fill = ReferenceFill(
+            source=entry,
+            column=fill["column"].strip(),
+            output=fill.get("output", f"{path.stem}_refreshed{path.suffix}").strip(),
+        )
 
     _validate_config(config)
     return config

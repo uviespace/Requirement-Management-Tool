@@ -8,6 +8,7 @@ handing off into the same import_mapping.html / import_run every other file type
 uses. The PDF reader is the core's (processors/pdf_extract.py).
 """
 import json
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Document, Requirement
 from ..rm_bridge import InteractiveInputRequired, rm
-from ..services import importer, supersession
+from ..services import importer, supersession, tracing
 from ..services.tracing import ordered_documents
 from ..web import get_project_or_404, project_row, redirect, templates
 
@@ -375,6 +376,9 @@ def document_settings_form(
     document = project_row(db, Document, document_id, project)
     if document is None:
         return redirect(f"/projects/{project.slug}", err="Unknown document")
+    refill_column = None  # no reference fill: nothing stored, or a PDF
+    if document.stored_path and Path(document.stored_path).suffix.lower() != ".pdf":
+        refill_column = importer.recipe_column(document, "ParentID")
     return templates.TemplateResponse(
         request=request,
         name="document_settings.html",
@@ -382,7 +386,44 @@ def document_settings_form(
             "project": project,
             "document": document,
             "others": [d for d in ordered_documents(project) if d.id != document.id],
+            "refill_column": refill_column,
         },
+    )
+
+
+@router.get("/projects/{project_slug}/documents/{document_id}/refreshed-source")
+def document_refreshed_source(
+    project_slug: str, document_id: int, column: str = "", db: Session = Depends(get_db)
+):
+    """The file this document was imported from, in its own format, with
+    ``column`` refreshed from the trace (the core's reference fill), as a
+    download. The stored file is not changed."""
+    project = get_project_or_404(db, project_slug)
+    document = project_row(db, Document, document_id, project)
+    if document is None:
+        return redirect(f"/projects/{project.slug}", err="Unknown document")
+    try:
+        path = importer.validate_stored_path(document.stored_path)
+        content = rm().refill_source(
+            path,
+            column,
+            tracing.reference_cells(db, document),
+            sheet=document.sheet_name or None,
+            id_template=document.id_template or None,
+            # without a template, the IDs come from the column the import took them from
+            id_column=None if document.id_template else importer.recipe_column(document, "RequirementID") or None,
+        )
+    except (ValueError, OSError) as exc:
+        return redirect(
+            f"/projects/{project.slug}/documents/{document.id}/settings",
+            err=f"Cannot write the source back: {exc}",
+        )
+    name = Path(document.original_filename or path.name)
+    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{name.stem}_refreshed{name.suffix}")
+    return Response(
+        content=content,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

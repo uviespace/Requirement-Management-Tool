@@ -16,6 +16,7 @@ from utils.tracer.config import load_config, TracerConfig
 from utils.tracer.loader import load_requirements
 from utils.tracer.tracer import RequirementsTracer
 from utils.tracer.exporter import export_ancestry_xlsx, write_debug_files
+from utils.tracer.reference_fill import write_reference_fill
 
 
 def run_trace(
@@ -77,6 +78,18 @@ def run_trace(
 
     xlsx_path = str(Path(resolved_output_dir) / config.export_xlsx)
     export_ancestry_xlsx(tracer, ancestry, xlsx_path)
+
+    if config.reference_fill:
+        try:
+            write_reference_fill(tracer, config.reference_fill, resolved_output_dir)
+        except (OSError, ValueError) as exc:
+            output = Path(resolved_output_dir) / config.reference_fill.output
+            log.error(
+                "Reference fill of '%s' failed, %s was NOT refreshed%s: %s",
+                config.reference_fill.source.label, output,
+                " (the file there is from an earlier run)" if output.exists() else "", exc,
+            )
+            return 1
 
     log.info("Done.")
     return 0

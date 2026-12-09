@@ -24,12 +24,15 @@ def apply_id_template(df: pd.DataFrame, template: str, source_name: str = "") ->
 
     A placeholder names a column, case-insensitively, and takes its stripped
     cell (a blank cell gives ""). One that names no column gives "" too, and
-    is reported. Runs on the raw headers, before any aliasing: a template may
-    name a column that is itself an alias (Ver -> Verification).
+    is reported. A row whose placeholders are all blank (a spacer row) gets no
+    ID, not the template's bare punctuation ("R--"). Runs on the raw headers,
+    before any aliasing: a template may name a column that is itself an alias
+    (Ver -> Verification).
     """
     columns = {str(c).lower(): c for c in df.columns}
     parts = re.split(r"\{[^}]+\}", template)
     ids = pd.Series(parts[0], index=df.index)
+    filled = pd.Series(False, index=df.index)
     for part, name in zip(parts[1:], re.findall(r"\{([^}]+)\}", template)):
         column = columns.get(name.lower())
         if column is None:
@@ -37,8 +40,12 @@ def apply_id_template(df: pd.DataFrame, template: str, source_name: str = "") ->
                 "Template placeholder '{%s}' matches no column in %s; IDs will be missing that part",
                 name, source_name or "the file",
             )
-        ids = ids + (df[column].astype(str).str.strip() if column is not None else "") + part
-    df["RequirementID"] = ids
+            ids = ids + part
+            continue
+        values = df[column].astype(str).str.strip()
+        filled |= values != ""
+        ids = ids + values + part
+    df["RequirementID"] = ids.where(filled, "")
     return df
 
 
