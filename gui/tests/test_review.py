@@ -437,6 +437,24 @@ def test_a_change_the_review_page_did_not_list_is_not_applied(review_form, clien
     assert "Imported into document" in done.text and _req(db, "R-9").status == "deleted"
 
 
+def test_every_choice_on_the_review_page_names_its_requirement_and_field(client, db, base):
+    """A click on a label focuses its field; a screen reader names each radio
+    group and each checkbox by requirement and field."""
+    import re
+
+    project, doc = base
+    _edit(db, "R-1", Title="by hand")
+    page = _post(client, project, _update(project, doc, BASE.replace("one", "ONE").replace("two", "TWO")
+                                          .replace("R-4;four;n4\n", "R-5;five;n5\n"))).text
+    for label in re.findall(r"<label\b[^>]*>", page):
+        target = re.search(r'for="([^"]+)"', label)
+        assert target and f'id="{target.group(1)}"' in page, label
+    assert re.search(r'<fieldset[^>]*>\s*<legend class="visually-hidden">R-1 Title</legend>', page)
+    boxes = re.findall(r'<input class="form-check-input" type="checkbox"[^>]*>', page)
+    assert sorted(re.search(r'aria-label="([^"]+)"', box)[1] for box in boxes) == [
+        "Apply: R-2 Title", "Apply: R-4 Status", "Apply: R-5 new requirement"]
+
+
 def test_an_empty_plan_goes_straight_to_the_summary(client, db, base):
     project, doc = base
     page = _post(client, project, _update(project, doc, BASE))
