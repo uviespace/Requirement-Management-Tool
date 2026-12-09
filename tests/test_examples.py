@@ -141,11 +141,14 @@ def test_no_unexpected_leaf_rows(run):
     assert sorted(set(run["trace"]) - set(EXPECTED_TRACE)) == []
 
 
-@pytest.mark.parametrize("req_id, kind", list(FINDINGS["warnings"].items()))
+@pytest.mark.parametrize(
+    "req_id, kind", [(req_id, kind) for req_id, kinds in FINDINGS["warnings"].items() for kind in kinds]
+)
 def test_warning_names_the_requirement(run, req_id, kind):
-    """Duplicates, ParentID prose and line breaks in short values are reported,
+    """Duplicates, ParentID prose, line breaks in short values, a self-reference,
+    a parent that is not above its child and a ParentID cycle are reported,
     never silently resolved: a WARNING log record names the requirement and
-    says which of the three it is."""
+    says which it is."""
     assert run["error"] is None, f"pipeline failed: {run['error']!r}"
     assert any(
         req_id in record.getMessage() and kind in record.getMessage().lower()

@@ -1213,11 +1213,21 @@ needs its sheet named: `INS = file.xlsx :: Requirements`.
 
 **Expected result**
 
-- Four WARNING lines:
+- Ten WARNING lines, in this order:
   - `Compliance of INS-0011 holds a line break or control character, kept as written: 'C\nC'` (case 41)
   - `Duplicate RequirementID DPU-0005 in 'DPU' ignored; keeping the one from 'DPU'` (case 37)
-  - `Duplicate RequirementID INS-0005 in 'FEE' ignored; keeping the one from 'INS'` (case 38)
+  - `Duplicate RequirementID INS-0005 in 'DET' ignored; keeping the one from 'INS'` (case 38)
+  - `ParentID of SW-HK-001 names SW-HK-002, a parent reference that doesn't point upward (same document); the link is kept` (case 36)
+  - `ParentID of SW-HK-002 names SW-HK-001, a parent reference that doesn't point upward (same document); the link is kept` (case 36)
+  - `ParentID of DPU-0008 names itself; it traces nowhere` (case 35)
+  - `ParentID of INS-0011 names INS-0010, a parent reference that doesn't point upward (same document); the link is kept` (case 32)
+  - `ParentID of INS-0012 names SW-TM-003, a parent reference that doesn't point upward (lower level, ASW); the link is kept` (case 34)
   - `ParentID of INS-0017 holds text that is not an identifier, nothing is traced: 'See operations concept'` (case 31)
+  - `ParentID cycle through SW-HK-001, SW-HK-002: each is its own ancestor; the links are kept` (case 36)
+
+  The six ParentID warnings are what the GUI's Resolve page lists under
+  "Parent references that don't point upward" and "text that is not an
+  identifier" (Lesson 12). Each link is kept as written.
 - `Ancestry trace exported to '…/examples/output/examples/demo_trace.csv' (38 rows)`
 - Last line: `Generated pipeline config: …/examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg`
 - `examples/output/examples/normalized_for_trace/` holds one normalized file
@@ -1460,11 +1470,16 @@ The refreshed column holds, per requirement:
 
 **Expected result**
 
-- Step 2 prints the three WARNING lines of Lesson 21 that concern the
+- Step 2 prints the five WARNING lines of Lesson 21 that concern the
   customer documents (the same files):
   - `Compliance of INS-0011 holds a line break or control character, kept as written: 'C\nC'` (case 41)
   - `Duplicate RequirementID DPU-0005 in 'DPU' ignored; keeping the one from 'DPU'` (case 37)
+  - `ParentID of DPU-0008 names itself; it traces nowhere` (case 35)
+  - `ParentID of INS-0011 names INS-0010, a parent reference that doesn't point upward (same document); the link is kept` (case 32)
   - `ParentID of INS-0017 holds text that is not an identifier, nothing is traced: 'See operations concept'` (case 31)
+
+  INS-0012's parent SW-TM-003 is not loaded here (no ASW), so it is an
+  external parent, not a warning.
 
   It ends with
   `Column 'ReferenceId' of 'UVIE' refreshed from the trace: …/examples/output/uvie/UVIE_software_requirements_refreshed.csv_SEMICOLON`
@@ -1617,6 +1632,7 @@ Every message below was seen while writing this course.
 | GUI: `… occurred on more than one source row — only the first row of each was imported` | same ID twice in one file, or an ID template whose columns are not unique | fix the source or the template |
 | GUI: `… requirement ID(s) skipped — they already belong to another document in this project` | an ID owned by another document | fix the source; IDs are unique per project |
 | WARNING `ParentID of X holds text that is not an identifier, nothing is traced: '…'` / Resolve "text that is not an identifier" | prose in ParentID | fix the source; identifiers in the same cell are still traced |
+| WARNING `ParentID of X names itself; it traces nowhere`, `ParentID of X names Y, a parent reference that doesn't point upward (…); the link is kept` or `ParentID cycle through X, Y: …` (CLI) / Resolve "Parent references that don't point upward" | a requirement naming itself, a parent in the same document or at a lower level, or two requirements naming each other | nothing, if it is the document's own flowdown; otherwise fix the source |
 | WARNING `Compliance of X holds a line break or control character, kept as written` / Resolve list | a line break inside a short value | fix the source, or edit the value in the GUI (an edit cleans it) |
 | WARNING `N requirement(s) of 'UVIE' Untraced: …` | no parent found | add the parent, or `Created` if it has none by design |
 | `ERROR Reference fill of 'X' failed, … was NOT refreshed (the file there is from an earlier run): … has no column 'Y'` (exit 1) | `[reference_fill] column` is not a header of the file | correct the column; the old output is stale until it runs clean |

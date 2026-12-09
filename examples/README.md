@@ -111,11 +111,11 @@ consistency rules. Everywhere else both tools give the same answer.
 | 29 | THM, DPU, ASW | THM-or-02, DPU-OR-01 | identifiers containing `or` / `OR` | resolve, `or` is not stripped | same |
 | 30 | INS | INS-0016 → SRD-0042 | unresolved external parent | Level -1 (External) | Resolve: unreviewed external |
 | 31 | INS | INS-0017 | prose in ParentID ("See operations concept") | no trace edge, no external parent; a warning names INS-0017 (ParentID text that is not an identifier) | same; Resolve: unparsed `See operations concept` |
-| 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | INS-0010 is no leaf | same; Resolve: same level |
+| 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | INS-0010 is no leaf; a warning names INS-0011 (doesn't point upward, same document) | same; Resolve: same level |
 | 33 | FEE | FEE-003 → DPU-0004 | parent in another document of the same level | traced | traced; Resolve: same level |
-| 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf | same; Resolve: same level |
-| 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor | same; Resolve: same level (it names itself), not as text that is not an identifier |
-| 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed) | same (assumed); Resolve: same level |
+| 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf; a warning names INS-0012 (doesn't point upward, lower level) | same; Resolve: same level |
+| 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor; a warning names DPU-0008 (names itself) | same; Resolve: same level (it names itself), not as text that is not an identifier |
+| 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed); a cycle warning names both, and each gets a same-document warning | same (assumed); Resolve: same level |
 | 37 | DPU | DPU-0005 | duplicate ID within a document | one requirement, the first row (Title `Compression`); a duplicate warning names it | same; import reports duplicate key |
 | 38 | FEE | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | conflict reported, row skipped |
 | 39 | INS | INS-0015/16/17 | Compliance `N/A`, `NA`, `None` | kept as written | same |
