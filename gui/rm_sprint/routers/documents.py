@@ -395,6 +395,9 @@ def import_run(
                     "original_filename": original_filename or path.name,
                     "message": STALE_REVIEW if undecided or unseen else "",
                     "chosen": decisions, "unticked": unticked, "unseen": unseen,
+                    # a re-map started on the document's Settings page
+                    "cancel": f"/projects/{project.slug}/documents/{document.id}/settings"
+                    if orig_id_source or orig_id_template else f"/projects/{project.slug}/import",
                     "undecided": {c.decision_name for c in undecided},
                 },
             )

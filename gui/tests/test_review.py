@@ -455,6 +455,17 @@ def test_every_choice_on_the_review_page_names_its_requirement_and_field(client,
         "Apply: R-2 Title", "Apply: R-4 Status", "Apply: R-5 new requirement"]
 
 
+def test_cancel_returns_to_where_the_update_started(client, db, base):
+    project, doc = base
+    update = _post(client, project, _update(project, doc, BASE.replace("two", "TWO"))).text
+    assert f'href="/projects/{project.slug}/import">Cancel</a>' in update
+    remap = _post(client, project, {"stored_path": doc.stored_path, "doc_mode": str(doc.id),
+                                    "orig_id_source": "requirementid", "orig_id_template": "",
+                                    "src_cols": ["requirementid", "title", "notes"],
+                                    "target_cols": ["RequirementID", "Title", "skip"]}).text
+    assert f'href="/projects/{project.slug}/documents/{doc.id}/settings">Cancel</a>' in remap
+
+
 def test_an_empty_plan_goes_straight_to_the_summary(client, db, base):
     project, doc = base
     page = _post(client, project, _update(project, doc, BASE))
