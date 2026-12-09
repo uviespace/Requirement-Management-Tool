@@ -126,12 +126,16 @@ def corrected_column_mapping(targets: dict):
 def source_text_kept():
     """Keep cell text as the source wrote it for the duration of one import.
 
-    RM's ``normalize_unicode_text`` keeps every printable character but drops
-    control characters and rewrites line-break and space variants — right for
-    RM's own outputs, wrong for a database of record that reports a control
-    character in Compliance instead of silently removing it (Resolve,
-    tracing.special_char_values). Only that step is switched off; the rest of
-    RM's cleaning (stripping, _x000D_) still runs. Restored on the way out.
+    RM's ``normalize_unicode_text`` NFC-composes text, rewrites line-break and
+    space variants (NBSP) and drops control characters. Compliance and
+    Applicability no longer need this patch: the core keeps those as written
+    itself (``clean_column``, VERDICT_COLUMNS), so Resolve can list them. What
+    it still does is keep the other fields as the source wrote them, where the
+    CLI normalizes. It stays because every document imported so far was stored
+    that way: dropping it would make the next re-import of each one write
+    change records for text nobody changed. Only that step is switched off;
+    the rest of RM's cleaning (stripping, _x000D_) still runs. Restored on the
+    way out.
     """
     _ensure_rm_on_path()
     import utils.text_processing as _text_mod

@@ -342,7 +342,7 @@ row order kept), with only that column rewritten:
 Rows are matched by their RequirementID, built as the import builds it (the
 source's ID template, else its ID column: the header RM's aliases know, or the
 one you mapped to RequirementID when the normalize step asked); a row without one keeps its cell.
-The source file is never overwritten. If the fill fails (a column the file
+The source file is never overwritten. An `.xlsx` keeps its values, formatting and other sheets, but openpyxl drops its shapes, images and form controls. If the fill fails (a column the file
 lacks, an unsupported format), the command exits non-zero and the error names
 the file it did NOT refresh; a file of that name from an earlier run is left
 as it was. The GUI offers the same file as a download under a document's

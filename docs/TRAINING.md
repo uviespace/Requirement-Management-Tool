@@ -1738,6 +1738,9 @@ and what you saw. A new case for `examples/` is the best report.
   something that provides login.
 - The GUI refuses form posts whose Origin or Referer names another address
   than the Host header. A reverse proxy that rewrites Host needs care.
+- The GUI binds to localhost and checks Origin against Host; that does not
+  stop a DNS-rebinding attack. Do not expose it on a network (`--host
+  0.0.0.0` or a port forward).
 - Re-importing a document overwrites hand-edited fields that the file carries.
   The summary lists them, the change log keeps the old values.
 - A requirement ID exists once per project.
@@ -1746,9 +1749,20 @@ and what you saw. A new case for `examples/` is the best report.
   heuristic. Read both texts before relying on them.
 - Resolve takes several seconds on very large projects.
 - The reference fill writes a plain `.csv` with the same values but possibly
-  different quoting (value-exact, not byte-exact). `.csv_SEMICOLON` and `.xlsx`
-  keep everything but the refreshed column.
-- The CLI reads keyword-line PDFs only and keeps no history.
+  different quoting (value-exact, not byte-exact). A `.csv_SEMICOLON` keeps
+  everything but the refreshed column. An `.xlsx` keeps its values,
+  formatting and other sheets, but openpyxl drops shapes, images and form
+  controls.
+- A keyword-line PDF block without its end label is kept, and the lines up to
+  the next start label go into its last field. The warning appears only in
+  the log (the GUI's terminal), not on the page.
+- A UTF-16 CSV is not supported (it reads as garbage). Save it as UTF-8.
+- The CLI trace and matrix CSV files carry no byte order mark (csvsimple and
+  LaTeX read them as they are). To open one in Excel, use Data > From
+  Text/CSV and choose UTF-8; a double-click misreads `ß`, `≤`, `µ`.
+- The CLI reads keyword-line PDFs only and keeps no history. It trims no
+  running header or footer: one at a page break goes into the end label's
+  field (ComplianceNotes) of the block before it.
 
 ## Glossary
 

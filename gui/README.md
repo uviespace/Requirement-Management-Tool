@@ -317,8 +317,10 @@ SPRINT's navigation.
   "similar text") are a heuristic; read both texts before relying on them.
 - Resolve takes several seconds on very large projects.
 - The reference-column download of a plain `.csv` keeps every value but not
-  necessarily the original quoting (value-exact, not byte-exact);
-  `.csv_SEMICOLON` and `.xlsx` keep everything but the refreshed column.
+  necessarily the original quoting (value-exact, not byte-exact). A
+  `.csv_SEMICOLON` keeps everything but the refreshed column; an `.xlsx`
+  keeps its values, formatting and other sheets, but openpyxl drops shapes,
+  images and form controls.
 
 ## License
 
