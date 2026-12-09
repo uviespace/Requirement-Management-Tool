@@ -52,7 +52,8 @@ def rm() -> types.SimpleNamespace:
     if _rm is None:
         _ensure_rm_on_path()
         from processors import ExcelProcessor, pdf_extract
-        from utils import COLUMN_MAPPING, COLUMNS, FileCache
+        from utils import COLUMNS, FileCache
+        from utils.constants import auto_target
         from utils.io_helpers import csvsimple_rows, escape_cell, read_table
         from utils.tracer.loader import (
             has_special_chars,
@@ -69,7 +70,7 @@ def rm() -> types.SimpleNamespace:
             pdf_extract=pdf_extract,  # the PDF reader (page images, table / keyword-line schemes)
             FileCache=FileCache,
             COLUMNS=list(COLUMNS),
-            COLUMN_MAPPING=dict(COLUMN_MAPPING),
+            auto_target=auto_target,  # the column a header maps to by itself, CLI and GUI alike
             csvsimple_rows=csvsimple_rows,
             read_table=read_table,
             escape_cell=escape_cell,  # a control character as xlsx can hold it, _xHHHH_
@@ -91,41 +92,34 @@ def rm() -> types.SimpleNamespace:
 
 @contextmanager
 def corrected_column_mapping(targets: dict):
-    """Override RM's column aliases for the duration of one import.
+    """Dictate RM's automatic column mapping for the duration of one import.
 
-    RM maps columns in a first pass that reads ``COLUMN_MAPPING`` directly and
-    never consults the FileCache (``ExcelProcessor._map_columns``), so a wrong
-    alias cannot be corrected by seeding cached choices — the only way in is the
-    table itself. It is restored on the way out, so this never leaks into
-    another import or another consumer of the library.
+    RM maps columns in a first pass (``auto_target``, as the Excel processor
+    imported it) that never consults the FileCache, so neither the user's
+    choice for an automatic column nor a "skip" for a column named after an RM
+    field could reach it through seeded choices — the only way in is the rule
+    itself. It is restored on the way out, so this never leaks into another
+    import or another consumer of the library.
 
     ``targets`` maps a standardized source column name to the RM column it
-    should land in, or to "skip": that takes the column out of the table, so
-    RM's second pass reads the cached "skip" for it and drops it.
+    should land in, or to "skip"; any other column (the RequirementID an ID
+    template builds) keeps RM's rule. A skipped column is unmapped for RM's
+    first pass, so its second pass reads the cached "skip" for it and drops it.
     """
     _ensure_rm_on_path()
-    import utils.constants as _constants
+    import processors.excel_processor as _excel_mod
 
-    live = _constants.COLUMN_MAPPING
-    missing = object()
-    saved = {}
+    def dictated(column) -> str:
+        target = targets[column] if column in targets else original(column)
+        return "" if target == "skip" else target
+
     with _patch_lock:
+        original = _excel_mod.auto_target
+        _excel_mod.auto_target = dictated
         try:
-            for column, target in targets.items():
-                previous = live.get(column, missing)
-                if target == "skip":
-                    if previous is not missing:
-                        saved[column] = live.pop(column)
-                elif previous != target:
-                    saved[column] = previous
-                    live[column] = target
             yield
         finally:
-            for column, previous in saved.items():
-                if previous is missing:
-                    live.pop(column, None)
-                else:
-                    live[column] = previous
+            _excel_mod.auto_target = original
 
 
 @contextmanager

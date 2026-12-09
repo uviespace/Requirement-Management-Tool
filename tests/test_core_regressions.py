@@ -785,3 +785,18 @@ def test_7b_11_the_pdf_reader_imports_pymupdf_not_the_deprecated_fitz():
     run = subprocess.run([sys.executable, "-c", "import sys, processors.pdf_extract; print('fitz' in sys.modules)"],
                          cwd=root, capture_output=True, text=True)
     assert run.stdout.strip() == "False" and "fitz" not in run.stderr
+
+
+def test_final_columns_named_after_a_field_map_without_a_question(tmp_path, monkeypatch):
+    """One exact-field-name rule for both tools (utils.constants.auto_target):
+    the GUI maps these by itself, so the CLI must not ask about them."""
+    src = _csv(tmp_path / "f.csv", "RequirementID;sub_type;compliance_notes;verification_notes;"
+                                    "reference_document;updates_made\nR-1;a;b;c;d;e\n")
+
+    def no_question(prompt=""):
+        raise AssertionError(f"asked: {prompt}")
+
+    monkeypatch.setattr("processors.excel_processor.debug_input", no_question)
+    [req] = ExcelProcessor(FileCache(cache_dir=tmp_path / "cache")).extract_requirements(src)
+    assert (req.sub_type, req.compliance_notes, req.verification_notes,
+            req.reference_document, req.updates_made) == ("a", "b", "c", "d", "e")

@@ -156,14 +156,6 @@ class Inspection:
     defaults: dict = field(default_factory=dict)  # colliding column -> preselected target or "skip"
 
 
-def _auto_target(lib, column: str) -> str:
-    """The RM column a source column maps to: a column named after an RM
-    column ("Parent ID", "sub_type") is that column, whatever the alias table
-    says; the aliases handle everything else."""
-    exact = {c.lower(): c for c in lib.COLUMNS}
-    return exact.get(_squashed(column)) or lib.COLUMN_MAPPING.get(column, "")
-
-
 def _recipe(document: Document) -> dict:
     """The stored file's headers and the RM column the document's import recipe
     sends each to, by the import's own rule: the stored mapping, else RM's
@@ -174,12 +166,12 @@ def _recipe(document: Document) -> dict:
         path = validate_stored_path(document.stored_path)
         if detect_kind(path) == "pdf":  # raw column names, as inspect_pdf names them
             columns = lib.pdf_extract.extract(path, json.loads(document.pdf_settings or "{}"))[0]
-            return {c: mapping.get(c) or _auto_target(lib, c) for c in columns}
+            return {c: mapping.get(c) or lib.auto_target(c) for c in columns}
         headers = lib.read_table(path, document.sheet_name or None, nrows=0).columns
     except (ValueError, OSError):
         return {}
     standard = {str(h): str(h).strip().lower().replace('"', "") for h in headers}  # as inspect_file names them
-    return {h: mapping.get(c) or _auto_target(lib, c) for h, c in standard.items()}
+    return {h: mapping.get(c) or lib.auto_target(c) for h, c in standard.items()}
 
 
 def recipe_column(document: Document, target: str) -> str:
@@ -215,7 +207,7 @@ def _split_mapping(lib, columns: list) -> dict:
     (``Compliance``, not ``Status``), else the first in file order; the others
     default to skip — the user can change any of them before the import runs.
     """
-    auto_mapping = {col: _auto_target(lib, col) for col in columns}
+    auto_mapping = {col: lib.auto_target(col) for col in columns}
     collisions = _mapping_collisions(auto_mapping)
     defaults = {}
     for target, sources in collisions:
@@ -390,7 +382,7 @@ def run_import(
         # choose, so an auto-mapped column (shown as a read-only badge) has to
         # be re-derived here or it silently contributes nothing.
         chosen = column_mappings or {}
-        applied = {c: chosen.get(c) or _auto_target(lib, c) for c in columns}
+        applied = {c: chosen.get(c) or lib.auto_target(c) for c in columns}
         applied = {c: t for c, t in applied.items() if t}
         mapping = {c: t for c, t in applied.items() if t != "skip"}
 
@@ -408,13 +400,13 @@ def run_import(
         if sheet_name:
             cache.save_choices(str(path), sheet_name=sheet_name)
 
-        # Columns RM would auto-map through its own alias table are corrected
-        # here: the cache only reaches columns RM considers unmapped, so an
-        # exact-name match and the user's own choice both have to go in
-        # through the aliases. A "skip" goes in too: it has to win over the alias.
+        # RM's automatic first pass is dictated here: the cache only reaches
+        # columns RM considers unmapped, so the user's own choice for an
+        # automatic column has to go in through that pass. A "skip" goes in
+        # too: it has to win over RM's own rule.
         overrides = {}
         for column in inspect_file(path, sheet_name=sheet_name).columns:
-            target = (column_mappings or {}).get(column) or _auto_target(lib, column)
+            target = (column_mappings or {}).get(column) or lib.auto_target(column)
             if target:
                 overrides[column] = target
         # Left to RM, a second column for one target would be a terminal prompt.

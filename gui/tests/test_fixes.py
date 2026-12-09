@@ -278,9 +278,9 @@ def test_stale_edit_form_is_refused(client, db, v2_req):
 
 # ------------------------------------------- 2.12 concurrent library patches
 
-def test_overlapping_imports_leave_no_alias_behind():
+def test_overlapping_imports_leave_no_patch_behind():
     """Unlocked, B saves A's patch as "the original" and restores it after A
-    has cleaned up: the alias stays for the life of the process."""
+    has cleaned up: the patch stays for the life of the process."""
     import threading
 
     from rm_sprint.rm_bridge import corrected_column_mapping, rm
@@ -305,7 +305,9 @@ def test_overlapping_imports_leave_no_alias_behind():
     a.join(5)
     release_b.set()
     b.join(5)
-    assert "zz-test-col" not in utils.constants.COLUMN_MAPPING
+    import processors.excel_processor
+
+    assert processors.excel_processor.auto_target is utils.constants.auto_target
 
 
 # --------------------------------------- 2.7 a requirement naming itself

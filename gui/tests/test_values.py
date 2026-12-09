@@ -5,13 +5,11 @@ be exhaustive about edge cases. Everything that *can* be tested at this layer
 should be: a failure here names one function, and there is nowhere else for the
 bug to be hiding.
 """
-import types
-
 import pytest
 
 from rm_sprint.services.importer import (
-    _auto_target,
     _mapping_collisions,
+    _split_mapping,
     clean_short_value,
     has_origin_marker,
     has_special_chars,
@@ -154,37 +152,42 @@ def test_unknown_vocabulary_is_concatenated_not_coerced():
 
 # ------------------------------------------------------- column mapping
 
-def _fake_rm(aliases):
-    """A stand-in for the RM library.
+@pytest.fixture
+def aliases(monkeypatch):
+    """The core's live alias table, to break one entry for a test (restored after)."""
+    rm()
+    import utils.constants
 
-    _auto_target only needs COLUMNS and COLUMN_MAPPING, so passing a fake keeps
-    these tests free of the real library — fast, and able to reproduce the
-    broken alias table even now that RM itself has been fixed.
-    """
-    return types.SimpleNamespace(
-        COLUMNS=["RequirementID", "SubSysApplicability", "Applicability", "Notes"],
-        COLUMN_MAPPING=aliases,
-    )
+    return lambda column, target: monkeypatch.setitem(utils.constants.COLUMN_MAPPING, column, target)
 
 
-def test_exact_column_name_beats_a_wrong_alias():
+def test_exact_column_name_beats_a_wrong_alias(aliases):
     """The subsystem data loss in one assertion.
 
     RM's alias table sent "applicability" to SubSysApplicability, so a file with
     both columns lost one: the Y/N landed in the subsystem field and the
-    subsystem abbreviations were dropped. An exact name match now wins.
+    subsystem abbreviations were dropped. An exact name match now wins (the
+    core's auto_target, the rule the CLI uses too).
     """
-    lib = _fake_rm({"applicability": "SubSysApplicability"})
-    assert _auto_target(lib, "applicability") == "Applicability"
-    assert _auto_target(lib, "subsysapplicability") == "SubSysApplicability"
+    aliases("applicability", "SubSysApplicability")
+    assert rm().auto_target("applicability") == "Applicability"
+    assert rm().auto_target("subsysapplicability") == "SubSysApplicability"
 
 
-def test_aliases_still_apply_to_columns_named_differently():
+def test_aliases_still_apply_to_columns_named_differently(aliases):
     """The exact-match rule must not disable the alias table it sits in front
     of — most real files name their columns nothing like the schema."""
-    lib = _fake_rm({"comment": "Notes"})
-    assert _auto_target(lib, "comment") == "Notes"
-    assert _auto_target(lib, "something else") == ""
+    aliases("comment", "Notes")
+    assert rm().auto_target("comment") == "Notes"
+    assert rm().auto_target("something else") == ""
+
+
+def test_pdf_headers_map_through_the_aliases_whatever_their_case():
+    """A PDF table keeps its header case ("ID", "Parent", "Text"); an xlsx or CSV
+    header arrives lower-cased. Both map the same way."""
+    assert _split_mapping(rm(), ["ID", "Parent", "Text", "Verification"])["auto_mapping"] == {
+        "ID": "RequirementID", "Parent": "ParentID", "Text": "Definition", "Verification": "Verification",
+    }
 
 
 def test_collisions_are_reported():

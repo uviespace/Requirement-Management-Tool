@@ -431,17 +431,17 @@ footer, and choose a *readout scheme*:
    preview page show what is cut away.
 3. *Readout scheme*: leave **Table**.
 4. Wait for the **Preview** to update, then click **Continue to column
-   mapping →**.
-5. Map `ID` → **RequirementID**, `Parent` → **ParentID**, `Text` →
-   **Definition**. **Run import**.
+   mapping →**, then **Run import**.
 
 **Expected result – PSU**
 
 - The preview reads "5 row(s) in the previewed pages" with columns `ID`,
   `Parent`, `Text`, `Verification`. The header row repeated on page 2 does not
   become a requirement, and wrapped cells are joined (case 19).
-- Mapping page: `Verification → Verification` is mapped automatically; `ID`,
-  `Parent`, `Text` wait for you.
+- The mapping page says "All columns mapped automatically.": `ID` →
+  RequirementID, `Parent` → ParentID and `Text` → Definition through the
+  aliases (a PDF header is matched whatever its case), `Verification` by its
+  name.
 - Summary: **5 created** (`PSU-01` … `PSU-05`). `PSU-04` has two parents,
   `INS-0003` and `INS-0005` (case 22).
 

@@ -94,6 +94,18 @@ COLUMN_MAPPING = {
     "updatesmade": "UpdatesMade",
 }
 
+_EXACT = {c.lower(): c for c in COLUMNS}
+
+
+def auto_target(column) -> str:
+    """The schema column a source column maps to by itself, "" for none. One
+    rule for the CLI and the GUI: a column named after a schema column ("Parent
+    ID", "sub_type") is that column, whatever the alias table says; the aliases
+    (case-insensitive: a PDF's "ID") handle everything else."""
+    key = str(column).strip().lower()
+    return _EXACT.get(key.replace(" ", "").replace("_", "")) or COLUMN_MAPPING.get(key, "")
+
+
 # Compliance normalization mapping
 COMPLIANCE_MAP = {
     "compliant": "C",

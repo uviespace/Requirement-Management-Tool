@@ -38,8 +38,7 @@ STEPS = [
      {"column_mappings": {"rationale": "Remarks"}}),
     ("03 ICU", "ICU", 2, "L2_ICU_subsystem_requirements.csv", {}),
     ("04 PSU", "PSU", 2, "L2_PSU_power_requirements.pdf",
-     {"column_mappings": {"ID": "RequirementID", "Parent": "ParentID", "Text": "Definition"},
-      "pdf_settings": json.dumps({"scheme": "table", **PDF_MARGINS})}),
+     {"pdf_settings": json.dumps({"scheme": "table", **PDF_MARGINS})}),  # ID, Parent, Text: aliases
     ("05 FEE", "FEE", 2, "L2_FEE_front_end_requirements.pdf",
      {"pdf_settings": json.dumps({"scheme": "keyword_line", **PDF_MARGINS})}),
     ("06 THM", "THM", 2, "L2_THM_thermal_requirements.csv", {}),

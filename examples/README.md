@@ -98,7 +98,7 @@ consistency rules. Everywhere else both tools give the same answer.
 | 16 | FEE | all | keyword-line PDF with running header/footer | PDF processor reads every block; it trims nothing, so the page-2 header and footer follow FEE-003's end label and land in its ComplianceNotes | keyword-line scheme, header and footer trimmed |
 | 17 | FEE | FEE-001, FEE-004 | first block on a page | read (no header guess cuts it) | read |
 | 18 | FEE | FEE-005 | "APID : 0x1A3" inside the text | ID stays FEE-005, text intact | same |
-| 19 | PSU | all | ruled table, two pages, header row repeated, wrapped cells | not in cfg (differs: the CLI's PDF reader knows the keyword layout only; the GUI's table scheme needs the page and column choices made on screen) | table scheme; ID/Parent/Text mapped by hand |
+| 19 | PSU | all | ruled table, two pages, header row repeated, wrapped cells | not in cfg (differs: the CLI's PDF reader knows the keyword layout only; the GUI's table scheme needs the page choices made on screen) | table scheme; ID/Parent/Text mapped through the aliases |
 | 20 | OPS | OPS-001…005 | extra links to L0, L1, L2, L3 and two levels at once | `[extra_links]`: each row holds its parents and their ancestors only; SW-TC-001 and SW-TC-002 stop being leaves because OPS-005 and OPS-004 cover them | document at level 4, ordinary links |
 | 21 | INS | INS-0002 | ParentID `1002; 1004` | two parents | same |
 | 22 | INS, OPS, PSU | INS-0003, OPS-005, PSU-04 | ParentID with `,` (`1005,1008`, `INS-0004, SW-TC-001`) | split | same |
