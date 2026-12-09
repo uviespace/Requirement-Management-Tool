@@ -565,8 +565,8 @@ def test_prefixed_reference_resolves_or_is_one_external_parent(db, seed_project,
 
     project, doc = seed_project()
     make_requirement(doc, "INS-0003")
-    make_requirement(doc, "R-1", parent_refs="EID-A INS 0003")
-    make_requirement(doc, "R-2", parent_refs="EID-A IRD 2001")
+    make_requirement(doc, "R-1", parent_refs="ABC-A INS 0003")
+    make_requirement(doc, "R-2", parent_refs="XY-B IRD 2001")
     importer.rebuild_links(db, project)
     db.commit()
     links = {link.child.req_key: link for link in db.query(RequirementLink)}

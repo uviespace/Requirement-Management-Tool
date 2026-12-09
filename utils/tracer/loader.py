@@ -11,12 +11,17 @@ from utils.io_helpers import EXCEL_EXTS, read_table
 
 log = logging.getLogger(__name__)
 
-# "EID-A IRD 2001": a reference prefixed by the document that holds it. The
-# requirement is the trailing identifier, its separator a space: IRD-2001.
-# The document code is capitals, so prose such as "EID-A section 5.2" is left
-# alone; the identifier starts with a digit and may go on in ID characters
-# ("2001-A"); a sentence's closing period is not part of it.
-_PREFIXED = re.compile(r"\b(?i:EID-A)\s+([A-Z]+)\s+([0-9][A-Za-z0-9_./:-]*?)\.?(?![\w./:-])")
+# "ABC-A IRD 2001": a reference prefixed by the document part that holds it
+# (2-6 letters, a hyphen, one letter, any case; it starts a token, so the tail
+# of "R-STO-A INS 0006" is not one). The requirement is the trailing
+# identifier, its separator a space: IRD-2001. The prefix has no digit, so
+# under the ID-token rule (looks_like_id) it was never an ID: dropping it loses
+# no link. The document code is capitals, so prose such as "ABC-A section 5.2"
+# is left alone; the identifier starts with a digit and may go on in ID
+# characters ("2001-A"); a sentence's closing period is not part of it.
+_PREFIXED = re.compile(
+    r"(?<![\w-])(?i:[A-Z]{2,6}-[A-Z])\s+([A-Z]+)\s+([0-9][A-Za-z0-9_./:-]*?)\.?(?![\w./:-])"
+)
 _PRD_TBD = re.compile(r"\(PRD\s+TBD\)")
 _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 
@@ -24,7 +29,7 @@ _FILLER_WORDS = {"a", "an", "and", "or", "the"}
 def requirement_ids(cell: str) -> List[str]:
     """The RequirementIDs in one cell, as both the CLI and the GUI key them.
 
-    "EID-A IRD 1234" is one ID (IRD-1234); otherwise whitespace separates
+    "ABC-A IRD 1234" is one ID (IRD-1234); otherwise whitespace separates
     several IDs sharing one row ("R-1,R-2" is one). A token without a letter
     or digit ("-", "---") is a table artifact, not an ID.
     """

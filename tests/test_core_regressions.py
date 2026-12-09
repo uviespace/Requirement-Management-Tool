@@ -325,11 +325,11 @@ def test_1_13_split_back_matches_the_tracers_ids(tmp_path):
         {
             "L0": "RequirementID;ParentID\nTOP-1;\n",
             "L1": "RequirementID;ParentID;Definition\n"
-                  "EID-A IRD 1234;TOP-1;first\nR-1 R-2;TOP-1;shared\n",
+                  "ABC-A IRD 1234;TOP-1;first\nR-1 R-2;TOP-1;shared\n",
         },
     )
     rows = dict(zip(matrices["L1"]["RequirementID"], matrices["L1"]["Definition"]))
-    # keyed by the trailing identifier, as a reference "EID-A IRD 1234" names it (4b ruling)
+    # keyed by the trailing identifier, as a reference "ABC-A IRD 1234" names it (4b ruling)
     assert rows == {"IRD-1234": "first", "R-1": "shared", "R-2": "shared"}
     assert matrices["L0"]["RequirementID"].tolist() == ["TOP-1"]
 
@@ -534,7 +534,7 @@ def test_4b_1_prose_in_parent_id_is_reported_not_traced(caplog):
 def test_4b_2_prefixed_reference_is_its_trailing_identifier(tmp_path):
     from utils.tracer.loader import parent_ids
 
-    assert parent_ids("EID-A IRD 2001; SRD-1") == ["IRD-2001", "SRD-1"]
+    assert parent_ids("ABC-A IRD 2001; SRD-1") == ["IRD-2001", "SRD-1"]
     # resolves when the set has it (separators ignored), else one external parent
     assert _tracer({"L0": [("IRD_2001", "")], "L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {0: "IRD_2001"}
     assert _tracer({"L1": [("R-1", "IRD-2001")]}).trace()["L1"]["R-1"] == {-1: "IRD-2001"}
@@ -617,7 +617,7 @@ def test_4b_id_shape_is_a_digit_and_id_characters(token):
     assert looks_like_id(token)
 
 
-@pytest.mark.parametrize("token", ["TBD", "R-ABC-", "Figure", "EID-A", "(see", "1)", "N/A", "see"])
+@pytest.mark.parametrize("token", ["TBD", "R-ABC-", "Figure", "ABC-A", "(see", "1)", "N/A", "see"])
 def test_4b_a_token_without_a_digit_or_with_other_characters_is_prose(token):
     from utils.tracer.loader import looks_like_id
 
@@ -645,10 +645,26 @@ def test_4b_a_cell_with_prose_is_reported_whole_and_its_ids_still_traced(caplog)
 def test_4b_only_an_id_shaped_trailing_identifier_strips_the_prefix():
     from utils.tracer.loader import parent_ids, requirement_ids
 
-    assert parent_ids("EID-A IRD 2001") == ["IRD-2001"]
-    assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
-    assert parent_ids("EID-A Section 5") == ["EID-A", "Section", "5"]
-    assert requirement_ids("EID-A IRD 2001") == ["IRD-2001"]
+    assert parent_ids("ABC-A IRD 2001") == ["IRD-2001"]
+    assert parent_ids("ABC-A section 5.2") == ["ABC-A", "section", "5.2"]
+    assert parent_ids("XY-B Section 5") == ["XY-B", "Section", "5"]
+    assert requirement_ids("DOCS-C IRD 2001") == ["IRD-2001"]
+
+
+def test_8_a_prefix_is_a_document_part_not_a_fixed_word():
+    """The prefix is 2-6 letters, a hyphen and one letter, in any case, and it
+    starts a token: the tail of a longer token is not a prefix."""
+    from utils.tracer.loader import parent_ids, requirement_ids
+
+    assert parent_ids("XY-B INS 0006") == ["INS-0006"]
+    assert parent_ids("DOCS-C IRD 2001") == ["IRD-2001"]
+    assert parent_ids("abc-a IRD 2001") == ["IRD-2001"]            # lowercase prefix
+    assert requirement_ids("Abc-A IRD 2001 R-1") == ["IRD-2001", "R-1"]
+    assert parent_ids("R-STO-A INS 0006") == ["R-STO-A", "INS", "0006"]  # mid-token
+    assert parent_ids("_ABC-A IRD 2001") == ["_ABC-A", "IRD", "2001"]
+    assert parent_ids("ABC-AB IRD 2001") == ["ABC-AB", "IRD", "2001"]    # two letters after the hyphen
+    assert parent_ids("A-B IRD 2001") == ["A-B", "IRD", "2001"]          # a one-letter first part
+    assert parent_ids("ABC-A ird 2001") == ["ABC-A", "ird", "2001"]      # prose: lowercase word
 
 
 # ── Task 5 ───────────────────────────────────────────────────────────────────
@@ -699,10 +715,10 @@ def test_5_prefixed_reference_takes_an_id_shaped_identifier():
     sentence's closing period that is not part of it. Prose stays prose."""
     from utils.tracer.loader import parent_ids
 
-    assert parent_ids("EID-A IRD 2001-A") == ["IRD-2001-A"]
-    assert parent_ids("see EID-A IRD 2001.") == ["see", "IRD-2001"]
-    assert parent_ids("EID-A IRD 2001.5, SRD-1") == ["IRD-2001.5", "SRD-1"]
-    assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
+    assert parent_ids("ABC-A IRD 2001-A") == ["IRD-2001-A"]
+    assert parent_ids("see XY-B IRD 2001.") == ["see", "IRD-2001"]
+    assert parent_ids("DOCS-C IRD 2001.5, SRD-1") == ["IRD-2001.5", "SRD-1"]
+    assert parent_ids("ABC-A section 5.2") == ["ABC-A", "section", "5.2"]
 
 
 def test_5_id_shape_needs_an_ascii_digit():
