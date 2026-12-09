@@ -650,8 +650,9 @@ all** switch the whole list. An unticked change keeps the current state, and
 the choice is remembered: the next update that brings the same value keeps it
 without asking ("kept by an earlier decision"); a different value is a
 conflict, because the field is now yours. A new requirement left unticked is
-not created, and nothing is remembered about it. **Cancel** leaves the page;
-nothing has been written.
+not created, and nothing is remembered about it. **Cancel** leaves the page
+(to the import form, or after a re-map to the document's Settings); nothing
+has been written.
 
 If an update would mark more than half of a document's active requirements
 deleted, the review page opens with a red warning at the top; Lesson 19 shows
@@ -1764,7 +1765,7 @@ Every message below was seen while writing this course.
 | Review page: conflict "edited by hand, the file says otherwise" | a field you edited, or kept on an earlier review, that the file changes (Lesson 19) | **keep current** or **take the file's**; the change log keeps both |
 | Review page: conflict "touched by hand; absent from re-imported document" (or "marked deleted in source document"), or "deleted by hand, back in the file" | the file deletes a requirement you touched, or brings back one you deleted | **keep active** / **mark deleted**, **keep deleted** / **restore**; a kept state is not asked again while the file says the same |
 | Review page: **Apply** stays grey | a conflict has no choice yet | choose in every highlighted row |
-| `The document changed since the review — decide the highlighted items.` | the review was applied without a choice for every conflict: the document or the file changed after the page was shown, or the post came from a script | decide the rows shown in red, **Apply** again; nothing was written |
+| `The document changed since the review — decide the highlighted items.` | the review was applied without a choice for every conflict, or with a change the page did not list: the document changed after the page was shown, or the post came from a script | decide the rows shown in red, check the changes shown in red, **Apply** again; nothing was written |
 | Review page: "N value(s) kept by an earlier decision" | the file still says what you rejected before (kept current, or unticked) | nothing; a different file value would be a conflict |
 | `X was saved elsewhere since (now vN) — reload it; nothing was saved` | the requirement changed since the page was loaded | reload the page and edit again |
 | Export redirects with `X / ParentID cannot be written as csvsimple: a line break ends the row` | the value cannot be written in that format | export per document, or remove the line break |
@@ -1835,7 +1836,9 @@ asking. To hand a field back to the file, choose **take the file's**.
 
 **An ID that moved to another document.** The review page asks per ID
 (**skip** or **move here**). A move takes the file's values and records the
-document change in the change log. The question comes back on every import
+document change in the change log. When the move also restores or deletes the
+requirement (deleted in the other document, or marked deleted in this file),
+the conflict shows that as a *Status* row and the summary counts it. The question comes back on every import
 while two files claim the ID, so correct the source that should not have it.
 
 **A new revision with a changed ID column.** Use **update existing** with the

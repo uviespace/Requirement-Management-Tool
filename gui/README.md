@@ -87,8 +87,11 @@ A typical session:
   again. Only the moved-ID question is asked on every import. When more than
   half of the active requirements would be deleted (a wrong file, sheet or ID
   column looks like that) the page opens with a warning. The server plans the
-  update again on **Apply**; a conflict without a choice (the document changed
-  meanwhile) shows the page again and writes nothing.
+  update again on **Apply**; a conflict without a choice, or a change the page
+  did not list (the document changed meanwhile), shows the page again with
+  those rows in red and writes nothing. A move here that also restores or
+  deletes the requirement shows that as a Status row. **Cancel** returns to
+  the import form, or to the document's Settings after a re-map.
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.
