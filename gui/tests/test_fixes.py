@@ -793,6 +793,23 @@ def test_an_interactive_prompt_never_reaches_the_page(client, db, monkeypatch):
 
 
 @pytest.mark.rm
+def test_a_multi_sheet_workbook_without_a_sheet_raises_instead_of_looping(db, tmp_path):
+    """RM's sheet prompt becomes InteractiveInputRequired in the import; the
+    prompt used to swallow it and ask again, so the request never returned."""
+    import pandas as pd
+    from rm_sprint.rm_bridge import InteractiveInputRequired
+
+    project, doc = _project_doc(db, code="TWO")
+    book = tmp_path / "two.xlsx"
+    with pd.ExcelWriter(book) as writer:
+        for sheet in ("One", "Two"):
+            pd.DataFrame({"RequirementID": ["A"]}).to_excel(writer, sheet_name=sheet, index=False)
+    stored = importer.save_upload(project, "two.xlsx", book.read_bytes())
+    with pytest.raises(InteractiveInputRequired):
+        importer.run_import(db, project, doc, stored)
+
+
+@pytest.mark.rm
 def test_an_import_parses_the_csv_once(db, monkeypatch):
     """inspect_file only needs the header; the processor reads the rows."""
     import pandas as pd

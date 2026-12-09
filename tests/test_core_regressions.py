@@ -393,6 +393,36 @@ def test_1_20_multi_sheet_workbook_needs_a_sheet_name(tmp_path):
 
 
 
+def _two_sheet_xlsx(path):
+    with pd.ExcelWriter(path) as writer:
+        for sheet in ("One", "Two"):
+            pd.DataFrame({"RequirementID": ["A"]}).to_excel(writer, sheet_name=sheet, index=False)
+    return path
+
+
+def test_6b_a_sheet_prompt_that_raises_propagates_instead_of_looping(tmp_path, monkeypatch):
+    """The GUI replaces the prompt with one that raises; the sheet prompt used to
+    swallow that and ask again, forever."""
+    class Asked(RuntimeError):
+        pass
+
+    def ask(prompt):
+        raise Asked(prompt)
+
+    monkeypatch.setattr("processors.excel_processor.debug_input", ask)
+    with pytest.raises(Asked):
+        ExcelProcessor(cache=None).extract_requirements(_two_sheet_xlsx(tmp_path / "two.xlsx"))
+
+
+def test_6b_an_unanswered_sheet_prompt_aborts_the_run(tmp_path, monkeypatch):
+    def eof(prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", eof)
+    with pytest.raises(KeyboardInterrupt):
+        ExcelProcessor(cache=None).extract_requirements(_two_sheet_xlsx(tmp_path / "two.xlsx"))
+
+
 def test_1_21a_output_dir_is_relative_to_the_config_file(tmp_path, monkeypatch):
     sub = tmp_path / "cfgdir"
     sub.mkdir()
