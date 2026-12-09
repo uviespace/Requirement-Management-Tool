@@ -706,7 +706,7 @@ def test_the_mapping_form_preselects_the_default_and_the_import_runs(client, db,
     choices = {"id": "RequirementID", "object identifier": "Notes", "status": "skip",
                "compliance": "Compliance", "parent id": "ParentID", "source": "skip"}
     response = client.post(f"/projects/{project.slug}/import/run", data={
-        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "stored_path": str(stored), "doc_mode": str(doc.id), "reviewed": "1",
         "src_cols": list(choices), "target_cols": list(choices.values()),
     })
     assert response.status_code == 200
@@ -738,6 +738,7 @@ def test_the_pre_sanitisation_slug_still_opens_the_project(client, db):
 
 
 # ------------------- 4b item 8: an update that would delete most of a document
+# (Task 9: the warning is on the review page every update goes through)
 
 @pytest.mark.rm
 def test_an_update_deleting_most_requirements_asks_first(client, db, tmp_path):
@@ -746,17 +747,19 @@ def test_an_update_deleting_most_requirements_asks_first(client, db, tmp_path):
     importer.run_import(db, project, doc, stored)
     db.commit()
     partial = tmp_path / "partial.csv"
-    partial.write_text("RequirementID;ParentID;Title\nM-001;Created;First\n", encoding="utf-8")
+    # mini.csv's first row only: the same columns, so the deletions are the only change
+    partial.write_text("\n".join((FIXTURES / "mini.csv").read_text(encoding="utf-8").splitlines()[:2]) + "\n",
+                       encoding="utf-8")
     form = {"stored_path": str(importer.save_upload(project, "partial.csv", partial.read_bytes())),
             "doc_mode": str(doc.id)}
 
     asked = client.post(f"/projects/{project.slug}/import/run", data=form)
     assert asked.status_code == 200
-    assert "3 of 4" in asked.text and 'name="confirm_removals" value="1"' in asked.text
+    assert "mark 3 of 4 requirements deleted" in asked.text and 'name="reviewed" value="1"' in asked.text
     db.expire_all()
     assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 4
 
-    done = client.post(f"/projects/{project.slug}/import/run", data={**form, "confirm_removals": "1"})
+    done = client.post(f"/projects/{project.slug}/import/run", data={**form, "reviewed": "1"})
     assert done.status_code == 200
     db.expire_all()
     assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 1
@@ -790,7 +793,7 @@ def test_a_remap_onto_colliding_columns_is_refused_and_changes_nothing(client, d
     choices = {"id": "RequirementID", "object identifier": "skip", "status": "skip",
                "compliance": "Compliance", "parent id": "ParentID", "source": "skip"}
     client.post(f"/projects/{project.slug}/import/run", data={
-        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "stored_path": str(stored), "doc_mode": str(doc.id), "reviewed": "1",
         "src_cols": list(choices), "target_cols": list(choices.values()),
     })
     db.expire_all()
@@ -822,7 +825,7 @@ def test_an_interactive_prompt_never_reaches_the_page(client, db, monkeypatch):
     def prompt(*args, **kwargs):
         raise InteractiveInputRequired("Enter column number for 'SECRET-PROMPT-TEXT': ")
 
-    monkeypatch.setattr(importer, "run_import", prompt)
+    monkeypatch.setattr(importer, "plan_import", prompt)
     response = client.post(f"/projects/{project.slug}/import/run",
                            data={"stored_path": str(stored), "doc_mode": str(doc.id)}, follow_redirects=False)
     assert response.status_code == 303

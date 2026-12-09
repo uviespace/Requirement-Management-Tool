@@ -27,7 +27,7 @@
           <td class="cell-truncate text-danger">{{ c.old_value }}</td>
           <td class="cell-truncate text-success">{{ c.new_value }}</td>
           <td><span class="badge text-bg-light">{{ c.source }}</span></td>
-          <td class="cell-truncate">{{ c.note }}</td>
+          <td class="cell-truncate">{% if c.source == 'review' %}kept; the file said: {% endif %}{{ c.note }}</td>
         </tr>
         {% else %}
         <tr><td colspan="7" class="text-muted text-center py-4">No changes recorded.</td></tr>

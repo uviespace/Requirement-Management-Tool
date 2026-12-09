@@ -69,10 +69,13 @@ def test_a_reference_fill_error_names_the_uploaded_file(client, db):
 RATIONALE_CSV = "RequirementID;ParentID;Rationale\nR-1;;why one\nR-2;R-1;why two\n"
 
 
-def _run(client, project, doc, stored, mapping):
+def _run(client, project, doc, stored, mapping, decisions=None):
+    """The mapping form posted and its review page applied, with ``decisions``
+    ((requirement, field) -> choice) for the conflicts it lists."""
     return client.post(f"/projects/{project.slug}/import/run", data={
-        "stored_path": str(stored), "doc_mode": str(doc.id),
+        "stored_path": str(stored), "doc_mode": str(doc.id), "reviewed": "1",
         "src_cols": list(mapping), "target_cols": list(mapping.values()),
+        **{importer.decision_name(*item): choice for item, choice in (decisions or {}).items()},
     })
 
 
@@ -94,21 +97,28 @@ def _req(db, key):
     return req
 
 
+EMPTY_REMARKS = {("R-1", "Remarks"): "empty", ("R-2", "Remarks"): "empty"}
+
+
 @pytest.mark.rm
 def test_a_remap_empties_the_field_the_old_mapping_filled(client, db, mapped):
     """Re-mapping rationale Remarks -> ComplianceNotes left the rationale in
-    Remarks too: the importer wrote only the columns the new mapping carries."""
+    Remarks too: the importer wrote only the columns the new mapping carries.
+    Since Task 9 each such field is a conflict on the review page."""
     from rm_sprint.models import ChangeRecord
 
     project, doc, stored = mapped
-    response = _run(client, project, doc, stored, {"rationale": "ComplianceNotes"})
+    asked = _run(client, project, doc, stored, {"rationale": "ComplianceNotes"})
+    assert asked.text.count("data-conflict") == 2 and "no longer fills this field" in asked.text
+    response = _run(client, project, doc, stored, {"rationale": "ComplianceNotes"}, EMPTY_REMARKS)
     assert [(r.remarks, r.compliance_notes) for r in (_req(db, "R-1"), _req(db, "R-2"))] == [
         ("", "why one"), ("", "why two")]
     emptied = db.query(ChangeRecord).filter_by(field="Remarks", new_value="", source="import").count()
     assert emptied == 2
-    assert "Fields emptied: the column mapping no longer fills them from the file" in response.text
+    assert "emptied" in response.text
     # and back: ComplianceNotes is emptied, Remarks filled again
-    _run(client, project, doc, stored, {"rationale": "Remarks"})
+    _run(client, project, doc, stored, {"rationale": "Remarks"},
+         {("R-1", "ComplianceNotes"): "empty", ("R-2", "ComplianceNotes"): "empty"})
     assert (_req(db, "R-1").remarks, _req(db, "R-1").compliance_notes) == ("why one", "")
 
 
@@ -119,9 +129,10 @@ def test_a_remap_keeps_a_hand_edited_field_and_lists_it(client, db, mapped):
     project, doc, stored = mapped
     write_fields(db, _req(db, "R-1"), {"Remarks": "by hand"}, source="manual")
     db.commit()
-    response = _run(client, project, doc, stored, {"rationale": "ComplianceNotes"})
+    response = _run(client, project, doc, stored, {"rationale": "ComplianceNotes"},
+                    {("R-1", "Remarks"): "keep", ("R-2", "Remarks"): "empty"})
     assert (_req(db, "R-1").remarks, _req(db, "R-2").remarks) == ("by hand", "")
-    assert "1 manual edit(s) kept" in response.text and "by hand" in response.text
+    assert "kept" in response.text and "emptied" in response.text
 
 
 @pytest.mark.rm
@@ -159,7 +170,8 @@ def test_a_remap_of_an_auto_mapped_column_survives_the_next_update(client, db):
     db.refresh(doc)
     assert doc.mapping_dict() == {"requirementid": "RequirementID", "parentid": "ParentID", "status": "Compliance"}
 
-    _run(client, project, doc, stored, {"requirementid": "RequirementID", "parentid": "ParentID", "status": "Remarks"})
+    _run(client, project, doc, stored, {"requirementid": "RequirementID", "parentid": "ParentID", "status": "Remarks"},
+         {("R-1", "Compliance"): "empty", ("R-2", "Compliance"): "empty"})
     assert (_req(db, "R-1").compliance, _req(db, "R-1").remarks) == ("", "C")
 
     update = importer.save_upload(project, "s.csv", STATUS_CSV.encode())
@@ -168,19 +180,19 @@ def test_a_remap_of_an_auto_mapped_column_survives_the_next_update(client, db):
                        data={"stored_path": str(update), "doc_mode": str(doc.id)}).text
     assert "status → <strong>Compliance</strong>" not in html
     assert _form_mapping(html) == {"status": "Remarks"}
-    assert "no longer fills from the file is emptied" in html  # said before it happens
+    assert "review page" in html  # said before it happens
     response = _run(client, project, doc, update, _form_mapping(html))
     assert (_req(db, "R-1").compliance, _req(db, "R-1").remarks) == ("", "C")
-    assert "Fields emptied" not in response.text
+    assert "Review the update" not in response.text and "emptied" not in response.text
     db.refresh(doc)
     assert doc.mapping_dict()["status"] == "Remarks"
 
 
-def test_the_import_form_says_an_update_empties_what_the_mapping_no_longer_fills(client, db):
+def test_the_import_form_says_an_update_is_reviewed_first(client, db):
     project, _doc = _project_doc(db, code="UF")
     db.commit()
     html = client.get(f"/projects/{project.slug}/import").text
-    assert "no longer fills is emptied" in html
+    assert "review page" in html and "no longer fills is emptied" not in html
 
 
 # ------------------------- 3, 4: trace headers name levels; page = download

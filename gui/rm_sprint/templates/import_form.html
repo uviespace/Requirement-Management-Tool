@@ -28,10 +28,11 @@
               {% endfor %}
             </select>
             <div class="form-text">
-              Updating an existing document diffs against its current requirements:
-              changed fields are versioned in the change log, vanished requirements are marked deleted.
-              A field the earlier import filled and the chosen mapping no longer fills is emptied (a column
-              the new file drops, or one set to skip), except where it was edited by hand.
+              Updating an existing document compares the file with its current requirements and shows a
+              review page before anything is written: conflicts (a field edited by hand that the file
+              changes, a field the mapping no longer fills, a requirement you touched that the file deletes
+              or restores, an ID another document owns) need your choice; the other changes are ticked and
+              can be unticked. Applied changes are versioned in the change log.
             </div>
           </div>
 

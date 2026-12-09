@@ -1,12 +1,12 @@
 {
   "imports": {
-    "01 MRD": {"total_rows": 12, "created": 10, "skipped_no_id": 2, "conflicts": [], "duplicate_keys": [],
+    "01 MRD": {"total_rows": 12, "created": 10, "skipped_no_id": 2, "decided": [], "duplicate_keys": [],
                "marked_deleted": ["1009"]},
     "02 INS rev A": {"total_rows": 17, "created": 17, "applicability_forced": [],
                      "cleaned_values": []},
     "03 ICU": {"total_rows": 6, "created": 6},
     "04 PSU": {"total_rows": 5, "created": 5},
-    "05 DET": {"total_rows": 6, "created": 5, "conflicts": ["INS-0005"]},
+    "05 DET": {"total_rows": 6, "created": 5, "decided": [["INS-0005", "Document", "skipped"]]},
     "06 THM": {"total_rows": 5, "created": 5},
     "07 ASW rev A": {"total_rows": 13, "created": 13},
     "08 OPS": {"total_rows": 5, "created": 5},
