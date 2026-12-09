@@ -216,6 +216,21 @@ def test_6b_pdf_end_label_mentioned_in_a_line_does_not_end_the_block(tmp_path):
     assert req.definition == "See the Compliance Comment : field for the rest of this text."
 
 
+def test_final_pdf_lines_after_the_end_label_stay_in_its_field(tmp_path):
+    """A multi-line Compliance Comment is kept whole, up to the next ID, even
+    when a line looks like a label: over-capture shows, a silent drop does not."""
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\nThe software shall do one.\nCompliance : C\n"
+        "Compliance Comment : Compliant by design,\nsee analysis AN-12 section 4.\nCompliance : PC\n"
+        "ID : APP-002\nObject Type : Requirement\nThe software shall do two.\n"
+        "Compliance Comment : none"
+    ])
+    reqs = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert [(r.requirement_id, r.compliance) for r in reqs] == [("APP-001", "C"), ("APP-002", "")]
+    assert reqs[0].compliance_notes == "Compliant by design, see analysis AN-12 section 4. Compliance : PC"
+    assert reqs[1].compliance_notes == "none"
+
+
 def test_1_10_filter_redundant_covers_deleted_and_same_level_parents():
     tracer = RequirementsTracer()
     tracer.add_source(
@@ -499,6 +514,13 @@ def test_4b_C_self_reference_and_cycle_members_stay_leaves():
     assert set(tracer.filter_redundant(ancestry)[1]) == {"DPU-8", "A", "B"}
 
 
+
+def test_final_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf():
+    """D names A, A and B name each other: only D is a leaf (the GUI agrees,
+    gui/tests/test_fixes.py, same shape)."""
+    tracer = _tracer({"L0": [("A-1", "B-1"), ("B-1", "A-1"), ("D-1", "A-1")]})
+    assert list(tracer.filter_redundant(tracer.trace())[0]) == ["D-1"]
+
 def test_4b_1_prose_in_parent_id_is_reported_not_traced(caplog):
     tracer = _tracer({"L0": [("1001", "")], "L1": [("R-1", "See operations concept 1001 SRD-7")]})
     with caplog.at_level(logging.WARNING):
@@ -737,11 +759,19 @@ def test_7b_8_the_pipeline_stops_on_a_malformed_csv_without_a_traceback(tmp_path
 
 def test_7b_12_trace_on_a_raw_document_says_to_run_the_pipeline(tmp_path, caplog):
     """A raw file lacks the critical columns, a PDF cannot be read at all: both
-    are what `pipeline` normalizes first."""
+    are what `pipeline` normalizes first. Either stops `trace` with exit 1 and
+    one ERROR line naming the file, never a trace with the document missing."""
+    import requirements_cli
+
     raw = _csv(tmp_path / "raw.csv", "Req ID;Text\nA-1;first\n")
-    with caplog.at_level(logging.WARNING):
-        assert load_requirements(str(raw), None, "RAW") == []
-    assert "pipeline" in caplog.text
+    with pytest.raises(ValueError, match="pipeline"):
+        load_requirements(str(raw), None, "RAW")
+    cfg = _csv(tmp_path / "t.cfg", "[general]\noutput_dir = out\n[sources]\nRAW = raw.csv\n"
+                                   "[hierarchy]\norder = RAW\n[export]\nancestry_xlsx = t.csv\n")
+    with caplog.at_level(logging.ERROR):
+        assert requirements_cli.main(["trace", "-c", str(cfg)]) == 1
+    [error] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert "raw.csv" in error and "['ParentID']" in error and "\n" not in error
     pdf = tmp_path / "doc.pdf"
     pdf.write_bytes(b"%PDF-1.4 not read")
     with pytest.raises(ValueError, match="pipeline"):
@@ -755,3 +785,61 @@ def test_7b_11_the_pdf_reader_imports_pymupdf_not_the_deprecated_fitz():
     run = subprocess.run([sys.executable, "-c", "import sys, processors.pdf_extract; print('fitz' in sys.modules)"],
                          cwd=root, capture_output=True, text=True)
     assert run.stdout.strip() == "False" and "fitz" not in run.stderr
+
+
+def test_final_columns_named_after_a_field_map_without_a_question(tmp_path, monkeypatch):
+    """One exact-field-name rule for both tools (utils.constants.auto_target):
+    the GUI maps these by itself, so the CLI must not ask about them."""
+    src = _csv(tmp_path / "f.csv", "RequirementID;sub_type;compliance_notes;verification_notes;"
+                                    "reference_document;updates_made\nR-1;a;b;c;d;e\n")
+
+    def no_question(prompt=""):
+        raise AssertionError(f"asked: {prompt}")
+
+    monkeypatch.setattr("processors.excel_processor.debug_input", no_question)
+    [req] = ExcelProcessor(FileCache(cache_dir=tmp_path / "cache")).extract_requirements(src)
+    assert (req.sub_type, req.compliance_notes, req.verification_notes,
+            req.reference_document, req.updates_made) == ("a", "b", "c", "d", "e")
+
+
+def test_final_a_source_missing_from_the_hierarchy_is_warned(tmp_path, caplog):
+    cfg = _csv(tmp_path / "t.cfg", "[sources]\nA = a.csv\nB = b.csv\n[hierarchy]\norder = A\n")
+    with caplog.at_level(logging.WARNING):
+        load_config(str(cfg))
+    [warning] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "'B'" in warning and "[hierarchy]" in warning
+
+
+def test_final_manage_batch_fails_when_a_file_fails_and_reads_csvsimple(tmp_path, monkeypatch, capsys):
+    import requirements_cli
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    _csv(docs / "a.csv", "RequirementID;ParentID\nA-1;\n")
+    _csv(docs / "b.csv_SEMICOLON", "RequirementID;ParentID\nB-1;\n")
+    monkeypatch.chdir(tmp_path)  # outputs go to output/, the cache to .cache/
+    assert requirements_cli.main(["manage", "--batch", str(docs)]) == 0
+    assert (tmp_path / "output" / "b_normalized.csv").exists()
+    _csv(docs / "c.csv", MALFORMED)
+    assert requirements_cli.main(["manage", "--batch", str(docs)]) == 1
+    assert "BATCH COMPLETE: 2/3" in capsys.readouterr().out
+
+
+def test_final_a_file_with_no_requirements_is_warned(tmp_path, monkeypatch, capsys):
+    import requirements_cli
+
+    src = _csv(tmp_path / "empty.csv", "RequirementID;ParentID\n")
+    monkeypatch.chdir(tmp_path)
+    requirements_cli.main(["manage", str(src)])
+    assert "WARNING: empty.csv yielded 0 requirements" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["matrix", "manage"])
+def test_final_a_bad_cfg_is_one_error_line_not_a_traceback(tmp_path, capsys, command):
+    import requirements_cli
+
+    cfg = _csv(tmp_path / "bad.cfg", "output_dir = out\n")  # no section header
+    assert requirements_cli.main([command, "-c", str(cfg)]) == 1
+    out = capsys.readouterr()
+    [line] = [l for l in (out.out + out.err).splitlines() if "Error" in l]
+    assert "bad.cfg" in line and "Traceback" not in out.err

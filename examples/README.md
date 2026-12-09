@@ -28,12 +28,12 @@ them as sets.
 | 2 | ICU | `L2_ICU_subsystem_requirements.csv` | semicolon CSV, superseded by DPU |
 | 2 | DPU | `L2_DPU_subsystem_requirements.csv` | semicolon CSV, renamed successor of ICU |
 | 2 | PSU | `L2_PSU_power_requirements.pdf` | PDF, ruled table over two pages |
-| 2 | FEE | `L2_FEE_front_end_requirements.pdf` | PDF, keyword-line layout over two pages |
+| 2 | DET | `L2_DET_detector_readout_requirements.pdf` | PDF, keyword-line layout over two pages |
 | 2 | THM | `L2_THM_thermal_requirements.csv` | comma-delimited CSV, cp1252 |
 | 3 | ASW | `L3_ASW_software_requirements_revA.csv_SEMICOLON`, `…_revB…` | csvsimple brace format, ID template `SW-{Area}-{Num}`, two revisions |
 | extra | OPS | `OPS_operations_requirements.xlsx` | extra-links source (links to levels 0–3) |
 
-The CLI has one level per source (`demo.cfg`: MRD, INS, DPU, FEE, THM, ASW,
+The CLI has one level per source (`demo.cfg`: MRD, INS, DPU, DET, THM, ASW,
 extra OPS) and no notion of revisions or supersession: it reads revision B,
 DPU instead of ICU, and leaves out PSU (it has no table-PDF reader).
 
@@ -56,8 +56,8 @@ does exactly this; run it from `gui/` with `python -m pytest tests/test_examples
 | 1 | MRD (0) | MRD xlsx | — |
 | 2 | INS (1) | INS rev A | `rationale` → Remarks |
 | 3 | ICU (2) | ICU csv | — |
-| 4 | PSU (2) | PSU pdf | scheme table, header 60 pt, footer 40 pt; `ID` → RequirementID, `Parent` → ParentID, `Text` → Definition |
-| 5 | FEE (2) | FEE pdf | scheme keyword line, header 60 pt, footer 40 pt |
+| 4 | PSU (2) | PSU pdf | scheme table, header 60 pt, footer 40 pt; `ID`, `Parent`, `Text` map automatically |
+| 5 | DET (2) | DET pdf | scheme keyword line, header 60 pt, footer 40 pt |
 | 6 | THM (2) | THM csv | — |
 | 7 | ASW (3) | ASW rev A | ID template `SW-{Area}-{Num}`; `area`, `num` → skip |
 | 8 | OPS (4) | OPS xlsx | `1` → skip |
@@ -95,10 +95,10 @@ consistency rules. Everywhere else both tools give the same answer.
 | 13 | ASW | all | csvsimple file, RequirementID from `SW-{Area}-{Num}`, leading zeros kept (SW-TM-001) | `[transforms]` template | template field; Area/Num skipped |
 | 14 | ASW | SW-TM-005 | `;` inside braces | braces group the field; row kept, text without braces | same |
 | 15 | ASW | SW-TC-003 | braced field without `;` | braces removed | same |
-| 16 | FEE | all | keyword-line PDF with running header/footer | PDF processor reads every block | keyword-line scheme |
-| 17 | FEE | FEE-001, FEE-004 | first block on a page | read (no header guess cuts it) | read |
-| 18 | FEE | FEE-005 | "APID : 0x1A3" inside the text | ID stays FEE-005, text intact | same |
-| 19 | PSU | all | ruled table, two pages, header row repeated, wrapped cells | not in cfg (differs: the CLI's PDF reader knows the keyword layout only; the GUI's table scheme needs the page and column choices made on screen) | table scheme; ID/Parent/Text mapped by hand |
+| 16 | DET | all | keyword-line PDF with running header/footer | PDF processor reads every block; it trims nothing, so the page-2 header and footer follow DET-003's end label and land in its ComplianceNotes | keyword-line scheme, header and footer trimmed |
+| 17 | DET | DET-001, DET-004 | first block on a page | read (no header guess cuts it) | read |
+| 18 | DET | DET-005 | "APID : 0x1A3" inside the text | ID stays DET-005, text intact | same |
+| 19 | PSU | all | ruled table, two pages, header row repeated, wrapped cells | not in cfg (differs: the CLI's PDF reader knows the keyword layout only; the GUI's table scheme needs the page choices made on screen) | table scheme; ID/Parent/Text mapped through the aliases |
 | 20 | OPS | OPS-001…005 | extra links to L0, L1, L2, L3 and two levels at once | `[extra_links]`: each row holds its parents and their ancestors only; SW-TC-001 and SW-TC-002 stop being leaves because OPS-005 and OPS-004 cover them | document at level 4, ordinary links |
 | 21 | INS | INS-0002 | ParentID `1002; 1004` | two parents | same |
 | 22 | INS, OPS, PSU | INS-0003, OPS-005, PSU-04 | ParentID with `,` (`1005,1008`, `INS-0004, SW-TC-001`) | split | same |
@@ -111,17 +111,17 @@ consistency rules. Everywhere else both tools give the same answer.
 | 29 | THM, DPU, ASW | THM-or-02, DPU-OR-01 | identifiers containing `or` / `OR` | resolve, `or` is not stripped | same |
 | 30 | INS | INS-0016 → SRD-0042 | unresolved external parent | Level -1 (External) | Resolve: unreviewed external |
 | 31 | INS | INS-0017 | prose in ParentID ("See operations concept") | no trace edge, no external parent; a warning names INS-0017 (ParentID text that is not an identifier) | same; Resolve: unparsed `See operations concept` |
-| 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | INS-0010 is no leaf | same; Resolve: same level |
-| 33 | FEE | FEE-003 → DPU-0004 | parent in another document of the same level | traced | traced; Resolve: same level |
-| 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf | same; Resolve: same level |
-| 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor | same; Resolve: same level (it names itself), not as text that is not an identifier |
-| 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed) | same (assumed); Resolve: same level |
+| 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | INS-0010 is no leaf; a warning names INS-0011 (doesn't point upward, same document) | same; Resolve: same level |
+| 33 | DET | DET-003 → DPU-0004 | parent in another document of the same level | traced | traced; Resolve: same level |
+| 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf; a warning names INS-0012 (doesn't point upward, lower level) | same; Resolve: same level |
+| 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor; a warning names DPU-0008 (names itself) | same; Resolve: same level (it names itself), not as text that is not an identifier |
+| 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed); a cycle warning names both, and each gets a same-document warning | same (assumed); Resolve: same level |
 | 37 | DPU | DPU-0005 | duplicate ID within a document | one requirement, the first row (Title `Compression`); a duplicate warning names it | same; import reports duplicate key |
-| 38 | FEE | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | conflict reported, row skipped |
+| 38 | DET | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | conflict reported, row skipped |
 | 39 | INS | INS-0015/16/17 | Compliance `N/A`, `NA`, `None` | kept as written | same |
 | 40 | INS rev B | INS-0013 | Applicability N with Compliance C | kept as C (differs: the CLI passes values through, it has no rules) | Compliance forced to `-` (the project database's consistency rule; the import summary lists it) |
 | 41 | INS | INS-0011 | line break in Compliance (`C⏎C`) | kept as written (no silent rewrite); a warning names INS-0011 | kept as written; Resolve: line breaks/control characters lists it |
-| 42 | INS, DPU, FEE, THM, ASW | INS-0016, DPU-0009, FEE-002, THM-01, THM-04, SW-TM-004 | Unicode: 10⁻⁶, Ω, ±, µs, °C, ß, ≤ | kept as written | same |
+| 42 | INS, DPU, DET, THM, ASW | INS-0016, DPU-0009, DET-002, THM-01, THM-04, SW-TM-004 | Unicode: 10⁻⁶, Ω, ±, µs, °C, ß, ≤ | kept as written | same |
 | 43 | THM | all | comma-delimited CSV | delimiter detected | same |
 | 44 | THM | all | cp1252-encoded CSV | decoded (°, ±, ß) | same |
 | 45 | OPS | header `1` | numeric column header | no crash; unmapped column, skipped | same |

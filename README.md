@@ -185,7 +185,7 @@ Options:
 How normalization behaves:
 
 - Excel and CSV files use the Excel processor. A `.csv` file may be separated by `;`, `,` or tabs, in UTF-8 or cp1252; a `.csv_SEMICOLON` file is read with brace-delimited fields (LaTeX `csvsimple`). A CSV line with more fields than the header stops the read with a one-line error naming the file and the line (`Error: bad.csv: … Expected 3 fields in line 3, saw 4`, exit status 1); nothing is dropped silently.
-- PDF files use the PDF processor with the keyword-line scheme (`Label : value` lines, blocks from `ID` to `Compliance Comment`). A block whose end label is missing is kept, ended by the next start label, and a WARNING names it. Table PDFs give 0 requirements here; import them in the GUI, which also has the table scheme.
+- PDF files use the PDF processor with the keyword-line scheme (`Label : value` lines, blocks from one `ID` to the next; the lines after `Compliance Comment` stay in ComplianceNotes, a running header or footer at a page break included, since the CLI trims none). A block whose end label is missing is kept, ended by the next start label, and a WARNING names it. Table PDFs give 0 requirements here, with a WARNING; import them in the GUI, which also has the table scheme.
 - Unmapped columns trigger an interactive mapping prompt; the answer is cached per file. When two columns map to the same field, the one named after the field fills it (else the first) and the other is asked about; the GUI preselects the same column.
 - Multi-sheet Excel files prompt for a sheet if none is given (`file.xlsx :: Sheet` in a `.cfg`); `trace` does not prompt and stops with the list of sheets.
 - Text is cleaned and compliance values are normalized to `C`, `NC`, or `PC` when they are spelled out (`Compliant`, `partially compliant`, …); other values are kept as written.
@@ -194,7 +194,7 @@ How normalization behaves:
 
 ### `trace`
 
-Tracing only. Use this when your requirement sources are already in the 18-column form, such as the files a `pipeline` run normalized (its generated config lists them). On raw documents use `pipeline`: `trace` does not normalize, so it skips a source without the `RequirementID`/`ParentID` columns (WARNING) and stops at a PDF source (ERROR); both messages say to run `pipeline`.
+Tracing only. Use this when your requirement sources are already in the 18-column form, such as the files a `pipeline` run normalized (its generated config lists them). On raw documents use `pipeline`: `trace` does not normalize, so it stops (ERROR, exit 1) at a source without the `RequirementID`/`ParentID` columns and at a PDF source; both messages say to run `pipeline`.
 
 Examples:
 
@@ -342,7 +342,7 @@ row order kept), with only that column rewritten:
 Rows are matched by their RequirementID, built as the import builds it (the
 source's ID template, else its ID column: the header RM's aliases know, or the
 one you mapped to RequirementID when the normalize step asked); a row without one keeps its cell.
-The source file is never overwritten. If the fill fails (a column the file
+The source file is never overwritten. An `.xlsx` keeps its values, formatting and other sheets, but openpyxl drops its shapes, images and form controls. If the fill fails (a column the file
 lacks, an unsupported format), the command exits non-zero and the error names
 the file it did NOT refresh; a file of that name from an earlier run is left
 as it was. The GUI offers the same file as a download under a document's

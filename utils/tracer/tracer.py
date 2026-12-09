@@ -94,6 +94,7 @@ class RequirementsTracer:
         Returns ancestry keyed by file label -> req_id -> {level: ids_str}.
         """
         self._build_relationships()
+        self._report_cycles()
         ancestry = self._scrape_ancestry()
         if self.extra_links:
             ancestry = self._handle_extra_links(ancestry)
@@ -230,6 +231,8 @@ class RequirementsTracer:
                 "only its identifiers are traced" if parents else "nothing is traced",
                 " ".join(req.parent_id.split()),
             )
+        if not deleted:  # like the GUI's Resolve, which lists active requirements
+            self._report_not_upward(req, parents)
         for p in parents:
             if deleted:
                 self.parent_to_children[p].add(child_id + " [DELETED]")
@@ -237,6 +240,44 @@ class RequirementsTracer:
             else:
                 self.parent_to_children[p].add(child_id)
                 self.child_to_parents[child_id].add(p)
+
+    def _report_not_upward(self, req, parents: List[str]) -> None:
+        """Warn for a parent that is the requirement itself, or is not above it
+        (the GUI's "Parent references that don't point upward"). The link is
+        kept: a document's own flowdown is fine, a cross-reference is not, and
+        only the owner can tell them apart."""
+        child_id = req.requirement_id
+        label = self.all_requirements[child_id]["file_label"]
+        for p in parents:
+            if p == child_id:
+                log.warning("ParentID of %s names itself; it traces nowhere", child_id)
+            elif p in self.all_requirements:
+                parent_label = self.all_requirements[p]["file_label"]
+                if parent_label == label:
+                    where = "same document"
+                elif self.file_hierarchy.get(parent_label, -1) > self.file_hierarchy.get(label, -1):
+                    where = f"lower level, {parent_label}"
+                else:
+                    continue
+                log.warning(
+                    "ParentID of %s names %s, a parent reference that doesn't point upward (%s); the link is kept",
+                    child_id, p, where,
+                )
+
+    def _report_cycles(self) -> None:
+        """One warning per ParentID cycle (A names B, B names A). The links are
+        kept; filter_redundant keeps the members leaves unless something
+        outside the cycle derives from them."""
+        seen: Set[str] = set()
+        for req_id in sorted(self.all_requirements):
+            if req_id in seen:
+                continue
+            cycle = {a for a in self.ancestors(req_id) if a in self.all_requirements and req_id in self.ancestors(a)}
+            if cycle:
+                members = sorted(cycle | {req_id})
+                seen.update(members)
+                log.warning("ParentID cycle through %s: each is its own ancestor; the links are kept",
+                            ", ".join(members))
 
     def _build_relationships(self) -> None:
         """Traverse the hierarchy bottom-up to build parent-child links."""

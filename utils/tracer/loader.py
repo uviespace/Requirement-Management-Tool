@@ -161,9 +161,7 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
     """Shared: validate, normalise and convert a DataFrame to requirement dicts."""
     missing = [col for col in ("RequirementID", "ParentID") if col not in df.columns]
     if missing:
-        log.warning("'%s' missing critical columns: %s — skipping (a raw document? %s)",
-                    source_name, missing, _RUN_PIPELINE)
-        return []
+        raise ValueError(f"'{source_name}' missing critical columns: {missing} (a raw document? {_RUN_PIPELINE})")
 
     # Ensure all 18 schema columns exist
     for col in COLUMNS:

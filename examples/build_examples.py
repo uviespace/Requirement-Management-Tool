@@ -129,19 +129,19 @@ PSU_PAGES = [
     ],
 ]
 
-# ── L2 front-end requirements: PDF, keyword-line layout (two pages) ──────────
-# (ID, Source, definition lines, verification, compliance). FEE-005's second
+# ── L2 detector readout requirements: PDF, keyword-line layout (two pages) ───
+# (ID, Source, definition lines, verification, compliance). DET-005's second
 # definition line holds "APID : ..." — a keyword inside the text. The last
 # block reuses an INS identifier: a duplicate across documents.
-FEE_PAGES = [
+DET_PAGES = [
     [
-        ("FEE-001", "INS-0001", ["The FEE shall digitise each detector pixel with a resolution of 16 bit."], "Test", "C"),
-        ("FEE-002", "INS-0003", ["The FEE shall time-stamp each detector frame with a resolution of 10 µs."], "Test", "C"),
-        ("FEE-003", "DPU-0004", ["The FEE shall execute configuration commands received from the DPU."], "Test", "C"),
+        ("DET-001", "INS-0001", ["The DET shall digitise each detector pixel with a resolution of 16 bit."], "Test", "C"),
+        ("DET-002", "INS-0003", ["The DET shall time-stamp each detector frame with a resolution of 10 µs."], "Test", "C"),
+        ("DET-003", "DPU-0004", ["The DET shall execute configuration commands received from the DPU."], "Test", "C"),
     ],
     [
-        ("FEE-004", "INS-0005", ["The FEE shall consume less than 6 W in all operating modes."], "Analysis", "PC"),
-        ("FEE-005", "INS-0001", ["The FEE shall report its status in housekeeping packets with", "APID : 0x1A3 at a rate of 1 Hz."], "Test", "C"),
+        ("DET-004", "INS-0005", ["The DET shall consume less than 6 W in all operating modes."], "Analysis", "PC"),
+        ("DET-005", "INS-0001", ["The DET shall report its status in housekeeping packets with", "APID : 0x1A3 at a rate of 1 Hz."], "Test", "C"),
         ("INS-0005", "1007", ["The INS shall draw no more than 38 W from the spacecraft power bus."], "Analysis", "C"),
     ],
 ]
@@ -269,7 +269,7 @@ def write_keyword_pdf(path: Path, title: str, pages: list) -> None:
         for req_id, source, definition, verification, compliance in blocks:
             lines = [f"ID : {req_id}", "Object Type : Requirement", *definition,
                      f"Source : {source}", f"Verification Method : {verification}",
-                     f"Compliance : {compliance}", "Subsystem Allocation : FEE",
+                     f"Compliance : {compliance}", "Subsystem Allocation : DET",
                      "Justification & Comments :", "Compliance Comment :"]
             for line in lines:
                 page.insert_text((50, y), line, fontsize=10)
@@ -316,8 +316,8 @@ def build(out_dir: Path) -> list:
         "L2_DPU_subsystem_requirements.csv": lambda p: write_csv(p, DPU_HEADERS, DPU_ROWS, ";", "utf-8"),
         "L2_PSU_power_requirements.pdf": lambda p: write_table_pdf(
             p, "DEMO-INS-PSU-RS  Power Supply Unit Requirements  Issue 1", PSU_HEADERS, PSU_PAGES),
-        "L2_FEE_front_end_requirements.pdf": lambda p: write_keyword_pdf(
-            p, "DEMO-INS-FEE-RS  Front-End Electronics Requirements  Issue 1", FEE_PAGES),
+        "L2_DET_detector_readout_requirements.pdf": lambda p: write_keyword_pdf(
+            p, "DEMO-INS-DET-RS  Detector Readout Requirements  Issue 1", DET_PAGES),
         "L2_THM_thermal_requirements.csv": lambda p: write_csv(p, THM_HEADERS, THM_ROWS, ",", "cp1252"),
         "L3_ASW_software_requirements_revA.csv_SEMICOLON": lambda p: p.write_text(
             "\n".join([ASW_HEADER, *ASW_REV_A]) + "\n", encoding="utf-8"),

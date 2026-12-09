@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional
 
 from utils.base_processor import BaseProcessor, Requirement, apply_id_template
-from utils.constants import COLUMNS, COLUMN_MAPPING
+from utils.constants import COLUMNS, auto_target
 from utils.text_processing import clean_column
 from utils.io_helpers import EXCEL_EXTS, debug_input, read_table
 
@@ -19,7 +19,7 @@ class ExcelProcessor(BaseProcessor):
     
     Features:
     - Multi-sheet Excel file support with caching
-    - Automatic column mapping via COLUMN_MAPPING
+    - Automatic column mapping via auto_target (exact field names, then aliases)
     - Interactive mapping for unmapped columns
     - Column assignment tracking (prevents duplicates)
     - Cache previous user choices
@@ -186,13 +186,13 @@ class ExcelProcessor(BaseProcessor):
         # silently overwriting it.
         by_target = {}
         for src_col in df.columns:
-            by_target.setdefault(COLUMN_MAPPING.get(src_col), []).append(src_col)
+            by_target.setdefault(auto_target(src_col), []).append(src_col)
         keeper = {
             tgt: next((src for src in srcs if src.replace(" ", "").replace("_", "") == tgt.lower()), srcs[0])
             for tgt, srcs in by_target.items() if tgt
         }
         for src_col in df.columns:
-            tgt_col = COLUMN_MAPPING.get(src_col)
+            tgt_col = auto_target(src_col)
             if tgt_col and keeper[tgt_col] != src_col:
                 print(f"Column '{src_col}' would also map to '{tgt_col}', "
                       f"taken by '{keeper[tgt_col]}'")

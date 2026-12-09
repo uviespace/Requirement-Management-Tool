@@ -6,10 +6,14 @@
     "1": "skip"
   },
   "warnings": {
-    "DPU-0005": "duplicate",
-    "INS-0005": "duplicate",
-    "INS-0011": "line break",
-    "INS-0017": "not an identifier"
+    "DPU-0005": ["duplicate"],
+    "DPU-0008": ["names itself"],
+    "INS-0005": ["duplicate"],
+    "INS-0011": ["line break", "doesn't point upward (same document)"],
+    "INS-0012": ["doesn't point upward (lower level, asw)"],
+    "INS-0017": ["not an identifier"],
+    "SW-HK-001": ["doesn't point upward (same document)", "cycle"],
+    "SW-HK-002": ["doesn't point upward (same document)", "cycle"]
   },
   "remarks": {
     "INS-0013": "Optional mode, not used by DEMO."

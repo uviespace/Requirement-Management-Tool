@@ -74,6 +74,9 @@ def process_single_file(
         return False
     requirements, df, processor = normalized
     print(f"\nExtracted {len(requirements)} requirements")
+    if not requirements:
+        hint = " (the command line reads keyword-line PDFs only)" if input_path.suffix.lower() == ".pdf" else ""
+        print(f"WARNING: {input_path.name} yielded 0 requirements{hint}")
     
     # Determine output path
     if output_path is None:
@@ -133,12 +136,15 @@ def process_batch(
     cache: Optional[FileCache] = None
 ):
     """
-    Process all files in a directory.
+    Process all files in a directory, in name order.
     
     Args:
         directory: Directory containing requirements files
-        file_type_filter: 'all', 'pdf', 'excel', or 'csv'
+        file_type_filter: 'all', 'pdf', 'excel', or 'csv' (csv includes .csv_SEMICOLON)
         cache: FileCache instance (created if None)
+
+    Returns:
+        True if every file was processed.
     """
     if cache is None:
         cache = FileCache()
@@ -150,23 +156,23 @@ def process_batch(
     
     # Supported extensions
     extensions = {
-        'all': ['.pdf', '.xlsx', '.xls', '.xlsm', '.csv'],
+        'all': ['.pdf', '.xlsx', '.xls', '.xlsm', '.csv', '.csv_semicolon'],
         'pdf': ['.pdf'],
         'excel': ['.xlsx', '.xls', '.xlsm'],
-        'csv': ['.csv'],
+        'csv': ['.csv', '.csv_semicolon'],
     }
     
     allowed_exts = extensions.get(file_type_filter, extensions['all'])
     
     # Find all matching files
-    files = [
+    files = sorted(
         f for f in directory.iterdir()
         if f.is_file() and f.suffix.lower() in allowed_exts
-    ]
+    )
     
     if not files:
         print(f"No {file_type_filter} files found in {directory}")
-        return
+        return True
     
     print(f"Found {len(files)} file(s) to process\n")
     
@@ -181,6 +187,7 @@ def process_batch(
             continue
     
     print(f"BATCH COMPLETE: {success_count}/{len(files)} files processed")
+    return success_count == len(files)
 
 
 def normalize_source(entry: SourceEntry, output_dir: Path, cache: FileCache) -> Optional[Path]:
@@ -246,7 +253,7 @@ def main(argv: Optional[Sequence[str]] = None):
         epilog="""
 Examples:
   # Process a single PDF file
-  %(prog)s examples/documents/L2_FEE_front_end_requirements.pdf
+  %(prog)s examples/documents/L2_DET_detector_readout_requirements.pdf
 
   # Process all sources from a config file
   %(prog)s -c examples/demo.cfg
@@ -350,7 +357,11 @@ Examples:
             print(f"Error: {args.config} is not a .cfg file")
             return 1
 
-        return process_from_config(args.config, cache, args.output)
+        try:
+            return process_from_config(args.config, cache, args.output)
+        except (FileNotFoundError, ValueError) as exc:  # a config error
+            print(f"Error: {exc}")
+            return 1
     
     # Handle batch processing
     if args.batch:
@@ -358,8 +369,7 @@ Examples:
             print(f"Error: {args.batch} is not a directory")
             return 1
         
-        process_batch(args.batch, args.type, cache)
-        return 0
+        return 0 if process_batch(args.batch, args.type, cache) else 1
     
     # Handle single file processing
     if args.input:

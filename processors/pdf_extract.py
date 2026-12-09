@@ -226,26 +226,27 @@ def extract_keyword_line(path, settings: dict):
         if current:
             blocks.append(current)
     else:
-        def keep_unended():
+        def close():
             # A block whose end label is missing or mangled still holds a
             # requirement: keep it (ended by the next start label or the end
             # of the document) and say so, rather than dropping it unseen.
-            log.warning("PDF block %r ends without the end label %r; kept, ended by the next %r label or the end of the document",
-                        current[0], end_label, start_label)
+            if not any(starts_label(line, end_label) for line in current):
+                log.warning("PDF block %r ends without the end label %r; kept, ended by the next %r label or the end of the document",
+                            current[0], end_label, start_label)
             blocks.append(current)
 
+        # A block runs to the next start label. The lines after its end label
+        # stay in the end label's field (see below): a heading between blocks
+        # lands there and shows, a multi-line comment is not cut short.
         for line in lines:
             if starts_label(line, start_label):
                 if current:
-                    keep_unended()
+                    close()
                 current = [line]
             elif current:
                 current.append(line)
-                if starts_label(line, end_label):
-                    blocks.append(current)
-                    current = []
         if current:
-            keep_unended()
+            close()
 
     rows = []
     for block in blocks:
@@ -258,15 +259,17 @@ def extract_keyword_line(path, settings: dict):
                 for name, val in m.groupdict().items():
                     values[name] = (val or "").strip()
                 remaining = block[1:]
+        after_end = False
         for line in remaining:
             if stop_re and stop_re.match(line):
                 break
             matched = None
             for label, (own_target, continue_target) in targets.items():
-                if starts_label(line, label):
+                if not after_end and starts_label(line, label):
                     values[own_target] = line.split(delimiter, 1)[1].strip()
                     matched = continue_target
                     break
+            after_end = after_end or (not start_re and starts_label(line, end_label))
             if matched:
                 active = matched
             elif active:

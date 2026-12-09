@@ -289,6 +289,23 @@ def test_notes_marker_deletes_and_its_removal_restores(db, imported):
     assert _by_key(db, imported["project"])["M-001"].status == "active"
 
 
+def test_a_choice_for_a_column_named_after_a_field_wins(db, tmp_path):
+    """The core maps "notes" and "sub_type" by itself (auto_target, the CLI's
+    rule too); a re-map or a skip chosen on the mapping screen still wins."""
+    project = Project(code="EXA", name="Exact names")
+    db.add(project)
+    db.flush()
+    doc = Document(project_id=project.id, label="Exact", hierarchy_level=0)
+    db.add(doc)
+    db.flush()
+    stored = importer.save_upload(project, "exact.csv", b"RequirementID;notes;sub_type;title\nX-1;n;s;t\n")
+    importer.run_import(db, project, doc, stored, original_filename="exact.csv",
+                        column_mappings={"notes": "Remarks", "sub_type": "skip"})
+    db.commit()
+    req = _by_key(db, project)["X-1"]
+    assert (req.remarks, req.notes, req.sub_type, req.title) == ("n", "", "", "t")
+
+
 def test_a_note_that_only_mentions_deletion_is_not_a_marker():
     assert importer.is_marked_deleted({"Notes": "deleted"})
     assert importer.is_marked_deleted({"Definition": "  Deleted, not applicable"})

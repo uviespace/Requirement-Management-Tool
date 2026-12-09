@@ -278,9 +278,9 @@ def test_stale_edit_form_is_refused(client, db, v2_req):
 
 # ------------------------------------------- 2.12 concurrent library patches
 
-def test_overlapping_imports_leave_no_alias_behind():
+def test_overlapping_imports_leave_no_patch_behind():
     """Unlocked, B saves A's patch as "the original" and restores it after A
-    has cleaned up: the alias stays for the life of the process."""
+    has cleaned up: the patch stays for the life of the process."""
     import threading
 
     from rm_sprint.rm_bridge import corrected_column_mapping, rm
@@ -305,7 +305,9 @@ def test_overlapping_imports_leave_no_alias_behind():
     a.join(5)
     release_b.set()
     b.join(5)
-    assert "zz-test-col" not in utils.constants.COLUMN_MAPPING
+    import processors.excel_processor
+
+    assert processors.excel_processor.auto_target is utils.constants.auto_target
 
 
 # --------------------------------------- 2.7 a requirement naming itself
@@ -337,6 +339,19 @@ def test_a_parent_cycle_keeps_both_in_the_trace(db, seed_project, make_requireme
     assert (traced.up_count, traced.down_compliance) == (1, "C")  # B only, never A itself
 
 
+
+def test_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf(db, seed_project, make_requirement):
+    """D names A, A and B name each other: D derives from both, so only D is a
+    leaf, as in the CLI (tests/test_core_regressions.py, same shape)."""
+    from rm_sprint.services.tracing import build_flowdown
+
+    project, doc = seed_project()
+    make_requirement(doc, "A-1", parent_refs="B-1")
+    make_requirement(doc, "B-1", parent_refs="A-1")
+    make_requirement(doc, "D-1", parent_refs="A-1")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert [row.leaf.req_key for row in build_flowdown(db, project).rows] == ["D-1"]
 # ------------------------------------- 2.8 hierarchy level change, stale flags
 
 def test_changing_a_level_rebuilds_the_same_level_flags(client, db, seed_project, make_requirement):
@@ -388,6 +403,26 @@ def test_the_confirmed_pdf_settings_and_document_fields_reach_the_mapping_form(c
     settings = json.loads(html.unescape(hidden["pdf_settings"]))
     assert (settings["scheme"], settings["header_pt"]) == ("keyword_line", 12.0)
     assert "requirementid" in response.text.lower()
+
+
+@pytest.mark.parametrize("name, content", [
+    ("s.csv", "RequirementID;rationale\nR-1;\nR-2;First reason.\nR-3;Second reason.\nR-4;Third.\n".encode()),
+    ("s.xlsx", None),
+])
+def test_the_mapping_page_shows_two_sample_values_per_column(client, db, tmp_path, name, content):
+    """As the PDF mapping page does: a column to map shows what it holds."""
+    import pandas as pd
+
+    if content is None:
+        pd.DataFrame({"RequirementID": ["R-1", "R-2", "R-3", "R-4"],
+                      "rationale": ["", "First reason.", "Second reason.", "Third."]}).to_excel(tmp_path / name, index=False)
+        content = (tmp_path / name).read_bytes()
+    project, _ = _project_doc(db)
+    db.commit()
+    response = client.post(f"/projects/{project.slug}/import/inspect", files={"file": (name, content)})
+    assert response.status_code == 200
+    row = response.text.split("Columns to map")[1]
+    assert '"First reason.", "Second reason."' in row and "Third." not in row
 
 
 def test_a_damaged_pdf_is_reported_not_a_500(client, db):
@@ -847,3 +882,20 @@ def test_an_import_parses_the_csv_once(db, monkeypatch):
     importer.run_import(db, project, doc, stored)
     assert len(whole_reads) == 1
     assert db.query(Requirement).filter_by(document_id=doc.id).count() == 4
+
+
+def test_every_label_of_the_course_forms_names_its_field(client, db):
+    """Project, import, new-document and settings forms: a click on a label
+    focuses its field, and a screen reader names the field."""
+    import re
+
+    project, doc = _project_doc(db)
+    db.commit()
+    for url in ("/", f"/projects/{project.slug}/import", f"/projects/{project.slug}",
+                f"/projects/{project.slug}/documents/{doc.id}/settings"):
+        html = client.get(url).text
+        labels = re.findall(r"<label\b[^>]*>", html)
+        assert labels, url
+        for label in labels:
+            target = re.search(r'for="([^"]+)"', label)
+            assert target and f'id="{target.group(1)}"' in html, (url, label)

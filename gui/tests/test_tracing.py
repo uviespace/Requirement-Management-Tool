@@ -95,12 +95,12 @@ def test_special_values_are_scanned_from_current_data(db, chain):
 
 
 def test_subsystem_lists_are_not_flagged(db, chain):
-    """SubSysApplicability holds a list ("PDU\\nFCU\\nHAR") where a line break
+    """SubSysApplicability holds a list ("PDU\\nXCU\\nHAR") where a line break
     separates entries rather than damaging one. It is still cleaned, but
     flagging it would bury the real cases under most of the column — on a real project,
     ~1000 rows against a handful of genuine ones.
     """
-    chain["mid"].subsys_applicability = "PDU\nFCU"
+    chain["mid"].subsys_applicability = "PDU\nXCU"
     db.commit()
     assert special_char_values(db, chain["project"]) == []
 
