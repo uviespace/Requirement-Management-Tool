@@ -6,6 +6,7 @@ matrix then splits the trace per source. Run from the repository root:
     rm_env/bin/python -m pytest tests/test_examples_uvie.py
 """
 import re
+import shutil
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import compliance_matrix
+import requirements_cli
 from utils.io_helpers import read_table
 from utils.tracer.pipeline import run_normalize_and_trace
 
@@ -25,9 +27,9 @@ UVIE_IDS = [
 ]
 
 
-@pytest.fixture(scope="module")
-def run(tmp_path_factory):
-    out = tmp_path_factory.mktemp("uvie")
+def _pipeline(workdir, cfg, **kwargs):
+    """run_normalize_and_trace on ``cfg``, answering the mapping questions as the
+    README does; the questions asked and the status."""
     asked = []
 
     def answer(prompt=""):
@@ -37,12 +39,19 @@ def run(tmp_path_factory):
 
     mp = pytest.MonkeyPatch()
     mp.setattr("builtins.input", answer)
-    mp.chdir(out)  # FileCache writes .cache/ into the working directory
+    mp.chdir(workdir)  # FileCache writes .cache/ into the working directory
     try:
         with redirect_stdout(StringIO()):
-            *_, status = run_normalize_and_trace(UVIE / "uvie.cfg", output_dir=out)
+            *_, status = run_normalize_and_trace(cfg, **kwargs)
     finally:
         mp.undo()
+    return asked, status
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    out = tmp_path_factory.mktemp("uvie")
+    asked, status = _pipeline(out, UVIE / "uvie.cfg", output_dir=out)
     return {"out": out, "asked": asked, "status": status}
 
 
@@ -73,4 +82,17 @@ def test_compliance_matrix_for_the_customer(run):
         )
     )
     uvie = read_table(out / "compliance" / "UVIE_software_requirements_normalized_compliance_matrix.csv")
+    assert sorted(uvie["RequirementID"]) == sorted(UVIE_IDS)
+
+
+def test_matrix_finds_the_pipelines_output_with_its_default_paths(tmp_path):
+    """`matrix -c uvie.cfg`, no path options, after `pipeline -c uvie.cfg`: the
+    trace and the normalized files are where the cfg's output_dir says."""
+    shutil.copytree(UVIE, tmp_path / "uvie")  # the cfg's ../documents and ../output/uvie
+    shutil.copytree(UVIE.parent / "documents", tmp_path / "documents")
+    cfg = tmp_path / "uvie" / "uvie.cfg"
+    assert _pipeline(tmp_path, cfg)[1] == 0
+    with redirect_stdout(StringIO()):
+        assert requirements_cli.main(["matrix", "-c", str(cfg)]) == 0
+    uvie = read_table(tmp_path / "output" / "uvie" / "compliance" / "UVIE_software_requirements_normalized_compliance_matrix.csv")
     assert sorted(uvie["RequirementID"]) == sorted(UVIE_IDS)

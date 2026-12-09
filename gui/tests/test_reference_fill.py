@@ -66,6 +66,29 @@ def test_download_writes_the_source_back_with_the_column_refreshed(client, own):
     assert 'filename="own_refreshed.csv_SEMICOLON"' in response.headers["content-disposition"]
 
 
+def test_a_parent_named_with_its_grandparent_keeps_only_the_parent(client, db):
+    """The leaf rule is transitive: M-1, which the row does not name, still
+    makes T-1 an ancestor of L-1 (the core's test of the same name)."""
+    project = Project(code="GP", name="Grandparent")
+    db.add(project)
+    db.flush()
+    files = {"TOP": ("top.csv", "T-1;"), "MID": ("mid.csv", "M-1;T-1"), "LOW": ("low.csv", "L-1;M-1")}
+    for level, (label, (name, row)) in enumerate(files.items()):
+        doc = Document(project_id=project.id, label=label, hierarchy_level=level)
+        db.add(doc)
+        db.flush()
+        stored = importer.save_upload(project, name, f"RequirementID;ParentID\n{row}\n".encode())
+        importer.run_import(db, project, doc, stored, original_filename=name)
+    doc = Document(project_id=project.id, label="OWN", hierarchy_level=3)
+    db.add(doc)
+    db.flush()
+    stored = importer.save_upload(project, "own.csv", b"RequirementID;ReferenceId\nO-1;L-1 T-1\n")
+    importer.run_import(db, project, doc, stored, original_filename="own.csv")
+    db.commit()
+    response = client.get(_url(project, doc) + "/refreshed-source", params={"column": "ReferenceId"})
+    assert response.content.decode() == "RequirementID;ReferenceId\nO-1;L-1\n"
+
+
 def test_a_row_with_every_template_placeholder_blank_is_no_requirement(db, own):
     """The ";;;" spacer row used to be imported as the requirement "R--"."""
     project, doc = own
@@ -107,6 +130,24 @@ def test_a_column_the_source_lacks_is_refused(client, own):
     location = unquote(response.headers["location"])
     assert location.startswith(_url(project, doc) + "/settings")
     assert "no column 'Parent'" in location
+
+
+@pytest.mark.parametrize("name", ["spec.pdf", "old.xls"])
+def test_a_source_that_cannot_be_written_back_is_refused(client, db, name):
+    """Only .xlsx, .csv and .csv_SEMICOLON are written back; the others get the
+    message on the settings page, not a download or a 500."""
+    project = Project(code="NO", name="No fill")
+    db.add(project)
+    db.flush()
+    doc = Document(project_id=project.id, label="DOC", hierarchy_level=0, original_filename=name,
+                   stored_path=str(importer.save_upload(project, name, b"not read: the suffix is refused first")))
+    db.add(doc)
+    db.commit()
+    response = client.get(_url(project, doc) + "/refreshed-source", params={"column": "Ref"}, follow_redirects=False)
+    assert response.status_code == 303
+    location = unquote(response.headers["location"])
+    assert location.startswith(_url(project, doc) + "/settings")
+    assert "Cannot write the source back" in location and "can be written back" in location
 
 
 def test_settings_offer_the_download_for_the_column_mapped_to_parentid(client, own):
