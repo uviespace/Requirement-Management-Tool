@@ -134,6 +134,55 @@ def test_an_update_preselects_the_stored_mapping(client, db, mapped):
     assert '<option value="Remarks" selected>' in html
 
 
+STATUS_CSV = "RequirementID;ParentID;Status\nR-1;;C\nR-2;R-1;NC\n"
+
+
+def _form_mapping(html):
+    """What the mapping form posts: each src_cols field with its selected target."""
+    import re
+
+    rows = re.findall(r'name="src_cols" value="([^"]+)">\s*<select[^>]*name="target_cols"[^>]*>(.*?)</select>',
+                      html, re.S)
+    return {src: re.search(r'<option value="([^"]+)" selected>', options)[1] for src, options in rows}
+
+
+@pytest.mark.rm
+def test_a_remap_of_an_auto_mapped_column_survives_the_next_update(client, db):
+    """Review of 7b: status auto-maps to Compliance. Re-mapped to Remarks, the
+    next update showed status -> Compliance as a badge, posted nothing for it
+    and so undid the re-map (Remarks emptied); the stored mapping went stale
+    because an empty mapping was never saved."""
+    project, doc = _project_doc(db, code="ST")
+    stored = importer.save_upload(project, "s.csv", STATUS_CSV.encode())
+    db.commit()
+    _run(client, project, doc, stored, {})
+    db.refresh(doc)
+    assert doc.mapping_dict() == {"requirementid": "RequirementID", "parentid": "ParentID", "status": "Compliance"}
+
+    _run(client, project, doc, stored, {"requirementid": "RequirementID", "parentid": "ParentID", "status": "Remarks"})
+    assert (_req(db, "R-1").compliance, _req(db, "R-1").remarks) == ("", "C")
+
+    update = importer.save_upload(project, "s.csv", STATUS_CSV.encode())
+    db.commit()
+    html = client.post(f"/projects/{project.slug}/import/inspect",
+                       data={"stored_path": str(update), "doc_mode": str(doc.id)}).text
+    assert "status → <strong>Compliance</strong>" not in html
+    assert _form_mapping(html) == {"status": "Remarks"}
+    assert "no longer fills from the file is emptied" in html  # said before it happens
+    response = _run(client, project, doc, update, _form_mapping(html))
+    assert (_req(db, "R-1").compliance, _req(db, "R-1").remarks) == ("", "C")
+    assert "Fields emptied" not in response.text
+    db.refresh(doc)
+    assert doc.mapping_dict()["status"] == "Remarks"
+
+
+def test_the_import_form_says_an_update_empties_what_the_mapping_no_longer_fills(client, db):
+    project, _doc = _project_doc(db, code="UF")
+    db.commit()
+    html = client.get(f"/projects/{project.slug}/import").text
+    assert "no longer fills is emptied" in html
+
+
 # ------------------------- 3, 4: trace headers name levels; page = download
 
 @pytest.fixture

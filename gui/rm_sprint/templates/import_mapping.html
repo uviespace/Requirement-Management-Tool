@@ -163,6 +163,13 @@
           {% elif inspection.auto_mapping %}
           <p class="text-success">All columns mapped automatically.</p>
           {% endif %}
+          {% if meta.doc_mode != 'new' %}
+          <div class="alert alert-info py-2 small mb-0">
+            This updates an existing document. A field its earlier import filled and this mapping
+            no longer fills from the file is emptied (a column the new file drops, or one set to skip),
+            unless it was edited by hand. The import summary lists both.
+          </div>
+          {% endif %}
           {% endif %}{# remap_document #}
           {% endif %}{# no columns #}
 

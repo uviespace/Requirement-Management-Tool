@@ -120,6 +120,9 @@ def test_skip_wins_over_the_automatic_mapping_pdf(db, tmp_path):
     req = db.query(Requirement).filter_by(req_key="P-1").one()
     assert req.notes == ""
     assert req.compliance == "C"
+    # the stored recipe is the mapping applied, automatic columns and skips alike
+    stored_mapping = doc.mapping_dict()
+    assert stored_mapping["Notes"] == "skip" and stored_mapping["Compliance"] == "Compliance"
 
 
 # ------------------------------------------------- 2.3 project URL and path

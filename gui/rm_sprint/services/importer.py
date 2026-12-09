@@ -390,11 +390,9 @@ def run_import(
         # choose, so an auto-mapped column (shown as a read-only badge) has to
         # be re-derived here or it silently contributes nothing.
         chosen = column_mappings or {}
-        mapping = {}
-        for column in columns:
-            target = chosen.get(column) or _auto_target(lib, column)
-            if target and target != "skip":
-                mapping[column] = target
+        applied = {c: chosen.get(c) or _auto_target(lib, c) for c in columns}
+        applied = {c: t for c, t in applied.items() if t}
+        mapping = {c: t for c, t in applied.items() if t != "skip"}
 
         _refuse_collisions(mapping)
         rows = [
@@ -430,6 +428,7 @@ def run_import(
             df = processor.requirements_to_dataframe(requirements)
             df = processor.normalize_dataframe(df)
         rows = df.to_dict(orient="records")
+        applied = overrides
         carried = set(overrides.values()) - {"skip"}
     # The RM columns this file actually supplies. RM hands back all eighteen
     # whatever the file held, so a column the file never had arrives as blanks —
@@ -503,7 +502,9 @@ def run_import(
         change records on every run.
 
         For an existing requirement, columns the file does not carry keep their
-        stored value (see ``carried`` above).
+        stored value (see ``carried`` above), except those the previous recipe
+        filled from its file (``dropped``): emptied, or kept and listed when
+        edited by hand since.
         """
         from .rules import applicable_compliance
 
@@ -591,11 +592,11 @@ def run_import(
     document.stored_path = str(path)
     document.imported_at = utcnow()
     # The recipe goes with the rows it produced, so it can be corrected later
-    # against the stored file instead of being reconstructed from memory.
+    # against the stored file instead of being reconstructed from memory: the
+    # mapping applied (automatic columns and skips too), not only what was posted.
     document.sheet_name = sheet_name or ""
     document.id_template = id_template or ""
-    if column_mappings:
-        document.column_mappings = json.dumps(column_mappings)
+    document.column_mappings = json.dumps(applied)
     if pdf_settings:
         document.pdf_settings = pdf_settings
 

@@ -149,16 +149,22 @@ async def import_inspect(
             "inspection": inspection,
             "original_filename": original_filename,
             "meta": meta,
-            "saved_mapping": _saved_mapping(db, project, meta),
+            "saved_mapping": _saved_mapping(db, project, meta, inspection),
         },
     )
 
 
-def _saved_mapping(db: Session, project, meta: dict) -> dict:
+def _saved_mapping(db: Session, project, meta: dict, inspection) -> dict:
     """An update starts from the mapping its document was imported with: a
-    column the new file still has is offered with the earlier answer."""
+    column the new file still has is offered with the earlier answer. An
+    automatic column the stored mapping sends elsewhere (a re-map) moves from
+    the badges to the columns to map, so the form posts the stored target."""
     document = project_row(db, Document, meta["doc_mode"], project)
-    return document.mapping_dict() if document else {}
+    saved = document.mapping_dict() if document else {}
+    moved = {c for c, t in inspection.auto_mapping.items() if saved.get(c, t) != t}
+    inspection.auto_mapping = {c: t for c, t in inspection.auto_mapping.items() if c not in moved}
+    inspection.unmapped = [c for c in inspection.columns if c in moved or c in inspection.unmapped]
+    return saved
 
 
 @router.get("/projects/{project_slug}/import/pdf-page")
@@ -235,7 +241,7 @@ def import_pdf_confirm(
             "inspection": inspection,
             "original_filename": original_filename,
             "meta": {**meta, "pdf_settings": json.dumps(settings_dict)},
-            "saved_mapping": _saved_mapping(db, project, meta),
+            "saved_mapping": _saved_mapping(db, project, meta, inspection),
         },
     )
 
