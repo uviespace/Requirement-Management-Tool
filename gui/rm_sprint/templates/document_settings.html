@@ -15,38 +15,38 @@
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/documents/{{ document.id }}/settings">
           <div class="mb-2">
-            <label class="form-label">Label <span class="text-danger">*</span></label>
-            <input class="form-control" name="label" value="{{ document.label }}" required>
+            <label class="form-label" for="settings-label">Label <span class="text-danger">*</span></label>
+            <input class="form-control" id="settings-label" name="label" value="{{ document.label }}" required>
           </div>
           <div class="mb-2">
-            <label class="form-label">Title</label>
-            <input class="form-control" name="title" value="{{ document.title }}">
+            <label class="form-label" for="settings-title">Title</label>
+            <input class="form-control" id="settings-title" name="title" value="{{ document.title }}">
           </div>
           <div class="row g-2 mb-2">
             <div class="col-6">
-              <label class="form-label">Document code</label>
-              <input class="form-control" name="doc_code" value="{{ document.doc_code }}">
+              <label class="form-label" for="settings-doc-code">Document code</label>
+              <input class="form-control" id="settings-doc-code" name="doc_code" value="{{ document.doc_code }}">
             </div>
             <div class="col-3">
-              <label class="form-label">Revision</label>
-              <input class="form-control" name="revision" value="{{ document.revision }}">
+              <label class="form-label" for="settings-revision">Revision</label>
+              <input class="form-control" id="settings-revision" name="revision" value="{{ document.revision }}">
             </div>
             <div class="col-3">
-              <label class="form-label">Level</label>
-              <input class="form-control" name="hierarchy_level" type="number" min="0"
+              <label class="form-label" for="settings-hierarchy-level">Level</label>
+              <input class="form-control" id="settings-hierarchy-level" name="hierarchy_level" type="number" min="0"
                      value="{{ document.hierarchy_level if document.hierarchy_level is not none else '' }}">
             </div>
           </div>
           <div class="mb-3">
-            <label class="form-label">Kind</label>
-            <select class="form-select" name="source_kind">
+            <label class="form-label" for="settings-source-kind">Kind</label>
+            <select class="form-select" id="settings-source-kind" name="source_kind">
               <option value="third_party" {% if document.source_kind == 'third_party' %}selected{% endif %}>third party</option>
               <option value="internal" {% if document.source_kind == 'internal' %}selected{% endif %}>internal</option>
             </select>
           </div>
           <div class="mb-3">
-            <label class="form-label">Superseded by</label>
-            <select class="form-select" name="superseded_by">
+            <label class="form-label" for="settings-superseded-by">Superseded by</label>
+            <select class="form-select" id="settings-superseded-by" name="superseded_by">
               <option value="">— not superseded —</option>
               {% for d in others %}
               <option value="{{ d.id }}" {% if document.superseded_by_id == d.id %}selected{% endif %}>{{ d.label }}{% if d.revision %} ({{ d.revision }}){% endif %}</option>
@@ -108,8 +108,9 @@
           Download the file this document was imported from, in its own format, with one column
           rewritten from the current trace: each requirement's nearest traced parents (a deleted one
           marked <span class="mono">[DELETED]</span>), else <span class="mono">Created</span> when its
-          ParentID says so, else <span class="mono">Untraced</span>. Nothing else in the file changes,
-          and the stored file is left as it is.
+          ParentID says so, else <span class="mono">Untraced</span>. Nothing else in the file changes
+          (an .xlsx keeps its values, formatting and sheets, but loses shapes, images and form
+          controls), and the stored file is left as it is.
         </p>
         <form method="get" action="/projects/{{ project.slug }}/documents/{{ document.id }}/refreshed-source"
               class="d-flex gap-2">

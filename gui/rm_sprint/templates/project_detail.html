@@ -100,18 +100,18 @@
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/documents">
           <div class="mb-2">
-            <label class="form-label">Label <span class="text-danger">*</span></label>
-            <input class="form-control form-control-sm" name="label" placeholder="e.g. Instrument Reqs" required>
+            <label class="form-label" for="newdoc-label">Label <span class="text-danger">*</span></label>
+            <input class="form-control form-control-sm" id="newdoc-label" name="label" placeholder="e.g. Instrument Reqs" required>
           </div>
           <div class="row g-2 mb-2">
-            <div class="col-8"><input class="form-control form-control-sm" name="title" placeholder="Title"></div>
-            <div class="col-4"><input class="form-control form-control-sm" name="hierarchy_level" type="number" min="0" placeholder="Level"></div>
+            <div class="col-8"><input class="form-control form-control-sm" name="title" aria-label="Title" placeholder="Title"></div>
+            <div class="col-4"><input class="form-control form-control-sm" name="hierarchy_level" aria-label="Hierarchy level" type="number" min="0" placeholder="Level"></div>
           </div>
           <div class="row g-2 mb-3">
-            <div class="col-6"><input class="form-control form-control-sm" name="doc_code" placeholder="Doc code"></div>
-            <div class="col-3"><input class="form-control form-control-sm" name="revision" placeholder="Rev"></div>
+            <div class="col-6"><input class="form-control form-control-sm" name="doc_code" aria-label="Document code" placeholder="Doc code"></div>
+            <div class="col-3"><input class="form-control form-control-sm" name="revision" aria-label="Revision" placeholder="Rev"></div>
             <div class="col-3">
-              <select class="form-select form-select-sm" name="source_kind">
+              <select class="form-select form-select-sm" name="source_kind" aria-label="Kind">
                 <option value="internal" selected>internal</option>
                 <option value="third_party">third party</option>
               </select>

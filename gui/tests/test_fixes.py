@@ -882,3 +882,20 @@ def test_an_import_parses_the_csv_once(db, monkeypatch):
     importer.run_import(db, project, doc, stored)
     assert len(whole_reads) == 1
     assert db.query(Requirement).filter_by(document_id=doc.id).count() == 4
+
+
+def test_every_label_of_the_course_forms_names_its_field(client, db):
+    """Project, import, new-document and settings forms: a click on a label
+    focuses its field, and a screen reader names the field."""
+    import re
+
+    project, doc = _project_doc(db)
+    db.commit()
+    for url in ("/", f"/projects/{project.slug}/import", f"/projects/{project.slug}",
+                f"/projects/{project.slug}/documents/{doc.id}/settings"):
+        html = client.get(url).text
+        labels = re.findall(r"<label\b[^>]*>", html)
+        assert labels, url
+        for label in labels:
+            target = re.search(r'for="([^"]+)"', label)
+            assert target and f'id="{target.group(1)}"' in html, (url, label)

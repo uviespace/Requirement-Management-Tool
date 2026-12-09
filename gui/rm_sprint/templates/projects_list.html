@@ -30,16 +30,16 @@
       <div class="card-body">
         <form method="post" action="/projects">
           <div class="mb-2">
-            <label class="form-label">Code <span class="text-danger">*</span></label>
-            <input class="form-control" name="code" placeholder="e.g. PROJ1" required>
+            <label class="form-label" for="project-code">Code <span class="text-danger">*</span></label>
+            <input class="form-control" id="project-code" name="code" placeholder="e.g. PROJ1" required>
           </div>
           <div class="mb-2">
-            <label class="form-label">Name</label>
-            <input class="form-control" name="name" placeholder="Project name">
+            <label class="form-label" for="project-name">Name</label>
+            <input class="form-control" id="project-name" name="name" placeholder="Project name">
           </div>
           <div class="mb-3">
-            <label class="form-label">Description</label>
-            <textarea class="form-control" name="description" rows="2"></textarea>
+            <label class="form-label" for="project-description">Description</label>
+            <textarea class="form-control" id="project-description" name="description" rows="2"></textarea>
           </div>
           <button class="btn btn-primary">Create project</button>
         </form>
