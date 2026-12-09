@@ -8,7 +8,7 @@ A modular Python project for normalizing requirement documents and tracing paren
 
 ## Important Note About Sample Data
 
-**All content in this repository is generic and fictional.** The only requirement documents are the invented DEMO example set in `examples/` (mission "DEMO", instrument "INS"), with the results the CLI and the GUI should produce for it; `examples/README.md` catalogues every case it covers. No real project data is included.
+**All content in this repository is generic and fictional.** The only requirement documents are the invented DEMO example set in `examples/` (mission "DEMO", instrument "INS"), with the results the CLI and the GUI should produce for it; `examples/README.md` catalogues every case it covers. `examples/uvie/` adds UVIE's own software requirements below it and walks through UVIE's workflow. No real project data is included.
 
 ## Features
 
@@ -20,6 +20,7 @@ A modular Python project for normalizing requirement documents and tracing paren
 - **Batch Processing**: Process entire directories with file type filtering
 - **DOORS Integration**: Export to DOORS-compatible CSV (semicolon delimiter) or Excel
 - **Integrated Trace Workflow**: Normalize configured sources first, then run the tracer against the generated normalized files
+- **Reference Fill**: Write your own requirements file back in its own format with its reference column refreshed from the trace (see [Reference Fill](#reference-fill))
 - **Web GUI**: Browser interface with a project database, compliance annotation, change history and CSV/LaTeX export (see [Web GUI](#web-gui))
 
 ## Installation
@@ -57,6 +58,9 @@ python3 requirements_cli.py trace -c examples/demo.cfg
 
 # Split an annotated trace into per-source compliance matrices
 python3 requirements_cli.py matrix -c examples/demo.cfg
+
+# Trace, and write UVIE's file back with its reference column refreshed
+python3 requirements_cli.py pipeline -c examples/uvie/uvie.cfg
 ```
 
 ## Repository Layout
@@ -67,7 +71,7 @@ RM/
 ├── requirements_processor.py        # Normalization (manage)
 ├── requirements_tracer.py           # Tracing (trace)
 ├── compliance_matrix.py             # Splits annotated ancestry back into per-source compliance matrices (matrix)
-├── examples/                        # Invented DEMO example set, demo.cfg, expected results
+├── examples/                        # Invented DEMO example set, demo.cfg, expected results; uvie/: UVIE's workflow
 ├── utils/
 │   ├── base_processor.py            # Shared processor base class + template generation
 │   ├── cache.py                     # FileCache implementation
@@ -79,6 +83,7 @@ RM/
 │       ├── loader.py                # Requirement loading for trace inputs
 │       ├── tracer.py                # Core ancestry tracing engine
 │       ├── exporter.py              # Trace export and debug file writing
+│       ├── reference_fill.py        # A source written back with its reference column refreshed
 │       └── pipeline.py              # Normalize-then-trace orchestration
 ├── processors/
 │   ├── excel_processor.py           # Excel and CSV normalization
@@ -201,7 +206,7 @@ Options:
 
 ## Tracer Configuration Format
 
-The tracer and the pipeline share the same `.cfg` file format. Source paths resolve relative to the config file location, `output_dir` relative to the working directory. Shortened from `examples/demo.cfg`:
+The tracer and the pipeline share the same `.cfg` file format. Source paths and `output_dir` resolve relative to the config file location. Shortened from `examples/demo.cfg`:
 
 ```ini
 [general]
@@ -228,13 +233,21 @@ OPS = documents/OPS_operations_requirements.xlsx
 
 [export]
 ancestry_xlsx = demo_trace.csv
+
+[reference_fill]
+# Optional, not in demo.cfg (see examples/uvie/uvie.cfg): write a source
+# back with one column refreshed from the trace
+source = ASW
+column = Parent
+output = asw_refreshed.csv_SEMICOLON
 ```
 
 Config rules:
 
 - Each label in `[hierarchy]` must appear in `[sources]`.
 - `:: sheet_name` is optional and only applies to spreadsheet sources.
-- `[transforms]` and `[extra_links]` are optional.
+- `[transforms]`, `[extra_links]` and `[reference_fill]` are optional.
+- `[reference_fill]`: `source` is a label of `[sources]` or `[extra_links]`, its file an `.xlsx`, `.csv` or `.csv_SEMICOLON`, `column` a header of it; `output` is written in `output_dir` (default `<file name>_refreshed<suffix>`) and may not be the source file itself.
 - The pipeline rewrites these inputs into a generated config that points at normalized intermediate files.
 
 ## Pipeline Mode
@@ -296,6 +309,29 @@ Debug files are written when `debug = true` in the config or when `--debug` is p
 | `debug_missing_as_key_<stage>.txt` | IDs present as ancestors but not exported as leaf rows |
 
 `<stage>` is `after_scrape` or `after_filter`.
+
+## Reference Fill
+
+A team that keeps its own requirements in a file of its own (UVIE: a
+`.csv_SEMICOLON` for LaTeX, IDs built by an ID template) names each
+requirement's parents in a reference column. With `[reference_fill]` in the
+config, `trace` and `pipeline` also write that file back into `output_dir`,
+in its own format (xlsx sheet, csv delimiter or csvsimple braces, column and
+row order kept), with only that column rewritten:
+
+- the requirement's nearest traced parents, its **leaf ancestors**: of all
+  its ancestors, those none of whose children is also one of its ancestors
+  (a parent named together with its own ancestor keeps only the parent; if
+  that leaves none, a cycle, all of them). Sorted, separated by `, `; a
+  deleted one marked ` [DELETED]`; an external parent kept as written.
+- `Created` when there is none and the requirement's ParentID says `Created`
+  (no parent by design);
+- `Untraced` otherwise. A warning lists these requirements.
+
+Rows are matched by their RequirementID, built as the import builds it (the
+source's ID template, else its ID column). The source file is never
+overwritten. The GUI offers the same file as a download under a document's
+Settings. `examples/uvie/README.md` walks through UVIE's workflow, CLI and GUI.
 
 ## 18-Column Standardised Schema
 
