@@ -63,13 +63,17 @@ def pipeline(argv=None) -> int:
         format="%(levelname)-8s %(message)s",
         stream=sys.stdout,
     )
-    _, generated_config_path, status = run_normalize_and_trace(
-        cfg_path=args.config,
-        normalized_dir=args.normalized_dir,
-        output_dir=args.output_dir,
-        debug=args.debug,
-        no_filter=args.no_filter,
-    )
+    try:
+        _, generated_config_path, status = run_normalize_and_trace(
+            cfg_path=args.config,
+            normalized_dir=args.normalized_dir,
+            output_dir=args.output_dir,
+            debug=args.debug,
+            no_filter=args.no_filter,
+        )
+    except (FileNotFoundError, ValueError) as exc:  # a config error, a source that did not normalize
+        logging.getLogger(__name__).error("%s", exc)
+        return 1
     print(f"Generated pipeline config: {generated_config_path}")
     return status
 

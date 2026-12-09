@@ -98,11 +98,11 @@ def normalize_input_file(
 
     try:
         processor = get_processor(input_path, cache)
-    except ValueError as e:
-        print(f"Error: {e}")
+        requirements = _extract_requirements(processor, input_path, sheet_name, id_template)
+    except ValueError as e:  # unsupported type, unknown sheet, a malformed CSV line
+        print(f"Error: {input_path.name}: {str(e).strip()}")
         return None
 
-    requirements = _extract_requirements(processor, input_path, sheet_name, id_template)
     df = processor.requirements_to_dataframe(requirements)
     df = processor.normalize_dataframe(df)
     return requirements, df, processor

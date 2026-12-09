@@ -709,3 +709,40 @@ def test_7b_9_a_column_named_after_the_field_wins_a_collision(tmp_path, monkeypa
     [req] = ExcelProcessor(cache=None).extract_requirements(src)
     assert (req.compliance, req.requirement_id) == ("NC", "C-1")
     assert len(asked) == 2 and "'status'" in asked[0] and "'object id'" in asked[1]
+
+
+MALFORMED = "Req ID,Text,Parent\nA-1,first,\nA-2,second,x,extra\n"
+
+
+def test_7b_8_a_malformed_csv_line_is_a_one_line_error(tmp_path, capsys):
+    """manage ended in a pandas traceback (ParserError ... line 3)."""
+    import requirements_cli
+
+    src = _csv(tmp_path / "bad.csv", MALFORMED)
+    assert requirements_cli.main(["manage", str(src), "-o", str(tmp_path / "out.csv")]) == 1
+    [error] = [line for line in capsys.readouterr().out.splitlines() if "rror" in line]
+    assert "bad.csv" in error and "line 3" in error
+
+
+def test_7b_8_the_pipeline_stops_on_a_malformed_csv_without_a_traceback(tmp_path, caplog):
+    import requirements_cli
+
+    _csv(tmp_path / "bad.csv", MALFORMED)
+    cfg = _csv(tmp_path / "t.cfg", "[general]\noutput_dir = out\n[sources]\nBAD = bad.csv\n"
+                                   "[hierarchy]\norder = BAD\n[export]\nancestry_xlsx = t.csv\n")
+    with caplog.at_level(logging.ERROR):
+        assert requirements_cli.main(["pipeline", "-c", str(cfg)]) == 1
+    assert any("BAD" in r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
+
+
+def test_7b_12_trace_on_a_raw_document_says_to_run_the_pipeline(tmp_path, caplog):
+    """A raw file lacks the critical columns, a PDF cannot be read at all: both
+    are what `pipeline` normalizes first."""
+    raw = _csv(tmp_path / "raw.csv", "Req ID;Text\nA-1;first\n")
+    with caplog.at_level(logging.WARNING):
+        assert load_requirements(str(raw), None, "RAW") == []
+    assert "pipeline" in caplog.text
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4 not read")
+    with pytest.raises(ValueError, match="pipeline"):
+        load_requirements(str(pdf), None, "PDF")
