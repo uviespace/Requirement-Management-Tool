@@ -405,6 +405,26 @@ def test_the_confirmed_pdf_settings_and_document_fields_reach_the_mapping_form(c
     assert "requirementid" in response.text.lower()
 
 
+@pytest.mark.parametrize("name, content", [
+    ("s.csv", "RequirementID;rationale\nR-1;\nR-2;First reason.\nR-3;Second reason.\nR-4;Third.\n".encode()),
+    ("s.xlsx", None),
+])
+def test_the_mapping_page_shows_two_sample_values_per_column(client, db, tmp_path, name, content):
+    """As the PDF mapping page does: a column to map shows what it holds."""
+    import pandas as pd
+
+    if content is None:
+        pd.DataFrame({"RequirementID": ["R-1", "R-2", "R-3", "R-4"],
+                      "rationale": ["", "First reason.", "Second reason.", "Third."]}).to_excel(tmp_path / name, index=False)
+        content = (tmp_path / name).read_bytes()
+    project, _ = _project_doc(db)
+    db.commit()
+    response = client.post(f"/projects/{project.slug}/import/inspect", files={"file": (name, content)})
+    assert response.status_code == 200
+    row = response.text.split("Columns to map")[1]
+    assert '"First reason.", "Second reason."' in row and "Third." not in row
+
+
 def test_a_damaged_pdf_is_reported_not_a_500(client, db):
     project, _ = _project_doc(db)
     db.commit()
