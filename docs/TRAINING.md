@@ -184,8 +184,10 @@ Parsing rules (one rule for CLI and GUI):
 
 - An ID matches a loaded requirement exactly, or ignoring case and
   separators when that is unambiguous (`dpu-0003` names `DPU-0003`).
-- A *prefixed reference* names the requirement by its trailing identifier:
-  `EID-A IRD 2001` names `IRD-2001`.
+- A *prefixed reference* names the requirement by its trailing identifier: a
+  document-part prefix such as `ABC-A`, a document code in capitals, and an
+  identifier that starts with a digit. `ABC-A IRD 2001` names `IRD-2001`; the
+  prefix is dropped.
 - A token that names no loaded requirement is an *external parent* if it looks
   like an ID: at least one digit, and only letters, digits and `- _ . / :`.
 - Other words (prose such as "See operations concept") are not traced and are
@@ -372,7 +374,7 @@ skipped and counted under "Rows skipped (no RequirementID)".
   - `INS-0003` has `1005` and `1008` (case 22, written `1005,1008`);
   - `INS-0004` has `1004` and `1006` (case 23, a line break in the cell);
   - `INS-0015` shows a yellow badge `IRD-2001` (case 25: the cell says
-    `EID-A IRD 2001`);
+    `ABC-A IRD 2001`);
   - `INS-0016` shows a yellow badge `SRD-0042` (case 30, external);
   - `INS-0017` shows nothing: "See operations concept" is prose (case 31);
   - `INS-0011` names `INS-0010` in the same document (case 32);
@@ -415,7 +417,7 @@ The three unresolved references are `IRD-2001`, `SRD-0042` and `SW-TM-003`.
 - ICU: **6 created**. THM: **5 created**.
 - In the THM table, `THM-01` reads "-40 °C ± 0.5 °C" and `THM-04` "…0.1 °C
   (Maßtoleranz)": the special characters arrived intact.
-- `THM-04`'s parent is `INS-0006`: its cell says `EID-A INS 0006`, a prefixed
+- `THM-04`'s parent is `INS-0006`: its cell says `XY-B INS 0006`, a prefixed
   reference whose trailing identifier exists (case 49).
 - `THM-or-02` keeps its `or` (case 29): words inside an ID are not separators.
 
@@ -423,7 +425,7 @@ A `.csv` file may be separated by `;`, `,` or tabs, in UTF-8 or cp1252. A line
 with more fields than the header stops the import with an error; see
 [Troubleshooting](#troubleshooting).
 
-<details><summary>Check: <code>THM-04</code>'s ParentID cell says <code>EID-A INS 0006</code>. What would happen if no requirement <code>INS-0006</code> existed?</summary>
+<details><summary>Check: <code>THM-04</code>'s ParentID cell says <code>XY-B INS 0006</code>. What would happen if no requirement <code>INS-0006</code> existed?</summary>
 
 `INS-0006` would become an external parent (an ID-shaped token that names no
 loaded requirement), listed in Resolve under unresolved parent references.
@@ -716,7 +718,7 @@ Cases 9, 10, 11, 12, 25, 30, 31, 32, 33, 34, 35, 36, 41, 46, 48, 49,
   awaiting review."
 - **Unresolved parent references (trace up)**: groups `IRD…` with `IRD-2001`
   referenced by `INS-0015` (case 25) and `SRD…` with `SRD-0042` referenced by
-  `INS-0016` (case 30). `THM-04`'s `EID-A INS 0006` is not listed: it
+  `INS-0016` (case 30). `THM-04`'s `XY-B INS 0006` is not listed: it
   resolved (case 49).
 - Two folded lists inside that card (click to open):
   - "1 requirement(s) whose ParentID cell holds text that is not an
@@ -1332,7 +1334,7 @@ leaf, these included.
 | `SW-HK-004` | Level 2 `DPU-0003`, written `dpu-0003` | 28 |
 | `DET-003` | Level 2 `DPU-0004`, a parent at the same level | 33 |
 | `INS-0012` | Level 5 `SW-TM-003`, a parent at a lower level (`SW-TM-003` has no row of its own); Level 1 `INS-0002` and Level 0 its parents `1002`, `1004`, written `1002; 1004`: numeric IDs stay `1002`, never `1002.0` | 21, 26, 34 |
-| `THM-04` | Level 1 `INS-0006`, written `EID-A INS 0006` | 49 |
+| `THM-04` | Level 1 `INS-0006`, written `XY-B INS 0006` | 49 |
 | `SW-HK-003` | Level 4 `THM-and-05` and `THM-or-02` | 29, 50 |
 | `INS-0016`, `DPU-0009`, `DET-002`, `THM-01`, `THM-04`, `SW-TM-004` | Definitions with `10⁻⁶`, `Ω ±`, `µs`, `°C ±`, `ß`, `≤ 10 µs`, as written | 42 |
 | `OPS-005` | Level 5 `SW-TC-001`, Level 1 `INS-0004`; `SW-TC-001` has no row of its own | 20, 22 |
@@ -1726,7 +1728,7 @@ no labels at all, **Advanced** takes a start regex with named groups.
 (`R-{Cat}-{N}/{Type}{Ver}`) in the GUI's **Advanced** field or the cfg's
 `[transforms]`. Leading zeros are kept. A row whose template columns are all
 blank (a spacer row) has no ID and is skipped. References written with a
-prefix (`EID-A IRD 2001`) resolve by their trailing identifier; references in
+prefix (`ABC-A IRD 2001`) resolve by their trailing identifier; references in
 another case or separator style (`dpu-0003`) resolve when unambiguous. IDs
 must be unique per project.
 
@@ -1802,6 +1804,16 @@ and what you saw. A new case for `examples/` is the best report.
 - A keyword-line PDF block without its end label is kept, and the lines up to
   the next start label go into its last field. The warning appears only in
   the log (the GUI's terminal), not on the page.
+- A prefixed reference is recognised by its shape: the prefix is 2 to 6
+  letters, a hyphen and one letter (any case), at the start of a token,
+  followed by a document code in capitals and an identifier that starts with a
+  digit (`ABC-A IRD 2001`). A prefix of another shape (`ABCDEFG-A`, `ABC-AB`,
+  `ABC_A`), one inside a longer token (`R-STO-A INS 0006`), or followed by a
+  lowercase word (`ABC-A section 5.2`) is not one: the cell is read token by
+  token. The prefix is dropped, never looked up, and any run of three tokens
+  of this shape is taken, whatever the prefix letters are: the cell
+  `SYS-A THM 0001` names only `THM-0001`, even when a requirement `SYS-A`
+  exists.
 - A UTF-16 CSV is not supported (it reads as garbage). Save it as UTF-8.
 - The CLI trace and matrix CSV files carry no byte order mark (csvsimple and
   LaTeX read them as they are). To open one in Excel, use Data > From

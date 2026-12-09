@@ -69,7 +69,7 @@ INS_REV_B = [
     ("INS-0012", "SW-TM-003", "Compression report", "The INS shall report the compression ratio used for each science frame.", "", "Y", "C", "I", ""),
     ("INS-0013", 1001, "Windowed readout", "The INS shall support a windowed detector readout mode.", "Optional mode, not used by DEMO.", "N", "C", "R", ""),
     ("INS-0014", 1008, "Health reporting", "The INS shall report its health status once per second.", "", "Y", "C", "T", ""),
-    ("INS-0015", "EID-A IRD 2001", "Data interface", "The INS shall implement the spacecraft data interface defined in the EID-A.", "", "Y", "N/A", "R", ""),
+    ("INS-0015", "ABC-A IRD 2001", "Data interface", "The INS shall implement the spacecraft data interface defined in the interface document.", "", "Y", "N/A", "R", ""),
     ("INS-0016", "SRD-0042", "Straylight", "The INS shall suppress straylight from the Sun to below 10⁻⁶ of the target signal.", "", "Y", "NA", "A", ""),
     ("INS-0017", "See operations concept", "Observation plans", "The INS shall accept observation plans of up to 500 commands.", "", "Y", "None", "T", ""),
 ]
@@ -152,7 +152,7 @@ THM_ROWS = [
     ("THM-01", "INS-0006", "Detector temperature", "The THM shall keep the detector at -40 °C ± 0.5 °C during science operations.", "T"),
     ("THM-or-02", "INS-0006", "Operating range", "The THM shall keep the electronics within their operating range of -20 °C to +50 °C.", "T"),
     ("THM-03", "INS-0005", "Heater power", "The THM heater power shall not exceed 4 W.", "A"),
-    ("THM-04", "EID-A INS 0006", "Temperature accuracy", "The THM shall measure the detector temperature with an accuracy of 0.1 °C (Maßtoleranz).", "T"),
+    ("THM-04", "XY-B INS 0006", "Temperature accuracy", "The THM shall measure the detector temperature with an accuracy of 0.1 °C (Maßtoleranz).", "T"),
     ("THM-and-05", "INS-0006", "Radiator sizing", "The THM shall size the radiator for the hot operational case.", "A"),
 ]
 

@@ -7,7 +7,7 @@ C"
 INS;INS-0012;;1002, 1004;INS-0002;;DPU-0005;;;;SW-TM-003;;The INS shall report the compression ratio used for each science frame.;Y;C
 INS;INS-0013;;1001;;;;;;;;;The INS shall support a windowed detector readout mode.;N;-
 INS;INS-0014;;1008;;;;;;;;;The INS shall report its health status once per second.;Y;C
-INS;INS-0015;IRD-2001;;;;;;;;;;The INS shall implement the spacecraft data interface defined in the EID-A.;Y;N/A
+INS;INS-0015;IRD-2001;;;;;;;;;;The INS shall implement the spacecraft data interface defined in the interface document.;Y;N/A
 INS;INS-0016;SRD-0042;;;;;;;;;;The INS shall suppress straylight from the Sun to below 10⁻⁶ of the target signal.;Y;NA
 INS;INS-0017;;;;;;;;;;;The INS shall accept observation plans of up to 500 commands.;Y;None
 INS;INS-0018 [DELETED];;1001;;;;;;;;;The INS shall provide a detector test pattern.;Y;C

@@ -445,7 +445,7 @@ def run_import(
     summary = ImportSummary(total_rows=len(rows))
 
     # A multi-ID cell ("ID1 ID2") is several requirements, split as the CLI
-    # tracer splits it (the core's requirement_ids: "EID-A IRD 2001" is one ID)
+    # tracer splits it (the core's requirement_ids: "ABC-A IRD 2001" is one ID)
     incoming: dict[str, dict] = {}
     for row in rows:
         keys = lib.requirement_ids(_clean(row.get("RequirementID")))

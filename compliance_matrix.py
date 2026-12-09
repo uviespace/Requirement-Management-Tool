@@ -53,7 +53,7 @@ def _find_normalized_file(label: str, normalized_dir: Path) -> Path | None:
 
 def _one_row_per_id(df: pd.DataFrame) -> pd.DataFrame:
     """Split RequirementID cells the way the tracer does, so they match its IDs
-    ("EID-A IRD 1234" -> "IRD-1234"; "R-1 R-2" -> two rows)."""
+    ("ABC-A IRD 1234" -> "IRD-1234"; "R-1 R-2" -> two rows)."""
     df = df.assign(RequirementID=df["RequirementID"].map(requirement_ids))
     return df.explode("RequirementID").dropna(subset=["RequirementID"])
 

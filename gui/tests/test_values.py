@@ -92,7 +92,7 @@ def test_doubled_cell_is_not_treated_as_N():
     [
         ("A-1 B-2\nC-3", ["A-1", "B-2", "C-3"]),
         ("R-1,R-2", ["R-1,R-2"]),           # only whitespace separates RequirementIDs
-        ("EID-A IRD 2001", ["IRD-2001"]),   # a prefixed reference is one ID
+        ("ABC-A IRD 2001", ["IRD-2001"]),   # a prefixed reference is one ID
         ("-", []),                          # table artifacts are not IDs
         ("A-1 --- B-2", ["A-1", "B-2"]),
     ],
@@ -100,7 +100,7 @@ def test_doubled_cell_is_not_treated_as_N():
 def test_requirement_id_cells_split_as_the_cli_splits_them(cell, keys):
     """The importer keys requirements by the core's requirement_ids, so a cell
     gives the same requirements in the GUI as in the CLI trace (it used to split
-    on , and ; too: "EID-A IRD 2001" made three GUI keys, one CLI key)."""
+    on , and ; too: "ABC-A IRD 2001" made three GUI keys, one CLI key)."""
     assert rm().requirement_ids(cell) == keys
 
 

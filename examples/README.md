@@ -104,7 +104,7 @@ consistency rules. Everywhere else both tools give the same answer.
 | 22 | INS, OPS, PSU | INS-0003, OPS-005, PSU-04 | ParentID with `,` (`1005,1008`, `INS-0004, SW-TC-001`) | split | same |
 | 23 | INS | INS-0004 | ParentID with a line break | split | same |
 | 24 | DPU, ASW | DPU-0008, SW-TM-002, SW-HK-001 | ParentID with a space | split | same |
-| 25 | INS | INS-0015 | prefixed reference `EID-A IRD 2001` | resolves to the requirement whose ID is the trailing identifier `IRD-2001` (separators ignored); the set has no IRD document, so one external parent `IRD-2001` | same; Resolve: unreviewed external `IRD-2001` |
+| 25 | INS | INS-0015 | prefixed reference `ABC-A IRD 2001` | resolves to the requirement whose ID is the trailing identifier `IRD-2001` (separators ignored); the set has no IRD document, so one external parent `IRD-2001` | same; Resolve: unreviewed external `IRD-2001` |
 | 26 | MRD, INS, OPS | 1001…1010 | numeric IDs in a column with empty rows; numeric parent cells | IDs stay `1001`, never `1001.0` | same |
 | 27 | ASW | SW-TC-002 | ParentID ` DPU-0006 ` with spaces | resolves | same |
 | 28 | ASW | SW-HK-004 | ParentID `dpu-0003` (case variant) | resolves to DPU-0003 (one rule for both tools: case and separators ignored where unambiguous) | same |
@@ -128,7 +128,7 @@ consistency rules. Everywhere else both tools give the same answer.
 | 46 | MRD | 1009 | Title `[DELETED]` | deleted, shown `1009 [DELETED]`; not a leaf | same (marked deleted at import); Resolve: INS-0008 lost its parent 1009, no successor |
 | 47 | MRD | — | two empty rows | ignored | ignored (2 rows skipped, no ID) |
 | 48 | MRD | 1010 | requirement nothing derives from, at the top | leaf row without ancestors | same |
-| 49 | THM | THM-04 | prefixed reference whose trailing identifier exists (`EID-A INS 0006`) | resolves to INS-0006 | same; not listed in Resolve |
+| 49 | THM | THM-04 | prefixed reference whose trailing identifier exists (`XY-B INS 0006`) | resolves to INS-0006 | same; not listed in Resolve |
 | 50 | THM, ASW | THM-and-05, SW-HK-003 | identifier containing `and`, named as `THM-or-02 and THM-and-05` | the word `and` separates; THM-and-05 resolves, `and` is not stripped from it | same |
 | 51 | DPU | DPU-0010 | Definition starting with "Deleted:" | deleted, shown `DPU-0010 [DELETED]` under SW-MM-002 | same (marked deleted at import); Resolve: SW-MM-002 lost its parent DPU-0010, no successor |
 | 52 | INS | INS-0010 | Notes that mention a deletion mid-text | active (a mention is not a marker) | same |
