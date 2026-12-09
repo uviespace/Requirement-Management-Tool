@@ -43,7 +43,7 @@ SHORT_VALUE_COLUMNS = ("Compliance", "Applicability", "SubSysApplicability")
 # An import keeps them as written and Resolve lists them (tracing.special_char_values):
 # no silent rewrite, the fix belongs in the source document. SubSysApplicability
 # is cleaned on import instead, and not flagged: it holds a *list* of subsystem
-# abbreviations ("PDU\nFCU\nHAR"), where a line break is the separator rather
+# abbreviations ("PDU\nXCU\nHAR"), where a line break is the separator rather
 # than damage, so flagging it would bury the real cases under the whole column.
 FLAGGED_VALUE_COLUMNS = ("Compliance", "Applicability")
 # Tab/newline/CR are deliberately absent here — they carry word separation, so
