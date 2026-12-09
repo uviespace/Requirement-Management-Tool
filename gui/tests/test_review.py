@@ -554,3 +554,14 @@ def test_a_review_of_many_items_fits_in_one_post(review_form, client, db):
     done = _post(client, project, review_form(page.text))
     assert done.status_code == 200 and "Imported into document" in done.text
     assert _req(db, "B-7").title == "T7"
+
+
+def test_two_uploads_of_one_name_in_one_second_are_two_files(db):
+    """A review page round-trips its stored file's path. A second upload of the
+    same name in the same second overwrote that file (the name was stamped to
+    the second), so the page could be applied against content it never showed."""
+    project, _ = _project_doc(db)
+    first = _upload(project, BASE)
+    second = _upload(project, BASE.replace("one", "uno"))
+    assert first != second
+    assert "one" in first.read_text() and "uno" in second.read_text()

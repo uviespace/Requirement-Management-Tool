@@ -19,6 +19,7 @@ import hashlib
 import json
 import math
 import re
+from uuid import uuid4
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -128,7 +129,9 @@ def save_upload(project: Project, filename: str, content: bytes) -> Path:
     safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name)
     dest_dir = settings.upload_dir / str(project.id)  # never the code: ".." would escape
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{utcnow():%Y%m%d_%H%M%S}_{safe_name}"
+    # the random part: a same-second upload of the same name must not overwrite
+    # a file an open review page still points at
+    dest = dest_dir / f"{utcnow():%Y%m%d_%H%M%S}_{uuid4().hex[:8]}_{safe_name}"
     dest.write_bytes(content)
     return dest
 
