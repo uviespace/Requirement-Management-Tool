@@ -510,7 +510,8 @@ def requirement_resolution(
     unchanged = resolution == old and note == (req.resolution_note or "")
     if not unchanged:
         record_change(
-            db, req, "Resolution", RESOLUTION_LABELS[old], RESOLUTION_LABELS[resolution], source="manual", note=note
+            db, req, "Resolution", RESOLUTION_LABELS.get(old, old), RESOLUTION_LABELS[resolution],
+            source="manual", note=note
         )
         req.resolution = resolution
         req.resolution_note = note if resolution else ""

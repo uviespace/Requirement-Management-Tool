@@ -478,6 +478,23 @@ def test_a_flowdown_download_can_be_limited_to_one_document(client, world):
         assert {r["Document"] for r in rows} <= {group.document.label}
 
 
+def test_a_legacy_decision_or_resolution_value_downloads_as_written(client, db, world):
+    """A value from before the label set changed is shown raw, not a 500."""
+    from rm_sprint.models import ParentKeyDecision
+
+    db.add(ParentKeyDecision(project_id=world["project"].id, parent_key="UNKNOWN-7", decision="legacy"))
+    db.query(Requirement).filter_by(project_id=world["project"].id, req_key="W-2").one().resolution = "retired"
+    db.commit()
+    parents = _as_dicts(_read(_download(client, world, "resolve-parents"), "csv"))
+    assert [r["Status"] for r in parents if r["Parent key"] == "UNKNOWN-7"] == ["legacy"]
+    flowdown = _as_dicts(_read(_download(client, world, "resolve-flowdown"), "csv"))
+    assert [r["Status"] for r in flowdown if r["ID"] == "W-2"] == ["retired"]
+    w2 = db.query(Requirement).filter_by(project_id=world["project"].id, req_key="W-2").one()
+    response = client.post(f"{world['base']}/requirements/{w2.id}/resolution", data={"resolution": "implement"},
+                           follow_redirects=False)  # changing a legacy value records it as it was
+    assert response.status_code == 303 and "err=" not in response.headers["location"]
+
+
 def test_the_download_links_carry_the_pages_own_query_but_not_its_flash(client, world):
     sys_id = world["docs"]["sys"].id
     html = client.get(f"{world['base']}/documents/{sys_id}/requirements?status=all&q=S&msg=Saved").text
