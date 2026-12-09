@@ -574,6 +574,20 @@ def test_5_cli_hands_leading_options_to_the_command(tmp_path):
     assert requirements_cli.main(["trace", "-c", str(tmp_path / "missing.cfg")]) == 1
 
 
+@pytest.mark.parametrize("script, command", [
+    ("requirements_tracer.py", "trace"),
+    ("requirements_processor.py", "manage"),
+    ("compliance_matrix.py", "matrix"),
+])
+def test_5_an_old_script_points_to_the_command_line(script, command):
+    """Run as before, a merged script must not exit 0 having done nothing: an
+    older trace left in output/ would pass for a current one."""
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([sys.executable, script, "-c", "x.cfg"], cwd=root, capture_output=True, text=True)
+    assert run.returncode != 0
+    assert f"python requirements_cli.py {command}" in run.stderr
+
+
 def test_5_id_template_with_a_numeric_header(tmp_path, skip_prompts):
     """The normalizer's copy of the ID template called .lower() on every header
     and crashed on a numeric one (the loader's copy did not); one function now."""

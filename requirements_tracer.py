@@ -160,3 +160,7 @@ Examples:
         debug=args.debug,
         no_filter=args.no_filter,
     )
+
+
+if __name__ == "__main__":
+    raise SystemExit("requirements_tracer.py was merged into the single command line: run `python requirements_cli.py trace -c <cfg>`")

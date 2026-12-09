@@ -377,3 +377,7 @@ Examples:
     # No action specified
     parser.print_help()
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit("requirements_processor.py was merged into the single command line: run `python requirements_cli.py manage <file>`")

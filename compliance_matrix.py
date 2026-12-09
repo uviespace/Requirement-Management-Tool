@@ -278,3 +278,7 @@ def main(argv=None) -> None:
         format="%(levelname)s %(message)s",
     )
     run(args.config, args.ancestry, args.output_dir, args.normalized_dir, args.fmt)
+
+
+if __name__ == "__main__":
+    raise SystemExit("compliance_matrix.py was merged into the single command line: run `python requirements_cli.py matrix -c <cfg>`")
