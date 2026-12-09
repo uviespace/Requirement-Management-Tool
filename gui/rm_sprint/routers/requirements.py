@@ -10,6 +10,7 @@ from ..models import (
     ParentKeyDecision,
     Requirement,
     RequirementLink,
+    project_row,
 )
 from ..services.changes import record_change, write_fields
 from ..services.rules import enforce_applicability
@@ -31,7 +32,7 @@ from ..services.tracing import (
     same_level_parent_refs,
     special_char_values,
 )
-from ..web import get_project_or_404, project_row, redirect, templates, wants_json
+from ..web import get_project_or_404, redirect, templates, wants_json
 
 router = APIRouter()
 
@@ -52,7 +53,7 @@ def _form_fields(req: Requirement | None):
                 "value": value,
                 # A single-line <input> silently deletes line breaks on submit,
                 # so a multi-line value opened in one comes back welded together
-                # ("R-PRD-0101\nR-PRD-0102" -> "R-PRD-0101R-PRD-0102", two parent
+                # ("R-ABC-0101\nR-ABC-0102" -> "R-ABC-0101R-ABC-0102", two parent
                 # references fused into a key that resolves to nothing). Any
                 # value that actually holds a line break therefore gets a
                 # textarea, whatever the field normally uses.
@@ -274,13 +275,14 @@ async def requirement_create(project_slug: str, request: Request, db: Session = 
         return redirect(f"/projects/{project.slug}/requirements/new", err="Please select a document")
 
     req = Requirement(project_id=project.id, document_id=document.id, req_key=req_key)
-    for col, attr in RM_COLUMN_TO_ATTR.items():
-        if col == "RequirementID":
-            continue
-        value = str(form.get(attr, ""))
-        setattr(req, attr, clean_short_value(value) if col in SHORT_VALUE_COLUMNS else value.strip())
     db.add(req)
     db.flush()
+    values = {}
+    for col, attr in RM_COLUMN_TO_ATTR.items():
+        if col != "RequirementID":
+            value = str(form.get(attr, ""))
+            values[col] = clean_short_value(value) if col in SHORT_VALUE_COLUMNS else value.strip()
+    write_fields(db, req, values, source="manual", note="created")
     enforce_applicability(db, req)
     rebuild_links(db, project)
     db.commit()
@@ -510,7 +512,8 @@ def requirement_resolution(
     unchanged = resolution == old and note == (req.resolution_note or "")
     if not unchanged:
         record_change(
-            db, req, "Resolution", RESOLUTION_LABELS[old], RESOLUTION_LABELS[resolution], source="manual", note=note
+            db, req, "Resolution", RESOLUTION_LABELS.get(old, old), RESOLUTION_LABELS[resolution],
+            source="manual", note=note
         )
         req.resolution = resolution
         req.resolution_note = note if resolution else ""

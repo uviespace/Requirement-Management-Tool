@@ -62,7 +62,7 @@ def looks_like_id(token: str) -> bool:
     nothing but letters, digits and the ID punctuation - _ . / : (1001,
     L1-SYS-001, R-XYZ-1.0/A).
     Anything else is prose: commentary ("See operations concept"), placeholders
-    ("TBD"), truncated identifiers ("R-GNC-"). A word without a digit is a
+    ("TBD"), truncated identifiers ("R-ABC-"). A word without a digit is a
     reference only when it names a loaded requirement, which the caller checks
     first. A bare number inside prose ("see section 5") passes: the cell is
     reported as prose too, so the user sees it.

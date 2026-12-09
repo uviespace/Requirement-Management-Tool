@@ -34,12 +34,12 @@ MAX_CANDIDATES = 3
 # takes 1 s. At 0.3 it drops no match on either real project (0.5 drops three);
 # a rewording that keeps under a third of the words is not found either way.
 SHARED_WORDS = 0.30
+RARE_WORDS = 5  # see _Scope.resembling
 
 
 def text_match(score: float) -> str:
     """How a text match reads on the pages and in their downloads."""
     return f"{'same' if score >= SAME_TEXT else 'similar'} text {score:.2f}"
-RARE_WORDS = 5  # see _Scope.resembling
 
 
 def _successors(document: Document) -> list:

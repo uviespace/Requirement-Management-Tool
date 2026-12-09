@@ -102,7 +102,7 @@ def _build_generated_config(
 
 
 def write_generated_trace_config(output_path: Path, config: TracerConfig) -> None:
-    """Persist the generated config so the pipeline remains reproducible.
+    """Persist the generated config so the trace can be repeated on the normalized files.
 
     Paths are written relative to the generated file's own folder (load_config
     resolves them from there), never absolute, so the file can be committed

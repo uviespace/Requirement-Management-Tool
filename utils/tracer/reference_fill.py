@@ -27,6 +27,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from utils.base_processor import apply_id_template
+from utils.cache import FileCache
 from utils.constants import COLUMN_MAPPING
 from utils.io_helpers import csvsimple_rows, read_table, sniff_delimiter
 from utils.tracer.loader import requirement_ids
@@ -173,8 +174,12 @@ def write_reference_fill(tracer, fill, output_dir) -> Path:
             untraced.extend(ids)
         return text
 
+    # No ID template: the ID column is the one the normalize step was told about
+    # (its cached mapping answers) when RM's aliases do not know the header.
+    answers = FileCache().get_choices(str(source)).get("column_mappings", {})
     content = refill_source(
-        source, fill.column, cell, sheet=fill.source.sheet, id_template=fill.source.id_template
+        source, fill.column, cell, sheet=fill.source.sheet, id_template=fill.source.id_template,
+        id_column=next((col for col, target in answers.items() if target == "RequirementID"), None),
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     partial = output.with_name(output.name + ".part")  # a failed write never passes for the output

@@ -9,12 +9,15 @@ Header/footer trim and page exclusion are expressed once — a per-page clip rec
 included-page list — and reused identically by both schemes and by the live preview, so
 a setting means the same thing wherever it is read.
 """
+import logging
 import re
 from pathlib import Path
 
 import fitz
 
 from utils.base_processor import BaseProcessor, Requirement
+
+log = logging.getLogger(__name__)
 
 # The keyword-line layout's labels, as a starting point the user can edit —
 # label text, delimiter and start/end markers are all settings, not literals
@@ -223,16 +226,26 @@ def extract_keyword_line(path, settings: dict):
         if current:
             blocks.append(current)
     else:
-        recording = False
+        def keep_unended():
+            # A block whose end label is missing or mangled still holds a
+            # requirement: keep it (ended by the next start label or the end
+            # of the document) and say so, rather than dropping it unseen.
+            log.warning("PDF block %r ends without the end label %r; kept, ended by the next %r label or the end of the document",
+                        current[0], end_label, start_label)
+            blocks.append(current)
+
         for line in lines:
             if starts_label(line, start_label):
-                recording = True
+                if current:
+                    keep_unended()
                 current = [line]
-            elif recording:
+            elif current:
                 current.append(line)
-                if starts_label(line, end_label) or end_label in line:
+                if starts_label(line, end_label):
                     blocks.append(current)
-                    recording, current = False, []
+                    current = []
+        if current:
+            keep_unended()
 
     rows = []
     for block in blocks:

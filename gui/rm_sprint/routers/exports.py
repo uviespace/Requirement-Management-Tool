@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Document, Requirement
+from ..models import Document, Requirement, project_row
 from ..services import exporter, table_exports
 from ..services.render_profiles import PROFILES, RFC4180
 from ..services.tracing import ordered_documents
@@ -18,7 +18,7 @@ from ..services.vocabulary import (
     format_replacements,
     parse_replacements,
 )
-from ..web import get_project_or_404, project_row, redirect, templates
+from ..web import get_project_or_404, redirect, templates
 
 router = APIRouter()
 

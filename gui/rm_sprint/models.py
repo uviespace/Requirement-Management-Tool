@@ -13,7 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from .database import Base
 
@@ -284,3 +284,14 @@ class Glossary(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     project: Mapped["Project"] = relationship(back_populates="glossary")
+
+
+def project_row(db: Session, model, row_id, project: Project):
+    """The ``model`` row with this id if it belongs to ``project``, else None.
+    The id may come straight from a URL or a form: text that is not a number
+    ("²" passes isdigit) or a number too large for SQLite finds nothing."""
+    try:
+        row = db.get(model, int(row_id))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return row if row is not None and row.project_id == project.id else None

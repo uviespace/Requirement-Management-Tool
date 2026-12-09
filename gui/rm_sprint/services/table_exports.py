@@ -22,9 +22,8 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..models import ChangeRecord, Document, Glossary, Project, Requirement, RequirementLink
+from ..models import ChangeRecord, Document, Glossary, Project, Requirement, RequirementLink, project_row
 from ..rm_bridge import rm
-from ..web import project_row
 
 from . import exporter
 from .render_profiles import RFC4180
@@ -224,7 +223,7 @@ def resolve_parents_table(db: Session, project: Project, params) -> Table:
         [
             ref.parent_key,
             ref.prefix,
-            DECISION_LABELS[ref.decision or ""],
+            DECISION_LABELS.get(ref.decision or "", ref.decision),
             ref.note,
             _keys(ref.children),
             "\n".join(f"{c.req_key}: {_titled(c)}" for c in ref.children),
@@ -305,7 +304,8 @@ def resolve_flowdown_table(db: Session, project: Project, params) -> Table:
     reqs, links = _resolve_inputs(db, project)
     only = _document(db, project, params.get("document_id")) if params.get("document_id") else None
     rows = [
-        [g.document.label, r.req_key, r.title, r.definition, RESOLUTION_LABELS[r.resolution or ""], r.resolution_note]
+        [g.document.label, r.req_key, r.title, r.definition,
+         RESOLUTION_LABELS.get(r.resolution or "", r.resolution), r.resolution_note]
         for g in flowdown_resolution(db, project, reqs=reqs, links=links)
         if only is None or g.document.id == only.id
         for r in g.unreviewed + g.implement + g.not_applicable

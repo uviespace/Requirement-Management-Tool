@@ -248,7 +248,7 @@ Config rules:
 - `:: sheet_name` is optional and only applies to spreadsheet sources.
 - `[transforms]`, `[extra_links]` and `[reference_fill]` are optional.
 - `[reference_fill]`: `source` is a label of `[sources]` or `[extra_links]`, its file an `.xlsx`, `.csv` or `.csv_SEMICOLON`, `column` a header of it; `output` is written in `output_dir` (default `<file name>_refreshed<suffix>`) and may not be the source file itself.
-- The pipeline rewrites these inputs into a generated config that points at normalized intermediate files.
+- The pipeline rewrites these inputs into a generated config that points at normalized intermediate files (without `[reference_fill]`: the fill reads the original source file, so it runs from your config).
 
 ## Pipeline Mode
 
@@ -258,7 +258,7 @@ What it does:
 
 1. Loads the tracer config.
 2. Normalizes every source and extra-link input into `output/normalized_for_trace/` by default.
-3. Writes `trace_pipeline.generated.cfg` so the run is reproducible.
+3. Writes `trace_pipeline.generated.cfg`, the trace config over the normalized files (`trace -c` on it repeats the trace, not the reference fill).
 4. Runs the same tracing engine against the normalized outputs.
 
 Example:
@@ -329,7 +329,8 @@ row order kept), with only that column rewritten:
 - `Untraced` otherwise. A warning lists these requirements.
 
 Rows are matched by their RequirementID, built as the import builds it (the
-source's ID template, else its ID column); a row without one keeps its cell.
+source's ID template, else its ID column: the header RM's aliases know, or the
+one you mapped to RequirementID when the normalize step asked); a row without one keeps its cell.
 The source file is never overwritten. If the fill fails (a column the file
 lacks, an unsupported format), the command exits non-zero and the error names
 the file it did NOT refresh; a file of that name from an earlier run is left

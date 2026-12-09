@@ -2,9 +2,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request
+from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
-from starlette.responses import RedirectResponse
 
 from .models import Project
 from .services.supersession import SAME_TEXT, text_match
@@ -54,17 +54,6 @@ def get_project_or_404(db: Session, project_slug: str) -> Project:
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
-
-
-def project_row(db: Session, model, row_id, project: Project):
-    """The ``model`` row with this id if it belongs to ``project``, else None.
-    The id may come straight from a URL or a form: text that is not a number
-    ("²" passes isdigit) or a number too large for SQLite finds nothing."""
-    try:
-        row = db.get(model, int(row_id))
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return row if row is not None and row.project_id == project.id else None
 
 
 def redirect(url: str, msg: str = "", err: str = "") -> RedirectResponse:

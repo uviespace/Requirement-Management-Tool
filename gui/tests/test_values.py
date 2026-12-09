@@ -49,7 +49,7 @@ def test_cleaning_separates_rather_than_welds():
     """A line break means the cell held two things; deleting it would fuse them.
 
     Pinned deliberately: welding is precisely the corruption an <input> caused
-    in the edit form ("R-PRD-0101\\nR-PRD-0102" -> one unresolvable key), and the
+    in the edit form ("R-ABC-0101\\nR-ABC-0102" -> one unresolvable key), and the
     cheapest way to reintroduce it here is a well-meaning "strip whitespace".
     """
     assert clean_short_value("PC\nTBC") != "PCTBC"
@@ -109,10 +109,10 @@ def test_requirement_id_cells_split_as_the_cli_splits_them(cell, keys):
 @pytest.mark.parametrize(
     "token, is_id",
     [
-        ("R-GNC-0001", True),
-        ("R_FGS_0100", True),
+        ("R-ABC-0001", True),
+        ("R_XYZ_0100", True),
         ("TBD", False),          # placeholder, not a reference
-        ("R-GNC-", False),       # truncated id
+        ("R-ABC-", False),       # truncated id
         ("Figure", False),       # review commentary
         ("1001", True),          # a digit and ID characters make an ID (4b)
         ("L1-SYS-001", True),
@@ -132,7 +132,7 @@ def test_origin_marker_is_recognised_case_insensitively():
     a missing parent, and must never be reported as one."""
     assert is_origin_marker("Created") and is_origin_marker("created")
     assert has_origin_marker("Created") is True
-    assert has_origin_marker("R-PRD-1") is False
+    assert has_origin_marker("R-ABC-1") is False
 
 
 # ------------------------------------------------------------ aggregation

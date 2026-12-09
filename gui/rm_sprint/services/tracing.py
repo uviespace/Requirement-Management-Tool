@@ -574,6 +574,18 @@ def flowdown_resolution(
     return list(groups.values())
 
 
+def _ancestor_ids(links_of_child: dict, start: int) -> set:
+    """The ids of every requirement above ``start`` (itself too, when a ParentID
+    cycle leads back to it), going up the resolved links of ``links_of_child``."""
+    seen, stack = set(), [start]
+    while stack:
+        for link in links_of_child.get(stack.pop(), []):
+            if link.resolved and link.parent_id and link.parent_id not in seen:
+                seen.add(link.parent_id)
+                stack.append(link.parent_id)
+    return seen
+
+
 def reference_cells(db: Session, document: Document):
     """``fill(ids)`` for the core's refill_source: the refreshed reference cell
     of a source row of ``document``, from the database by the core's rule
@@ -586,26 +598,19 @@ def reference_cells(db: Session, document: Document):
     by_id = {r.id: r for r in reqs}
     by_key = {r.req_key: r for r in reqs}
 
-    def key(link) -> str:
-        return by_id[link.parent_id].req_key if link.parent_id else link.parent_key
-
     links_of_child: dict[int, list] = {}
     children: dict[str, set] = {}
     for link in links:
         links_of_child.setdefault(link.child_id, []).append(link)
-        children.setdefault(key(link), set()).add(by_id[link.child_id].req_key)
+        key = by_id[link.parent_id].req_key if link.parent_id else link.parent_key
+        children.setdefault(key, set()).add(by_id[link.child_id].req_key)
 
     def ancestors(req) -> set:
-        found, seen, stack = set(), {req.id}, [req.id]
-        while stack:
-            for link in links_of_child.get(stack.pop(), []):
-                if link.parent_id == req.id:
-                    continue  # a cycle back to it: never its own ancestor
-                found.add(key(link))
-                if link.parent_id and link.parent_id not in seen:
-                    seen.add(link.parent_id)
-                    stack.append(link.parent_id)
-        return found
+        ids = _ancestor_ids(links_of_child, req.id) - {req.id}  # never its own ancestor
+        external = {  # parents that are no requirement of the project
+            link.parent_key for i in ids | {req.id} for link in links_of_child.get(i, []) if not link.parent_id
+        }
+        return {by_id[i].req_key for i in ids} | external
 
     def fill(ids) -> str:
         own = [by_key[k] for k in ids if k in by_key and by_key[k].document_id == document.id]
@@ -635,15 +640,6 @@ def build_flowdown(db: Session, project: Project) -> TraceResult:
         if link.resolved and link.parent_id:
             children_of.setdefault(link.parent_id, set()).add(link.child_id)
 
-    def ancestor_ids(start: int) -> set:
-        seen, stack = set(), [start]
-        while stack:
-            for link in links_of_child.get(stack.pop(), []):
-                if link.resolved and link.parent_id and link.parent_id not in seen:
-                    seen.add(link.parent_id)
-                    stack.append(link.parent_id)
-        return seen
-
     # Leaves: requirements nobody derives from (RM default filter) — or only
     # their own ancestors do: a ParentID cycle (A names B, B names A) would
     # otherwise leave none of its members as a leaf and drop it from the trace.
@@ -653,7 +649,7 @@ def build_flowdown(db: Session, project: Project) -> TraceResult:
     leaves = [
         r for r in reqs
         if r.document_id not in superseded
-        and (r.id not in children_of or children_of[r.id] <= ancestor_ids(r.id))
+        and (r.id not in children_of or children_of[r.id] <= _ancestor_ids(links_of_child, r.id))
     ]
 
     result = TraceResult(

@@ -114,7 +114,7 @@ def test_1_5_later_alias_does_not_overwrite_an_earlier_column(tmp_path, monkeypa
     src = _csv(tmp_path / "dup.csv", "Parent ID;Source;ID\nP-1;DOC-7;A\n")
     asked = []
 
-    def answer(prompt, debug_key=None):
+    def answer(prompt):
         asked.append(prompt)
         return "Notes"
 
@@ -179,6 +179,41 @@ def test_1_9_pdf_keyword_inside_a_line_is_not_a_field(tmp_path):
     [req] = PDFProcessor(cache=None).extract_requirements(pdf)
     assert req.requirement_id == "APP-001"
     assert req.definition == "The APID : 0x1A3 shall be used."
+
+
+def test_6b_pdf_block_with_a_mangled_end_label_is_kept_and_warned(tmp_path, caplog):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\nThe software shall do one.\n"
+        "Compliance Coment : none\n"
+        "ID : APP-002\nObject Type : Requirement\nThe software shall do two.\n"
+        "Compliance Comment : none"
+    ])
+    with caplog.at_level(logging.WARNING):
+        reqs = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert [r.requirement_id for r in reqs] == ["APP-001", "APP-002"]
+    assert reqs[0].definition.startswith("The software shall do one.")
+    assert [m for m in caplog.messages if "APP-001" in m and "end label" in m]
+    assert not [m for m in caplog.messages if "APP-002" in m]
+
+
+def test_6b_pdf_last_block_without_an_end_label_is_kept_and_warned(tmp_path, caplog):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\nThe software shall do one."
+    ])
+    with caplog.at_level(logging.WARNING):
+        [req] = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert req.requirement_id == "APP-001"
+    assert [m for m in caplog.messages if "APP-001" in m and "end label" in m]
+
+
+def test_6b_pdf_end_label_mentioned_in_a_line_does_not_end_the_block(tmp_path):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\n"
+        "See the Compliance Comment : field\nfor the rest of this text.\n"
+        "Compliance Comment : none"
+    ])
+    [req] = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert req.definition == "See the Compliance Comment : field for the rest of this text."
 
 
 def test_1_10_filter_redundant_covers_deleted_and_same_level_parents():
@@ -358,6 +393,36 @@ def test_1_20_multi_sheet_workbook_needs_a_sheet_name(tmp_path):
 
 
 
+def _two_sheet_xlsx(path):
+    with pd.ExcelWriter(path) as writer:
+        for sheet in ("One", "Two"):
+            pd.DataFrame({"RequirementID": ["A"]}).to_excel(writer, sheet_name=sheet, index=False)
+    return path
+
+
+def test_6b_a_sheet_prompt_that_raises_propagates_instead_of_looping(tmp_path, monkeypatch):
+    """The GUI replaces the prompt with one that raises; the sheet prompt used to
+    swallow that and ask again, forever."""
+    class Asked(RuntimeError):
+        pass
+
+    def ask(prompt):
+        raise Asked(prompt)
+
+    monkeypatch.setattr("processors.excel_processor.debug_input", ask)
+    with pytest.raises(Asked):
+        ExcelProcessor(cache=None).extract_requirements(_two_sheet_xlsx(tmp_path / "two.xlsx"))
+
+
+def test_6b_an_unanswered_sheet_prompt_aborts_the_run(tmp_path, monkeypatch):
+    def eof(prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", eof)
+    with pytest.raises(KeyboardInterrupt):
+        ExcelProcessor(cache=None).extract_requirements(_two_sheet_xlsx(tmp_path / "two.xlsx"))
+
+
 def test_1_21a_output_dir_is_relative_to_the_config_file(tmp_path, monkeypatch):
     sub = tmp_path / "cfgdir"
     sub.mkdir()
@@ -523,14 +588,14 @@ def test_4b_6_the_pipeline_keeps_and_reports_control_characters_in_verdicts(
 
 
 @pytest.mark.parametrize("token", ["1001", "2001", "L1-SYS-001", "S1-REQ-1", "R-XYZ-1.0/A",
-                                   "R_FGS_0100", "RGNC00002", "SYS:12", "5.2"])
+                                   "R_XYZ_0100", "RABC00002", "SYS:12", "5.2"])
 def test_4b_id_shape_is_a_digit_and_id_characters(token):
     from utils.tracer.loader import looks_like_id
 
     assert looks_like_id(token)
 
 
-@pytest.mark.parametrize("token", ["TBD", "R-GNC-", "Figure", "EID-A", "(see", "1)", "N/A", "see"])
+@pytest.mark.parametrize("token", ["TBD", "R-ABC-", "Figure", "EID-A", "(see", "1)", "N/A", "see"])
 def test_4b_a_token_without_a_digit_or_with_other_characters_is_prose(token):
     from utils.tracer.loader import looks_like_id
 
@@ -572,6 +637,14 @@ def test_5_cli_hands_leading_options_to_the_command(tmp_path):
     import requirements_cli
 
     assert requirements_cli.main(["trace", "-c", str(tmp_path / "missing.cfg")]) == 1
+
+
+def test_6b_an_unknown_command_is_named_in_the_error(capsys):
+    import requirements_cli
+
+    assert requirements_cli.main(["frobnicate", "-c", "x.cfg"]) == 2
+    assert "Unknown command 'frobnicate'" in capsys.readouterr().err
+    assert requirements_cli.main(["--help"]) == 0
 
 
 @pytest.mark.parametrize("script, command", [

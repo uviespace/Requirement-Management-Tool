@@ -792,6 +792,40 @@ def test_an_interactive_prompt_never_reaches_the_page(client, db, monkeypatch):
     assert "column mapping" in location and "SECRET-PROMPT-TEXT" not in location and "Enter" not in location
 
 
+def test_a_created_requirement_is_written_and_recorded_like_an_edit(client, db):
+    from rm_sprint.models import ChangeRecord
+
+    project, doc = _project_doc(db, code="NEW")
+    db.commit()
+    response = client.post(f"/projects/{project.slug}/requirements/new", follow_redirects=False, data={
+        "req_key": "N-1", "document_id": str(doc.id), "definition": "  The thing shall work.  ",
+        "compliance": "C", "applicability": "N"})
+    assert response.status_code == 303 and "err=" not in response.headers["location"]
+    req = db.query(Requirement).filter_by(project_id=project.id, req_key="N-1").one()
+    assert (req.definition, req.applicability, req.compliance) == ("The thing shall work.", "N", "-")
+    records = {(c.field, c.old_value, c.new_value, c.source)
+               for c in db.query(ChangeRecord).filter_by(requirement_id=req.id)}
+    assert ("Definition", "", "The thing shall work.", "manual") in records
+    assert ("Compliance", "C", "-", "manual") in records
+
+
+@pytest.mark.rm
+def test_a_multi_sheet_workbook_without_a_sheet_raises_instead_of_looping(db, tmp_path):
+    """RM's sheet prompt becomes InteractiveInputRequired in the import; the
+    prompt used to swallow it and ask again, so the request never returned."""
+    import pandas as pd
+    from rm_sprint.rm_bridge import InteractiveInputRequired
+
+    project, doc = _project_doc(db, code="TWO")
+    book = tmp_path / "two.xlsx"
+    with pd.ExcelWriter(book) as writer:
+        for sheet in ("One", "Two"):
+            pd.DataFrame({"RequirementID": ["A"]}).to_excel(writer, sheet_name=sheet, index=False)
+    stored = importer.save_upload(project, "two.xlsx", book.read_bytes())
+    with pytest.raises(InteractiveInputRequired):
+        importer.run_import(db, project, doc, stored)
+
+
 @pytest.mark.rm
 def test_an_import_parses_the_csv_once(db, monkeypatch):
     """inspect_file only needs the header; the processor reads the rows."""
