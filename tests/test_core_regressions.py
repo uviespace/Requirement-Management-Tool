@@ -746,3 +746,12 @@ def test_7b_12_trace_on_a_raw_document_says_to_run_the_pipeline(tmp_path, caplog
     pdf.write_bytes(b"%PDF-1.4 not read")
     with pytest.raises(ValueError, match="pipeline"):
         load_requirements(str(pdf), None, "PDF")
+
+
+def test_7b_11_the_pdf_reader_imports_pymupdf_not_the_deprecated_fitz():
+    """PyMuPDF 1.28 prints a deprecation warning on `import fitz`; the alias
+    will go."""
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([sys.executable, "-c", "import sys, processors.pdf_extract; print('fitz' in sys.modules)"],
+                         cwd=root, capture_output=True, text=True)
+    assert run.stdout.strip() == "False" and "fitz" not in run.stderr

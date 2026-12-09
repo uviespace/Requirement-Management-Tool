@@ -19,7 +19,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-import fitz  # PyMuPDF, already a dependency (requirements.txt)
+import pymupdf  # PyMuPDF, already a dependency (requirements.txt)
 from openpyxl import Workbook
 
 HERE = Path(__file__).resolve().parent
@@ -262,7 +262,7 @@ def _page(doc, title: str, number: int, total: int):
 
 
 def write_keyword_pdf(path: Path, title: str, pages: list) -> None:
-    doc = fitz.open()
+    doc = pymupdf.open()
     for number, blocks in enumerate(pages, 1):
         page = _page(doc, title, number, len(pages))
         y = 90
@@ -281,7 +281,7 @@ def write_keyword_pdf(path: Path, title: str, pages: list) -> None:
 def write_table_pdf(path: Path, title: str, headers: list, pages: list) -> None:
     widths = [70, 110, 270, 70]
     chars = [12, 20, 52, 12]  # wrap width per column at 9 pt
-    doc = fitz.open()
+    doc = pymupdf.open()
     for number, rows in enumerate(pages, 1):
         page = _page(doc, title, number, len(pages))
         y = 80
@@ -290,7 +290,7 @@ def write_table_pdf(path: Path, title: str, headers: list, pages: list) -> None:
             height = 6 + 12 * max(len(c) for c in cells)
             x = 40
             for lines, width in zip(cells, widths):
-                page.draw_rect(fitz.Rect(x, y, x + width, y + height), color=(0, 0, 0), width=0.8)
+                page.draw_rect(pymupdf.Rect(x, y, x + width, y + height), color=(0, 0, 0), width=0.8)
                 for i, line in enumerate(lines):
                     page.insert_text((x + 3, y + 12 + 12 * i), line, fontsize=9)
                 x += width

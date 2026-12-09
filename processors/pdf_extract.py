@@ -13,7 +13,7 @@ import logging
 import re
 from pathlib import Path
 
-import fitz
+import pymupdf
 
 from utils.base_processor import BaseProcessor, Requirement
 
@@ -50,8 +50,8 @@ DEFAULT_DELIMITER = ":"
 
 def _open(path):
     try:
-        return fitz.open(str(path))
-    except RuntimeError as exc:  # fitz.FileDataError and kin
+        return pymupdf.open(str(path))
+    except RuntimeError as exc:  # pymupdf.FileDataError and kin
         raise ValueError(f"{Path(path).name} is not a readable PDF") from exc
 
 
@@ -92,9 +92,9 @@ def _included_pages(doc, settings: dict) -> list:
     return [i for i in range(doc.page_count) if i not in excluded]
 
 
-def _clip_rect(page, header_pt: float, footer_pt: float) -> fitz.Rect:
+def _clip_rect(page, header_pt: float, footer_pt: float) -> pymupdf.Rect:
     r = page.rect
-    return fitz.Rect(r.x0, r.y0 + header_pt, r.x1, r.y1 - footer_pt)
+    return pymupdf.Rect(r.x0, r.y0 + header_pt, r.x1, r.y1 - footer_pt)
 
 
 def _normalize_header(cells) -> list:

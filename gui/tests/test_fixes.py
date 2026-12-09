@@ -88,9 +88,9 @@ def _project_doc(db, code="P"):
 
 def _keyword_pdf(tmp_path, lines):
     """A one-page PDF in the keyword-line layout pdf_extract reads by default."""
-    import fitz
+    import pymupdf
 
-    pdf = fitz.open()
+    pdf = pymupdf.open()
     pdf.new_page().insert_text((72, 72), "\n".join(lines), fontsize=9)
     path = tmp_path / "doc.pdf"
     pdf.save(str(path))

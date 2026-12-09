@@ -9,4 +9,4 @@ SQLAlchemy>=2.0,<3.0
 # RM engine dependencies (the RM repo is used as a library, see rm_sprint/rm_bridge.py)
 pandas>=2.2.0,<3.0.0
 openpyxl>=3.1.0,<4.0.0    # also imported directly: glossary and table downloads
-PyMuPDF>=1.24.0,<2.0.0
+PyMuPDF>=1.24.3,<2.0.0    # imported as pymupdf, which 1.24.3 introduced

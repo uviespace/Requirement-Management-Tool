@@ -39,9 +39,9 @@ def _content(path: Path):
         wb = load_workbook(path)
         return {ws.title: [list(r) for r in ws.iter_rows(values_only=True)] for ws in wb}
     if path.suffix == ".pdf":
-        import fitz
+        import pymupdf
 
-        with fitz.open(path) as doc:
+        with pymupdf.open(path) as doc:
             return [(p.get_text(), [tuple(d["rect"]) for d in p.get_drawings()]) for p in doc]
     return path.read_bytes()
 
