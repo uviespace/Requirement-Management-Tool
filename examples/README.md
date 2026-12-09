@@ -114,7 +114,7 @@ consistency rules. Everywhere else both tools give the same answer.
 | 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf | same; Resolve: same level |
 | 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor | same; Resolve: same level (it names itself), not as text that is not an identifier |
 | 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed) | same (assumed); Resolve: same level |
-| 37 | DPU | DPU-0005 | duplicate ID within a document | one requirement; a duplicate warning names it | one requirement; import reports duplicate key |
+| 37 | DPU | DPU-0005 | duplicate ID within a document | one requirement, the first row (Title `Compression`); a duplicate warning names it | same; import reports duplicate key |
 | 38 | FEE | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | conflict reported, row skipped |
 | 39 | INS | INS-0015/16/17 | Compliance `N/A`, `NA`, `None` | kept as written | same |
 | 40 | INS rev B | INS-0013 | Applicability N with Compliance C | kept as C (differs: the CLI passes values through, it has no rules) | Compliance forced to `-` (the project database's consistency rule; the import summary lists it) |
@@ -133,6 +133,11 @@ consistency rules. Everywhere else both tools give the same answer.
 
 "(assumed)": what the correct result is for a cycle is a judgement; the
 expectation chosen is that neither member disappears.
+
+Two columns for one field (not in these files: `Status` and `Compliance`
+both alias Compliance), one rule for both tools: the column named after the
+field fills it, else the first; the CLI asks about the others, the GUI's
+mapping screen puts them on skip.
 
 Deleted marker (rows 7, 46, 51, 52), one rule for both tools: a requirement is
 deleted when its Title, Definition or Notes, stripped, starts with `[DELETED]`

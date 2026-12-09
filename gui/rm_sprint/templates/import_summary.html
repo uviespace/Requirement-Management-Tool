@@ -154,7 +154,7 @@
     {% if summary.duplicate_keys %}
     <div class="alert alert-warning">
       <strong>{{ summary.duplicate_keys|length }} requirement ID(s) occurred on more than one source row</strong>
-      — only the last row of each was imported. If you synthesized the ID from a template,
+      — only the first row of each was imported. If you synthesized the ID from a template,
       its columns are not unique per row:
       <span class="mono">{{ summary.duplicate_keys|join(', ') }}</span>
     </div>

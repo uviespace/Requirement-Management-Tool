@@ -695,3 +695,17 @@ def test_5_prose_only_cell_says_nothing_is_traced(caplog):
         _tracer({"L1": [("R-1", "See operations concept")]}).trace()
     [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
     assert "nothing is traced" in record.getMessage()
+
+
+# ── Task 7b ──────────────────────────────────────────────────────────────────
+
+def test_7b_9_a_column_named_after_the_field_wins_a_collision(tmp_path, monkeypatch):
+    """CLI and GUI agree: of two columns for one field the one named after it
+    fills it (else the first); the CLI gave it to the first and asked about
+    the other."""
+    src = _csv(tmp_path / "col.csv", "Status;Compliance;ID;Object ID;Text\nC;NC;C-1;OBJ-1;The first.\n")
+    asked = []
+    monkeypatch.setattr("processors.excel_processor.debug_input", lambda p: asked.append(p) or "skip")
+    [req] = ExcelProcessor(cache=None).extract_requirements(src)
+    assert (req.compliance, req.requirement_id) == ("NC", "C-1")
+    assert len(asked) == 2 and "'status'" in asked[0] and "'object id'" in asked[1]

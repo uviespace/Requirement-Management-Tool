@@ -454,13 +454,13 @@ def run_import(
             summary.skipped_no_id += 1
             continue
         for key in keys:
-            # A key seen twice collapses into one requirement (last row wins).
-            # Synthesized ids in particular can collide when the template's
-            # columns are not unique per row, so report it instead of dropping
-            # the row silently.
+            # A key seen twice collapses into one requirement: the first row,
+            # as the CLI tracer keeps it. Synthesized ids in particular can
+            # collide when the template's columns are not unique per row, so
+            # report it instead of dropping the row silently.
             if key in incoming and key not in summary.duplicate_keys:
                 summary.duplicate_keys.append(key)
-            incoming[key] = row
+            incoming.setdefault(key, row)
 
     existing_in_doc = {
         r.req_key: r

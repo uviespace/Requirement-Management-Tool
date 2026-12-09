@@ -172,3 +172,15 @@ def test_the_trace_page_shows_ancestors_in_the_leafs_own_document(client, same_l
     row = next(r for r in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S) if "/requirements/" in r and ">A-2<" in r)
     a_cell = re.findall(r"<td>(.*?)</td>", row, re.S)[2]  # External, TOP, A
     assert "A-1" in a_cell and "<strong" in a_cell and "A-2" in a_cell
+
+
+# ------------------------------------- 9: a duplicate ID keeps the first row
+
+@pytest.mark.rm
+def test_a_duplicate_id_keeps_the_first_row_as_the_cli_does(client, db):
+    project, doc = _project_doc(db, code="DUP")
+    stored = importer.save_upload(project, "dup.csv", b"RequirementID;Title\nD-1;first\nD-1;second\n")
+    db.commit()
+    response = _run(client, project, doc, stored, {})
+    assert _req(db, "D-1").title == "first"
+    assert "only the first row of each was imported" in response.text
