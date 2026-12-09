@@ -737,11 +737,19 @@ def test_7b_8_the_pipeline_stops_on_a_malformed_csv_without_a_traceback(tmp_path
 
 def test_7b_12_trace_on_a_raw_document_says_to_run_the_pipeline(tmp_path, caplog):
     """A raw file lacks the critical columns, a PDF cannot be read at all: both
-    are what `pipeline` normalizes first."""
+    are what `pipeline` normalizes first. Either stops `trace` with exit 1 and
+    one ERROR line naming the file, never a trace with the document missing."""
+    import requirements_cli
+
     raw = _csv(tmp_path / "raw.csv", "Req ID;Text\nA-1;first\n")
-    with caplog.at_level(logging.WARNING):
-        assert load_requirements(str(raw), None, "RAW") == []
-    assert "pipeline" in caplog.text
+    with pytest.raises(ValueError, match="pipeline"):
+        load_requirements(str(raw), None, "RAW")
+    cfg = _csv(tmp_path / "t.cfg", "[general]\noutput_dir = out\n[sources]\nRAW = raw.csv\n"
+                                   "[hierarchy]\norder = RAW\n[export]\nancestry_xlsx = t.csv\n")
+    with caplog.at_level(logging.ERROR):
+        assert requirements_cli.main(["trace", "-c", str(cfg)]) == 1
+    [error] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert "raw.csv" in error and "['ParentID']" in error and "\n" not in error
     pdf = tmp_path / "doc.pdf"
     pdf.write_bytes(b"%PDF-1.4 not read")
     with pytest.raises(ValueError, match="pipeline"):
