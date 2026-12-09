@@ -12,15 +12,17 @@ from utils.io_helpers import EXCEL_EXTS, read_table
 log = logging.getLogger(__name__)
 
 # "ABC-A IRD 2001": a reference prefixed by the document part that holds it
-# (2-6 letters, a hyphen, one letter, any case; it starts a token, so the tail
-# of "R-STO-A INS 0006" is not one). The requirement is the trailing
-# identifier, its separator a space: IRD-2001. The prefix has no digit, so
-# under the ID-token rule (looks_like_id) it was never an ID: dropping it loses
-# no link. The document code is capitals, so prose such as "ABC-A section 5.2"
+# (2-6 letters, a hyphen, one letter, any case; it starts a token: no letter,
+# digit or ID character (_ - . / :) before it, so the tail of "R-STO-A INS 0006"
+# is not one). The requirement is the trailing identifier, its separator a
+# space: IRD-2001. The prefix has no digit, so under the ID-token rule
+# (looks_like_id) it is an ID only if a loaded requirement carries exactly that
+# name; such a requirement in this position is consumed with the prefix (Known
+# limits). The document code is capitals, so prose such as "ABC-A section 5.2"
 # is left alone; the identifier starts with a digit and may go on in ID
 # characters ("2001-A"); a sentence's closing period is not part of it.
 _PREFIXED = re.compile(
-    r"(?<![\w-])(?i:[A-Z]{2,6}-[A-Z])\s+([A-Z]+)\s+([0-9][A-Za-z0-9_./:-]*?)\.?(?![\w./:-])"
+    r"(?<![\w./:-])(?i:[A-Z]{2,6}-[A-Z])\s+([A-Z]+)\s+([0-9][A-Za-z0-9_./:-]*?)\.?(?![\w./:-])"
 )
 _PRD_TBD = re.compile(r"\(PRD\s+TBD\)")
 _FILLER_WORDS = {"a", "an", "and", "or", "the"}

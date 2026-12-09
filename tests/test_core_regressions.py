@@ -665,6 +665,13 @@ def test_8_a_prefix_is_a_document_part_not_a_fixed_word():
     assert parent_ids("ABC-AB IRD 2001") == ["ABC-AB", "IRD", "2001"]    # two letters after the hyphen
     assert parent_ids("A-B IRD 2001") == ["A-B", "IRD", "2001"]          # a one-letter first part
     assert parent_ids("ABC-A ird 2001") == ["ABC-A", "ird", "2001"]      # prose: lowercase word
+    assert parent_ids("ABCDEF-A INS 0006") == ["INS-0006"]               # six letters: the longest
+    assert parent_ids("ABCDEFG-A INS 0006") == ["ABCDEFG-A", "INS", "0006"]  # seven: too long
+    assert parent_ids("ABC_A IRD 2001") == ["ABC_A", "IRD", "2001"]      # underscore is no hyphen
+    # after an ID character (. / :) it is the tail of a longer token too
+    assert parent_ids("PRE/ABC-A IRD 2001") == ["PRE/ABC-A", "IRD", "2001"]
+    assert parent_ids("X.ABC-A IRD 2001") == ["X.ABC-A", "IRD", "2001"]
+    assert parent_ids("SYS:AB-C IRD 2001") == ["SYS:AB-C", "IRD", "2001"]
 
 
 # ── Task 5 ───────────────────────────────────────────────────────────────────

@@ -1811,7 +1811,9 @@ and what you saw. A new case for `examples/` is the best report.
   `ABC_A`), one inside a longer token (`R-STO-A INS 0006`), or followed by a
   lowercase word (`ABC-A section 5.2`) is not one: the cell is read token by
   token. The prefix is dropped, never looked up, and any run of three tokens
-  of this shape is taken, whatever the prefix letters are.
+  of this shape is taken, whatever the prefix letters are: a requirement whose
+  whole ID has the prefix shape (`SYS-A`, no digit) loses its link when such a
+  run follows it.
 - A UTF-16 CSV is not supported (it reads as garbage). Save it as UTF-8.
 - The CLI trace and matrix CSV files carry no byte order mark (csvsimple and
   LaTeX read them as they are). To open one in Excel, use Data > From
