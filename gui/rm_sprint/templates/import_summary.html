@@ -84,6 +84,16 @@
         <strong>{{ summary.applicability_forced|length }}</strong>
       </li>
       {% endif %}
+      {% if summary.emptied %}
+      <li class="list-group-item">
+        <div class="d-flex justify-content-between">
+          <span>Fields emptied: the column mapping no longer fills them from the file</span>
+          <strong>{{ summary.emptied|length }}</strong>
+        </div>
+        <div class="small text-muted">{% for req_key, column, old in summary.emptied[:12] %}{{ req_key }} {{ column }}{{ ", " if not loop.last }}{% endfor %}{% if summary.emptied|length > 12 %}, …{% endif %}
+          — the old values are in the <a href="/projects/{{ project.slug }}/changes">change log</a></div>
+      </li>
+      {% endif %}
       {% if summary.skipped_no_id %}
       <li class="list-group-item list-group-item-warning d-flex justify-content-between">
         <span>Rows skipped (no RequirementID)</span><strong>{{ summary.skipped_no_id }}</strong>
@@ -113,6 +123,30 @@
       </div>
       {% if summary.overwritten_edits|length > 50 %}
       <div class="small mt-1">+{{ summary.overwritten_edits|length - 50 }} more — see the change log.</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if summary.kept_edits %}
+    <div class="alert alert-info">
+      <strong>{{ summary.kept_edits|length }} manual edit(s) kept.</strong>
+      The column mapping no longer fills these fields from the file; they were last changed by hand, so they stay.
+      <div class="table-responsive mt-2">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Requirement</th><th>Column</th><th>Kept (manual)</th></tr></thead>
+          <tbody>
+            {% for req_key, column, manual in summary.kept_edits[:50] %}
+            <tr>
+              <td class="mono text-nowrap">{{ req_key }}</td>
+              <td class="text-muted small">{{ column }}</td>
+              <td class="cell-truncate">{{ manual }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if summary.kept_edits|length > 50 %}
+      <div class="small mt-1">+{{ summary.kept_edits|length - 50 }} more.</div>
       {% endif %}
     </div>
     {% endif %}

@@ -149,8 +149,16 @@ async def import_inspect(
             "inspection": inspection,
             "original_filename": original_filename,
             "meta": meta,
+            "saved_mapping": _saved_mapping(db, project, meta),
         },
     )
+
+
+def _saved_mapping(db: Session, project, meta: dict) -> dict:
+    """An update starts from the mapping its document was imported with: a
+    column the new file still has is offered with the earlier answer."""
+    document = project_row(db, Document, meta["doc_mode"], project)
+    return document.mapping_dict() if document else {}
 
 
 @router.get("/projects/{project_slug}/import/pdf-page")
@@ -227,6 +235,7 @@ def import_pdf_confirm(
             "inspection": inspection,
             "original_filename": original_filename,
             "meta": {**meta, "pdf_settings": json.dumps(settings_dict)},
+            "saved_mapping": _saved_mapping(db, project, meta),
         },
     )
 
@@ -310,15 +319,6 @@ def import_run(
                 err="This changes the RequirementID mapping, which replaces the document's "
                 "requirements — tick the acknowledgement to confirm.",
             )
-
-    # Keep the recipe with the document so it can be corrected later against the
-    # stored file, instead of being reconstructed from memory.
-    document.sheet_name = sheet_name or ""
-    document.id_template = id_template.strip()
-    if column_mappings:
-        document.column_mappings = json.dumps(column_mappings)
-    if pdf_settings:
-        document.pdf_settings = pdf_settings
 
     try:
         summary = importer.run_import(
