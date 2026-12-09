@@ -203,11 +203,13 @@ class RequirementsTracer:
 
         A token that names a loaded requirement is that requirement's ID; an
         unknown identifier-shaped token is an external parent; anything else
-        is prose (no trace edge). "Created" marks an origin, not a parent.
+        is prose (no trace edge). "Created" marks an origin, not a parent;
+        "Untraced" is what the reference fill wrote for no parent found, and
+        the fill reports it (one warning per requirement, not two).
         """
         parents, prose = [], []
         for token in req.parent_id.split():
-            if token.lower() == "created":
+            if token.lower() in ("created", "untraced"):
                 continue
             key = self._resolve(token)
             if key is None and not looks_like_id(token):

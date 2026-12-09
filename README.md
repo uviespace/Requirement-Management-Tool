@@ -279,9 +279,9 @@ All trace inputs must follow the 18-column standardised schema. Missing columns 
 
 Important behaviors:
 
-- `ParentID` may contain several parent identifiers, separated by spaces, `,` or `;`. A parent matches a loaded requirement exactly, or ignoring case and separators where that is unambiguous (`dpu-0003` names `DPU-0003`). `EID-A IRD 2001` names `IRD-2001`. A parent that names no loaded requirement is external when it is identifier-shaped: at least one digit, and only letters, digits and `- _ . / :` (`1001`, `L1-SYS-001`). Any other word ("See operations concept") is not traced, and a WARNING shows the requirement and its whole ParentID cell; the cell's identifiers are still traced, so the `5` in "see section 5" becomes an external parent.
+- `ParentID` may contain several parent identifiers, separated by spaces, `,` or `;`. A parent matches a loaded requirement exactly, or ignoring case and separators where that is unambiguous (`dpu-0003` names `DPU-0003`). `EID-A IRD 2001` names `IRD-2001`. A parent that names no loaded requirement is external when it is identifier-shaped: at least one digit, and only letters, digits and `- _ . / :` (`1001`, `L1-SYS-001`). Any other word ("See operations concept") is not traced, and a WARNING shows the requirement and its whole ParentID cell; the cell's identifiers are still traced, so the `5` in "see section 5" becomes an external parent. `Created` (an origin) and `Untraced` name no parent; `[DELETED]`, as the reference fill writes it after a deleted parent, is not a token at all (`T-2 [DELETED]` names `T-2`).
 - Compliance and Applicability are trimmed at the edges (`C` + line break is `C`); a line break or control character inside one is kept as written and reported in a WARNING. In xlsx files, which cannot hold control characters, they are written as `_xHHHH_` (as Excel does) and read back.
-- `RequirementID` may contain space-separated identifiers and is split into separate logical entries.
+- `RequirementID` may contain space-separated identifiers and is split into separate logical entries. With an ID template, a row whose placeholders are all blank (a spacer row) has no ID and is skipped.
 - A requirement whose Title, Definition or Notes starts with `[DELETED]` or the word `deleted` is tagged as deleted in trace output.
 - Tracing builds ancestry upward through `child -> parent` relationships and groups ancestors by hierarchy level.
 - Extra-link sources are matched into existing ancestry paths after the main hierarchy is built.
@@ -329,8 +329,11 @@ row order kept), with only that column rewritten:
 - `Untraced` otherwise. A warning lists these requirements.
 
 Rows are matched by their RequirementID, built as the import builds it (the
-source's ID template, else its ID column). The source file is never
-overwritten. The GUI offers the same file as a download under a document's
+source's ID template, else its ID column); a row without one keeps its cell.
+The source file is never overwritten. If the fill fails (a column the file
+lacks, an unsupported format), the command exits non-zero and the error names
+the file it did NOT refresh; a file of that name from an earlier run is left
+as it was. The GUI offers the same file as a download under a document's
 Settings. `examples/uvie/README.md` walks through UVIE's workflow, CLI and GUI.
 
 ## 18-Column Standardised Schema

@@ -47,10 +47,13 @@ the row order stay as written, and the input file is never overwritten.
 | R-MON-01/F1 | `created` | `Created` | no parent by design |
 | R-MON-02/F2 | (empty) | `Untraced` | nothing found |
 
-Read in again, the refreshed file refreshes to itself: `Created` and
-`Untraced` name no parent, and of `DPU-0010 [DELETED]` the identifier is traced
-again. `Untraced` and `[DELETED]` are reported as text that is not an
-identifier (a CLI warning, the Resolve list in the GUI).
+UVIE keeps working in the refreshed file and imports it again next time. It
+refreshes to itself: `Created` and `Untraced` name no parent, and
+`[DELETED]` is no token of its own (`DPU-0010 [DELETED]` names DPU-0010). A
+requirement left `Untraced` is reported once: in the CLI's warning, in the GUI
+under Resolve (text that is not an identifier). A spacer row (every column of
+the ID template blank) has no ID: it is not imported and its cell is left
+as it is.
 
 ## Workflow in the CLI
 
@@ -73,6 +76,10 @@ From the repository root:
    - `uvie_trace.csv`, the trace;
    - `UVIE_software_requirements_refreshed.csv_SEMICOLON`, **(a)**. A warning
      lists the requirements left `Untraced`.
+
+   If the fill fails (say the column was renamed), the run exits non-zero and
+   the error names the file it did NOT refresh: one of that name from an
+   earlier run is not current.
 3. Compare the refreshed file with the input (only `ReferenceId` cells
    differ) and take it over as UVIE's file for the LaTeX documents.
 4. **(b)** Annotate Compliance and Applicability in `uvie_trace.csv`, then

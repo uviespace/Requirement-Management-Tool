@@ -37,12 +37,14 @@ def parent_ids(cell: str) -> List[str]:
     Like requirement_ids, but ',' and ';' also separate IDs, and the filler
     words between them ("A and B", "A or B"), "(PRD TBD)" and tokens without
     a letter or digit ("-") are dropped as whole tokens only, so an ID such as
-    "SYS-or-02" stays intact. What is left may still be prose: see looks_like_id.
+    "SYS-or-02" stays intact. So is "[DELETED]", the mark the reference fill
+    puts after a deleted parent ("T-2 [DELETED]" names T-2). What is left may
+    still be prose: see looks_like_id.
     """
     cell = _PRD_TBD.sub(" ", _PREFIXED.sub(r"\1-\2", cell))
     return [
         t for t in re.split(r"[\s,;]+", cell)
-        if t and t not in _FILLER_WORDS and re.search(r"[A-Za-z0-9]", t)
+        if t and t not in _FILLER_WORDS and t.lower() != "[deleted]" and re.search(r"[A-Za-z0-9]", t)
     ]
 
 

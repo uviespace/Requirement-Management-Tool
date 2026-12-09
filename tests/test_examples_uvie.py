@@ -40,10 +40,14 @@ def run(tmp_path_factory):
     mp.chdir(out)  # FileCache writes .cache/ into the working directory
     try:
         with redirect_stdout(StringIO()):
-            run_normalize_and_trace(UVIE / "uvie.cfg", output_dir=out)
+            *_, status = run_normalize_and_trace(UVIE / "uvie.cfg", output_dir=out)
     finally:
         mp.undo()
-    return {"out": out, "asked": asked}
+    return {"out": out, "asked": asked, "status": status}
+
+
+def test_pipeline_succeeds(run):
+    assert run["status"] == 0
 
 
 def test_only_the_documented_mapping_questions_are_asked(run):

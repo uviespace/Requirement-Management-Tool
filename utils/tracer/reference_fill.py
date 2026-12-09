@@ -177,7 +177,9 @@ def write_reference_fill(tracer, fill, output_dir) -> Path:
         source, fill.column, cell, sheet=fill.source.sheet, id_template=fill.source.id_template
     )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(content)
+    partial = output.with_name(output.name + ".part")  # a failed write never passes for the output
+    partial.write_bytes(content)
+    partial.replace(output)
     log.info("Column '%s' of '%s' refreshed from the trace: %s", fill.column, fill.source.label, output)
     if untraced:
         log.warning("%d requirement(s) of '%s' Untraced: %s", len(untraced), fill.source.label, ", ".join(untraced))

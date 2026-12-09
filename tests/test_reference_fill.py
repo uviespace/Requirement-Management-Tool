@@ -2,11 +2,15 @@
 column refreshed from the trace (cfg section [reference_fill]). Inputs are
 built in tmp_path."""
 
+import logging
+
 import pytest
 from openpyxl import Workbook, load_workbook
 
+import requirements_cli
 from requirements_tracer import run_trace
 from utils.tracer.config import load_config
+from utils.tracer.loader import load_requirements, parent_ids
 from utils.tracer.reference_fill import reference_cell, refill_source
 
 OWN = (
@@ -16,6 +20,7 @@ OWN = (
     "\n"
     "B;1;Third;created\n"                       # no parent by design
     "B;2;Fourth;\n"                             # nothing found
+    ";;;\n"                                     # every template placeholder blank: no ID
     "B;3;Fifth;M-1 m-2\n"                       # two leaf parents, one a case variant
 )
 FILLED = (
@@ -25,11 +30,12 @@ FILLED = (
     "\n"
     "B;1;Third;Created\n"
     "B;2;Fourth;Untraced\n"
+    ";;;\n"
     "B;3;Fifth;M-1, M-2\n"
 )
 
 
-def _project(tmp_path, output="own_refreshed.csv_SEMICOLON", output_dir="out"):
+def _project(tmp_path, output="own_refreshed.csv_SEMICOLON", output_dir="out", column="ReferenceId"):
     (tmp_path / "top.csv").write_text("RequirementID;ParentID;Title\nT-1;;Top\nT-2;;[DELETED] withdrawn\n")
     (tmp_path / "mid.csv").write_text("RequirementID;ParentID;Title\nM-1;T-1;Mid\nM-2;T-1;Mid\n")
     (tmp_path / "own.csv_SEMICOLON").write_text(OWN)
@@ -38,7 +44,7 @@ def _project(tmp_path, output="own_refreshed.csv_SEMICOLON", output_dir="out"):
         f"[general]\noutput_dir = {output_dir}\n"
         "[sources]\nTOP = top.csv\nMID = mid.csv\nOWN = own.csv_SEMICOLON\n"
         "[hierarchy]\norder = TOP, MID, OWN\n[transforms]\nOWN = R-{Cat}-{N}\n"
-        f"[reference_fill]\nsource = OWN\ncolumn = ReferenceId\noutput = {output}\n"
+        f"[reference_fill]\nsource = OWN\ncolumn = {column}\noutput = {output}\n"
     )
     return load_config(str(cfg))
 
@@ -49,11 +55,45 @@ def test_trace_writes_the_source_back_with_the_reference_column_refreshed(tmp_pa
     assert (tmp_path / "own.csv_SEMICOLON").read_text() == OWN
 
 
-def test_the_refreshed_file_refreshes_to_itself(tmp_path):
+def test_the_refreshed_file_refreshes_to_itself(tmp_path, caplog):
+    """Read back, "T-2 [DELETED]" names T-2 and nothing else (no warning about
+    "[DELETED]"); the Untraced requirement is reported once, not also as text
+    that is not an identifier."""
     config = _project(tmp_path)
     (tmp_path / "own.csv_SEMICOLON").write_text(FILLED)
-    assert run_trace(config) == 0
+    with caplog.at_level(logging.WARNING):
+        assert run_trace(config) == 0
     assert (tmp_path / "out" / "own_refreshed.csv_SEMICOLON").read_text() == FILLED
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert [w for w in warnings if "not an identifier" in w] == []
+    assert len([w for w in warnings if "R-B-2" in w]) == 1
+
+
+def test_a_deleted_mark_in_a_parent_cell_is_not_a_token():
+    assert parent_ids("T-2 [DELETED], M-1 [deleted]") == ["T-2", "M-1"]
+
+
+def test_a_row_with_every_template_placeholder_blank_has_no_id(tmp_path):
+    """A spacer row used to become the requirement "R--"."""
+    (tmp_path / "own.csv_SEMICOLON").write_text(OWN)
+    entries = load_requirements(str(tmp_path / "own.csv_SEMICOLON"), None, "OWN", "R-{Cat}-{N}")
+    assert [e["requirement"].requirement_id for e in entries] == ["R-A-1", "R-A-2", "R-B-1", "R-B-2", "R-B-3"]
+
+
+def test_a_failed_fill_fails_the_pipeline_and_names_the_file_not_refreshed(tmp_path, monkeypatch, caplog):
+    """A previous round's file must not pass for this round's."""
+    monkeypatch.setattr("processors.excel_processor.debug_input", lambda *a: "skip")
+    monkeypatch.chdir(tmp_path)  # FileCache writes .cache/ into the working directory
+    _project(tmp_path, column="Parent")
+    earlier = tmp_path / "out" / "own_refreshed.csv_SEMICOLON"
+    earlier.parent.mkdir()
+    earlier.write_text("an earlier round\n")
+    with caplog.at_level(logging.ERROR):
+        assert requirements_cli.main(["pipeline", "-c", str(tmp_path / "c.cfg")]) != 0
+    assert earlier.read_text() == "an earlier round\n"
+    [error] = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert "own_refreshed.csv_SEMICOLON was NOT refreshed" in error
+    assert "no column 'Parent'" in error
 
 
 def test_the_source_is_never_overwritten(tmp_path):

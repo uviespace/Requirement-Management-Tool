@@ -83,7 +83,12 @@ def run_trace(
         try:
             write_reference_fill(tracer, config.reference_fill, resolved_output_dir)
         except (OSError, ValueError) as exc:
-            log.error("Reference fill of '%s' failed: %s", config.reference_fill.source.label, exc)
+            output = Path(resolved_output_dir) / config.reference_fill.output
+            log.error(
+                "Reference fill of '%s' failed, %s was NOT refreshed%s: %s",
+                config.reference_fill.source.label, output,
+                " (the file there is from an earlier run)" if output.exists() else "", exc,
+            )
             return 1
 
     log.info("Done.")

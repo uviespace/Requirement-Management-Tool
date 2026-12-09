@@ -5,7 +5,7 @@ from urllib.parse import unquote
 import pytest
 
 from rm_sprint.models import Document, Project, Requirement
-from rm_sprint.services import importer
+from rm_sprint.services import importer, tracing
 
 pytestmark = pytest.mark.rm
 
@@ -21,6 +21,7 @@ FILES = {
         "\n"
         "B;1;Third;created\n"
         "B;2;Fourth;\n"
+        ";;;\n"
         "B;3;Fifth;M-1 m-2\n",
         {"id_template": "R-{Cat}-{N}", "column_mappings": {"cat": "skip", "n": "skip"}},
     ),
@@ -32,6 +33,7 @@ FILLED = (
     "\n"
     "B;1;Third;Created\n"
     "B;2;Fourth;Untraced\n"
+    ";;;\n"
     "B;3;Fifth;M-1, M-2\n"
 )
 
@@ -62,6 +64,27 @@ def test_download_writes_the_source_back_with_the_column_refreshed(client, own):
     assert response.status_code == 200
     assert response.content.decode() == FILLED
     assert 'filename="own_refreshed.csv_SEMICOLON"' in response.headers["content-disposition"]
+
+
+def test_a_row_with_every_template_placeholder_blank_is_no_requirement(db, own):
+    """The ";;;" spacer row used to be imported as the requirement "R--"."""
+    project, doc = own
+    keys = {r.req_key for r in db.query(Requirement).filter_by(document_id=doc.id)}
+    assert keys == {"R-A-1", "R-A-2", "R-B-1", "R-B-2", "R-B-3"}
+
+
+def test_the_refreshed_file_imported_again_refreshes_to_itself(client, db, own):
+    """UVIE keeps working in the refreshed file. "T-2 [DELETED]" names T-2 and
+    is no Resolve entry; "Untraced" is listed once, for its requirement."""
+    project, doc = own
+    name, _text, recipe = FILES["OWN"]
+    stored = importer.save_upload(project, name, FILLED.encode())
+    importer.run_import(db, project, doc, stored, original_filename=name, **recipe)
+    db.commit()
+    unparsed = {ref.text: [r.req_key for r in ref.children] for ref in tracing.unparsed_parent_refs(db, project)}
+    assert unparsed == {"Untraced": ["R-B-2"]}
+    response = client.get(_url(project, doc) + "/refreshed-source", params={"column": "ReferenceId"})
+    assert response.content.decode() == FILLED
 
 
 def test_the_download_follows_the_database_not_the_file(client, db, own):

@@ -22,8 +22,11 @@ def run_normalize_and_trace(
     output_dir: Optional[str | Path] = None,
     debug: Optional[bool] = None,
     no_filter: bool = False,
-) -> Tuple[TracerConfig, Path]:
-    """Run the management pipeline first, then trace the normalized outputs."""
+) -> Tuple[TracerConfig, Path, int]:
+    """Run the management pipeline first, then trace the normalized outputs.
+
+    Returns the generated config, its path and run_trace's status (0 = success).
+    """
     cfg_path = Path(cfg_path).resolve()
     config = load_config(str(cfg_path))
 
@@ -46,13 +49,13 @@ def run_normalize_and_trace(
     write_generated_trace_config(generated_config_path, generated_config)
 
     log.info("Running tracer against normalized sources...")
-    run_trace(
+    status = run_trace(
         generated_config,
         output_dir=str(trace_output_dir),
         debug=generated_config.debug,
         no_filter=no_filter,
     )
-    return generated_config, generated_config_path
+    return generated_config, generated_config_path, status
 
 
 def _build_generated_config(
