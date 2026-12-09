@@ -574,6 +574,51 @@ def flowdown_resolution(
     return list(groups.values())
 
 
+def reference_cells(db: Session, document: Document):
+    """``fill(ids)`` for the core's refill_source: the refreshed reference cell
+    of a source row of ``document``, from the database by the core's rule
+    (reference_cell). Ancestors follow every trace edge upward, external
+    parents included; deleted ones are marked; "Created" is the ParentID
+    origin marker. An ID that is not this document's requirement traces nothing.
+    """
+    reqs = db.query(Requirement).filter_by(project_id=document.project_id).all()
+    links = db.query(RequirementLink).filter_by(project_id=document.project_id).all()
+    by_id = {r.id: r for r in reqs}
+    by_key = {r.req_key: r for r in reqs}
+
+    def key(link) -> str:
+        return by_id[link.parent_id].req_key if link.parent_id else link.parent_key
+
+    links_of_child: dict[int, list] = {}
+    children: dict[str, set] = {}
+    for link in links:
+        links_of_child.setdefault(link.child_id, []).append(link)
+        children.setdefault(key(link), set()).add(by_id[link.child_id].req_key)
+
+    def ancestors(req) -> set:
+        found, seen, stack = set(), {req.id}, [req.id]
+        while stack:
+            for link in links_of_child.get(stack.pop(), []):
+                if link.parent_id == req.id:
+                    continue  # a cycle back to it: never its own ancestor
+                found.add(key(link))
+                if link.parent_id and link.parent_id not in seen:
+                    seen.add(link.parent_id)
+                    stack.append(link.parent_id)
+        return found
+
+    def fill(ids) -> str:
+        own = [by_key[k] for k in ids if k in by_key and by_key[k].document_id == document.id]
+        return rm().reference_cell(
+            set().union(*map(ancestors, own)),
+            lambda k: children.get(k, ()),
+            lambda k: k in by_key and by_key[k].status == "deleted",
+            any(has_origin_marker(r.parent_refs) for r in own),
+        )
+
+    return fill
+
+
 def build_flowdown(db: Session, project: Project) -> TraceResult:
     docs = ordered_documents(project)
     doc_order = {d.id: i for i, d in enumerate(docs)}

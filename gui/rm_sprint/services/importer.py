@@ -164,6 +164,23 @@ def _auto_target(lib, column: str) -> str:
     return exact.get(_squashed(column)) or lib.COLUMN_MAPPING.get(column, "")
 
 
+def recipe_column(document: Document, target: str) -> str:
+    """The header of the stored file's column that the document's import
+    recipe sends to ``target`` (an RM column), by the import's own rule: the
+    stored mapping, else RM's automatic one. "" if none or unreadable."""
+    try:
+        path = validate_stored_path(document.stored_path)
+        headers = rm().read_table(path, document.sheet_name or None, nrows=0).columns
+    except (ValueError, OSError):
+        return ""
+    lib, mapping = rm(), document.mapping_dict()
+    for header in headers:
+        column = str(header).strip().lower().replace('"', "")  # as inspect_file names it
+        if (mapping.get(column) or _auto_target(lib, column)) == target:
+            return str(header)
+    return ""
+
+
 def _squashed(column: str) -> str:
     """A column name compared with an RM field name: "Parent ID" -> "parentid"."""
     return column.strip().lower().replace(" ", "").replace("_", "")

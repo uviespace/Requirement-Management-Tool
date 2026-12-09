@@ -99,6 +99,27 @@
       </div>
     </div>
     {% endif %}
+
+    {% if refill_column is not none %}
+    <div class="card mt-4">
+      <div class="card-header">Reference column</div>
+      <div class="card-body">
+        <p class="text-muted small">
+          Download the file this document was imported from, in its own format, with one column
+          rewritten from the current trace: each requirement's nearest traced parents (a deleted one
+          marked <span class="mono">[DELETED]</span>), else <span class="mono">Created</span> when its
+          ParentID says so, else <span class="mono">Untraced</span>. Nothing else in the file changes,
+          and the stored file is left as it is.
+        </p>
+        <form method="get" action="/projects/{{ project.slug }}/documents/{{ document.id }}/refreshed-source"
+              class="d-flex gap-2">
+          <input class="form-control form-control-sm" name="column" value="{{ refill_column }}" required
+                 placeholder="column header" aria-label="Column to refresh">
+          <button class="btn btn-outline-primary btn-sm text-nowrap">Download source with refreshed column</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
