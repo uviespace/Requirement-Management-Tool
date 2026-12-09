@@ -656,6 +656,9 @@ def plan_import(
         current = {col: getattr(req, RM_COLUMN_TO_ATTR[col]) or "" for col in values}
         differences = [(col, current[col], value) for col, value in values.items() if value != current[col]]
         if key in existing_elsewhere:
+            status = "deleted" if key in plan.marked else "active"
+            if status != req.status:  # the move restores or deletes it as well
+                differences.append(("Status", req.status, status))
             plan.conflicts.append(Item(key, "Document", "elsewhere", req.document.label, document.label,
                                        details=tuple(differences)))
             continue
@@ -709,6 +712,16 @@ def apply_plan(
     reqs = {r.req_key: r for r in db.query(Requirement).filter_by(project_id=project.id)}
     written = set()  # keys of the stored requirements this import changed
 
+    def set_status(req: Requirement, status: str, note: str) -> None:
+        record_change(db, req, "Status", req.status, status, source="import", note=note)
+        req.status = status
+        if status == "active":
+            summary.restored += 1
+        elif req.req_key in plan.in_source:
+            summary.marked_deleted.append(req.req_key)
+        else:  # absent from the file, or its document is superseded
+            summary.removed += 1
+
     def take(item: Item) -> None:
         key = item.req_key
         if item.kind == "new":
@@ -726,19 +739,11 @@ def apply_plan(
             record_change(db, req, "Document", item.old, item.new, source="import", note="moved by import")
             req.document = document
             write_fields(db, req, plan.values[key], source="import")
-            status = "deleted" if key in plan.marked else "active"
-            if status != req.status:
-                record_change(db, req, "Status", req.status, status, source="import", note="moved by import")
-                req.status = status
+            for column, old, new in item.details:
+                if column == "Status":
+                    set_status(req, new, "moved by import")
         elif item.field == "Status":
-            record_change(db, req, "Status", item.old, item.new, source="import", note=item.note)
-            req.status = item.new
-            if item.new == "active":
-                summary.restored += 1
-            elif key not in plan.values:
-                summary.removed += 1
-            elif key in plan.in_source:
-                summary.marked_deleted.append(key)
+            set_status(req, item.new, item.note)
         else:
             write_fields(db, req, {item.field: item.new}, source="import")
         written.add(key)

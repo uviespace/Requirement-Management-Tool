@@ -321,6 +321,28 @@ def test_move_here_takes_the_requirement_and_the_files_values(db, owned):
     assert _plan(db, project, doc, text).conflicts == []
 
 
+@pytest.mark.parametrize("before, row, after", [
+    ("deleted", "R-9;mine;n9", "active"),            # deleted in OTHER, the file has it: restored
+    ("active", "R-9;[DELETED] mine;n9", "deleted"),  # the file marks it deleted
+])
+def test_a_move_shows_and_counts_the_status_it_changes(review_form, client, db, owned, before, row, after):
+    project, doc, other, _text = owned
+    _req(db, "R-9").status = before
+    db.commit()
+    text = BASE + row + "\n"
+    (item,) = _plan(db, project, doc, text).conflicts
+    assert ("Status", before, after) in item.details
+    page = _post(client, project, _update(project, doc, text)).text
+    assert f'<span class="text-muted">Status:</span> <span class="review-value">{after}</span>' in page
+    done = _post(client, project, review_form(page, [("R-9", "Document", "move")]))
+    assert _req(db, "R-9").status == after
+    counted = ('<div class="fs-3">1</div><div class="text-muted small">restored</div>' if after == "active"
+               else "newly marked by this import: 1\n          (R-9)")
+    assert counted in done.text
+    summary = importer.apply_plan(db, project, _plan(db, project, doc, text))  # nothing left to do
+    assert (summary.restored, summary.marked_deleted) == (0, [])
+
+
 def test_a_new_document_with_an_id_another_owns(db, owned):
     project, doc, other, _text = owned
     new = Document(project_id=project.id, label="NEW", hierarchy_level=2)  # not added: nothing written yet
