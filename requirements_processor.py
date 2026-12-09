@@ -261,7 +261,7 @@ Examples:
   %(prog)s --batch examples/documents/ --type pdf
   
   # Generate a template file
-  %(prog)s --template templates/requirements_template.xlsx
+  %(prog)s --template requirements_template.xlsx
   
   # Clear the file processing cache
   %(prog)s --clear-cache
