@@ -569,7 +569,9 @@ Cases 3, 4, 5, 6, 7, 34, 40, 52.
    (on an update the other new-document fields are ignored; the revision is
    taken over).
 3. **Analyze file →**. The mapping screen starts from the document's stored
-   mapping: `rationale` → **Remarks** is preselected; leave it. (Set to
+   mapping: `rationale` → **Remarks** is preselected; leave it. A blue note
+   says that a field the earlier import filled and this mapping no longer
+   fills from the file is emptied, unless it was edited by hand. (Set to
    **skip**, the update would empty the Remarks that came from revision A;
    Lesson 19 shows that rule.)
 4. **Run import**.
@@ -600,6 +602,13 @@ Cases 3, 4, 5, 6, 7, 34, 40, 52.
 
 If an update would mark more than half of a document's active requirements
 deleted, the GUI stops and asks first; Lesson 19 shows it.
+
+A new revision that drops a column works the same way as a column set to
+skip: had revision B no `rationale` column, the update would empty the Remarks
+revision A filled from it. The summary lists them under "Fields emptied", the
+change log keeps the old values, and Remarks you edited by hand stay. The
+document mirrors its file; to keep such values, map a column of the new file
+to the field.
 
 <details><summary>Check: a requirement vanished from the new revision. Is it gone from the database?</summary>
 
@@ -994,7 +1003,8 @@ and re-import, or with the edit form).
 
 **Steps – re-map**
 
-1. **Overview** → INS **Settings**. The card **Column mapping** shows
+1. **Overview** → INS **Settings**. The card **Column mapping** shows the
+   mapping the last import applied, each column with its field, among them
    `rationale → Remarks`. Click **Re-map columns**.
 2. Every column is listed, prefilled with the stored mapping. Set `rationale`
    to **ComplianceNotes**. Leave the tick box unticked. Click **Re-run import
@@ -1244,8 +1254,11 @@ Cases 6 to 12, 20 to 36, 39 to 42, 46, 48 to 52.
 **Expected result**
 
 The columns: `Level -1 (External)`, `Level 0 (MRD)` … `Level 6 (OPS)`, then
-the 18 schema columns of the leaf and `TopLevel_Definition`. A cell with
-several IDs puts one per line. The table covers every case of this lesson;
+the 18 schema columns of the leaf and `TopLevel_Definition`. Here *Level N*
+is the document's position in the cfg's hierarchy order (ASW is `Level 5`),
+while the GUI's trace (Lesson 14) shows each document's hierarchy level (ASW
+is `L3`). A cell with several IDs puts one per line. The table covers every
+case of this lesson;
 `examples/expected/cli_trace.csv` (step 3) holds the expected row of every
 leaf, these included.
 
@@ -1264,7 +1277,7 @@ leaf, these included.
 | `SW-MM-001`, `SW-SM-001` | Level -1 `ICU-0005`, `ICU-0006` | 10, 11 |
 | `SW-MM-002` | Level 2 `DPU-0010 [DELETED]` and `DPU-OR-01` | 29, 51 |
 | `SW-HK-001`, `SW-HK-002` | each lists the other in Level 5 (ASW); `SW-HK-001`'s cell `DPU-0006 SW-HK-002` is split at the space (Level 2 `DPU-0006`) | 24, 36 |
-| `DPU-0008` | Level 1 `INS-0007` only: its cell `INS-0007 DPU-0008` names itself too, and a requirement is not its own ancestor | 24, 35 |
+| `DPU-0008` | Level 1 `INS-0007` and Level 0 its parent `1006`, but not `DPU-0008`: its cell `INS-0007 DPU-0008` names itself too, and a requirement is not its own ancestor | 24, 35 |
 | `OPS-004` | Level 5 `SW-TC-002`; Level 2 `DPU-0006`, which `SW-TC-002` writes as ` DPU-0006 ` (spaces around it); Level 0 `1004`, `1006`, INS-0004's parents, written on two lines of one cell | 23, 27 |
 | `SW-HK-004` | Level 2 `DPU-0003`, written `dpu-0003` | 28 |
 | `FEE-003` | Level 2 `DPU-0004`, a parent at the same level | 33 |
@@ -1615,7 +1628,7 @@ Every message below was seen while writing this course.
 | `This changes the RequirementID mapping, which replaces the document's requirements — tick the acknowledgement to confirm.` | re-map moved the RequirementID | tick it if you mean it; otherwise restore the ID column |
 | `'X' was imported from a PDF — re-mapping it here isn't supported yet.` | re-map of a PDF document | import the PDF again as a new document |
 | `Several source columns want the same target — only one can fill it.` | two columns map to one field | choose for each column; the one named after the field is preselected |
-| Re-import: `Fields emptied: the column mapping no longer fills them from the file` | the new mapping (or an update left on skip) no longer fills a field the old one filled from the file | intended: the change log keeps the values; to keep them, map the column as before |
+| Re-import: `Fields emptied: the column mapping no longer fills them from the file` | a field the previous import filled from its file is no longer filled: a re-map moved the column, an update left it on skip, or the new revision has no such column (Lesson 10) | intended, the document mirrors its file: the change log keeps the values; to keep them, map a column to the field |
 | Re-import: `N manual edit(s) kept` | same, for fields you edited by hand since the last import | nothing; they stay as you wrote them |
 | Re-import: `N manual edit(s) were overwritten by this import` | the file's values replace hand edits | the change log has your values; re-enter them or change the source |
 | `X was saved elsewhere since (now vN) — reload it; nothing was saved` | the requirement changed since the page was loaded | reload the page and edit again |

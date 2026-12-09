@@ -52,7 +52,9 @@ A typical session:
   are passed to RM, which then runs without prompting. When several columns
   want the same field, the form says so and preselects the column named after
   the field; the others start on *skip*. On an update the form starts from the
-  document's stored mapping.
+  document's stored mapping, the one its last import applied: a column the
+  stored mapping sends somewhere other than its automatic field (a re-map) is
+  listed under *Columns to map* with its stored target.
 - **ID template**: the RequirementID can be built from several source columns,
   e.g. `REQ-{Area}-{Number}`.
 - **PDF**: a setup step comes before the column mapping. You drop pages (title
@@ -69,10 +71,12 @@ A typical session:
   looks like that) stops and asks before it changes anything. Only the columns
   the file carries are written; a field the file has no column for keeps its
   stored value. The exception is a field the previous import filled from its
-  file and this one does not (a re-map moved the column, or an update leaves
-  it on *skip*): its values are emptied, versioned and counted in the import
-  summary, except where it was edited by hand since, which stays and is
-  listed.
+  file and this one does not (a new revision drops the column, an update
+  leaves it on *skip*, or a re-map moved it): its values are emptied,
+  versioned and counted in the import summary, except where it was edited by
+  hand since, which stays and is listed. The import form and the update's
+  mapping screen say so before the import runs. The document mirrors its
+  file: to keep such a field, map a column to it.
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.
@@ -86,7 +90,9 @@ A typical session:
   `../examples/uvie/README.md` for UVIE's workflow.
 - The **import summary** reports what happened: created, updated and deleted
   rows, resolved and unresolved parent references, duplicate IDs, tidied
-  values, and manual edits the file overwrote.
+  values, manual edits the file overwrote, fields emptied because the mapping
+  no longer fills them ("Fields emptied") and hand-edited ones kept instead
+  ("manual edits kept").
 
 ### Requirement tables
 
