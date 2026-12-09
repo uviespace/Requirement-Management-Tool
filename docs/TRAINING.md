@@ -6,8 +6,8 @@ what to do, what you must see, and ends with a short check question.
 
 It is written for engineers who manage requirements for space instrument
 software: you know spreadsheets and a terminal, and you are new to this tool.
-Plan about one day for the whole course. Parts 3 and 4 can be done in either
-order.
+Plan about one day for the whole course. Do the parts in order: Part 4 uses
+what Parts 2 and 3 teach.
 
 ## Contents
 
@@ -126,9 +126,6 @@ The RM command line, one entry point for every job:
 Every command takes --help.
 ```
 
-With a recent PyMuPDF (1.28 or newer) a line ``warning: The `fitz` API is
-deprecated …`` comes first. It is harmless.
-
 In the rest of the course, "the core environment is active" means you ran
 `source rm_env/bin/activate` in that terminal. The GUI is always started with
 `gui/.venv/bin/python`, so it needs no activation.
@@ -235,8 +232,9 @@ parent*.
 
 **CLI and GUI.** The command line converts the current issue of each document
 and traces it; it keeps no history. The GUI keeps a project database with
-history, review decisions and the consistency rule. Everywhere else both give
-the same answer. The case catalogue marks the differences with "differs".
+history, review decisions and the consistency rule, and it also reads table
+PDFs (the CLI reads keyword-line PDFs only). Everywhere else both give the
+same answer. The case catalogue marks the differences with "differs".
 
 **Reference fill.** A team that keeps its own requirement file (UVIE does)
 can get that file back with its parent column rewritten from the trace. Part 4
@@ -287,9 +285,7 @@ one, so your real projects are never touched.
   and an `uploads/` folder. It is ignored by git. To start the course over, stop
   the GUI (Ctrl+C) and delete that folder.
 
-Fill in *Name*. Left empty, the GUI answers with a raw error text
-(`{"detail":[{"type":"missing","loc":["body","name"],...`) instead of using the
-code as name. Go back and fill it in.
+*Name* is optional: left empty, the project is named after its code.
 
 To use another port: `.venv/bin/python run.py --port 8001`.
 
@@ -572,9 +568,10 @@ Cases 3, 4, 5, 6, 7, 34, 40, 52.
 2. *Target document*: **update existing: INS (rev A)**. Type *Revision* `B`
    (on an update the other new-document fields are ignored; the revision is
    taken over).
-3. **Analyze file →**. The mapping screen does **not** remember the earlier
-   answer: choose `rationale` → **Remarks** again. (Left on skip, the Remarks
-   from revision A would be emptied.)
+3. **Analyze file →**. The mapping screen starts from the document's stored
+   mapping: `rationale` → **Remarks** is preselected; leave it. (Set to
+   **skip**, the update would empty the Remarks that came from revision A;
+   Lesson 19 shows that rule.)
 4. **Run import**.
 
 **Expected result**
@@ -635,8 +632,10 @@ ID prefix. Its `UpdatesMade` column says "was ICU-…".
 **Expected result**
 
 - Step 1: **11 created**. A warning: "1 requirement ID(s) occurred on more
-  than one source row — only the last row of each was imported … DPU-0005"
-  (case 37). "Rows the source marks deleted … newly marked: 1 (DPU-0010)":
+  than one source row — only the first row of each was imported … DPU-0005"
+  (case 37). `DPU-0005` has the first row's Title, `Compression`, not the
+  second row's `Compression (copy)`; the command line keeps the first row
+  too. "Rows the source marks deleted … newly marked: 1 (DPU-0010)":
   its Definition starts with "Deleted:" (case 51).
 - Step 2: **2 created** (`SW-HK-004`, `SW-MM-002`), **8 updated**,
   **5 unchanged**, 0 marked deleted. The updates are the ParentID cells that
@@ -667,7 +666,8 @@ successor (Lesson 12).
 ## Lesson 12: Resolve
 
 **Goal:** the review page for everything the trace could not close by itself.
-Cases 9, 10, 11, 25, 30, 31, 32, 33, 34, 35, 36, 41, 46, 49, 51.
+Cases 9, 10, 11, 12, 25, 30, 31, 32, 33, 34, 35, 36, 41, 46, 48, 49,
+51.
 
 **Steps**
 
@@ -773,22 +773,23 @@ under Settings: the requirements are restored.
 **Expected result**
 
 - "44 leaf requirement(s)". Columns: *External*, one column per document
-  (`L0 · MRD`, `L1 · INS`, `L2 · ICU`, `L3 · THM`, `L4 · PSU`, `L5 · FEE`,
-  `L6 · DPU`, `L7 · ASW`, `L8 · OPS`), then *Leaf*, *Title*, *Definition*,
+  (`L0 · MRD`, `L1 · INS`, `L2 · ICU`, `L2 · THM`, `L2 · PSU`, `L2 · FEE`,
+  `L2 · DPU`, `L3 · ASW`, `L4 · OPS`), then *Leaf*, *Title*, *Definition*,
   *Applicability*, *Compliance*, *Compliance Notes*.
 
-  The number after **L** is the column's position, not the document's
-  hierarchy level: ICU, THM, PSU, FEE and DPU are all level 2. Documents of
-  one level appear in the order you created them.
+  The number after **L** is the document's hierarchy level: ICU, THM, PSU,
+  FEE and DPU are all level 2. Documents of one level appear in the order you
+  created them.
 - `INS-0018` and `INS-0009` are leaf rows, struck through and shaded red
   (cases 6, 7).
 - `INS-0008`: MRD column `1009`, struck through (case 46).
 - `1010`: a leaf with no ancestors (case 48).
 - `SW-TM-004`: MRD `1005`, `1008`; INS `INS-0003`; ICU `ICU-0003` struck
   through.
-- `SW-HK-001` and `SW-HK-002` are both leaf rows (case 36). On the page the
-  ASW column shows the leaf itself in bold, so the other one is hidden there;
-  the trace download (Lesson 18) lists each in the other's ASW column.
+- `SW-HK-001` and `SW-HK-002` are both leaf rows (case 36). In each row the
+  ASW column shows the leaf itself in bold and below it the other one, its
+  ancestor in the same document. The trace download (Lesson 18) lists the
+  other one in the column `Level 3 (ASW)`.
 - `OPS-005` is a leaf; `SW-TC-001` is not (case 20).
 - Gray `↓` values under Applicability and Compliance are inherited from the
   ancestors (Lesson 2), e.g. `SW-HK-001`: ↓ Y, ↓ PC.
@@ -891,8 +892,9 @@ keeps its old value, new value, source, time and note.
 
 **Steps**
 
-1. Save this text as `output/demo_glossary.csv` (the `output/` folder is
-   ignored by git):
+1. In the repository root, create the folder `output/` if it is not there
+   (`mkdir output`; git ignores it). Save this text as
+   `output/demo_glossary.csv`:
 
    ```text
    acronym,definition
@@ -922,7 +924,7 @@ They are replaced by the new file's entries. Untick the box to add instead.
 
 ## Lesson 18: Every export
 
-**Goal:** every file the GUI writes, and the settings they share.
+**Goal:** every file the GUI writes, and the settings they share. Case 42.
 
 **Steps**
 
@@ -932,10 +934,9 @@ They are replaced by the new file's entries. Untick the box to add instead.
 2. Under **Per document**, INS row: **CSV**, **LaTeX**, and the **Table**
    buttons **CSV** and **XLSX**.
 3. Under **Tables**: download each table (CSV or XLSX) once.
-4. csvsimple CSV, for LaTeX: there is no button. Open the address of **All
-   requirements (CSV, DOORS)** and add `?profile=csvsimple` (or
-   `&profile=csvsimple` after a `?document_id=…`). Try it for the whole
-   project, then for ASW from the ASW table's **Export CSV** link.
+4. csvsimple CSV, for LaTeX: under **Whole project** click **All requirements
+   (CSV, csvsimple)**, then **csvsimple** in the ASW row under **Per
+   document**.
 5. **Output settings**: *Vocabulary* **A / NA**, *Compliance replacements*
    `= TBD`, **Save output settings**. Download the INS CSV again.
 6. Set *Vocabulary* back to **As stored**, empty the replacements, save.
@@ -945,12 +946,13 @@ They are replaced by the new file's entries. Untick the box to add instead.
 | Export | File | Contents |
 |---|---|---|
 | All requirements (CSV, DOORS) | `DEMO_all_requirements.csv` | 18 columns, `;`-separated, active requirements only |
+| All requirements (CSV, csvsimple), per document **csvsimple** | `DEMO_all_requirements.csv`, `DEMO_ASW_requirements.csv` | csvsimple form for LaTeX (`;`, fields in braces); the whole-project file is blocked in this project (below) |
 | All requirements (LaTeX snippet) | `DEMO.tex` | `\printMRDOverview`, `\printMRD` … macros over `pnptable`, to `\input` into a master document |
 | LaTeX standalone preview | `DEMO_all_requirements.tex` | a complete document; it compiles with `pdflatex` as it is |
 | Per document CSV / LaTeX | `DEMO_INS_requirements.csv`, `INS.tex` | the same, one document |
 | Per document Table CSV / XLSX | `DEMO_requirements_INS.csv` / `.xlsx` | the table as the page shows it, ↑/↓ columns included |
 | Tables: Documents overview | `DEMO_documents.csv` / `.xlsx` | the Overview table |
-| Tables: Flowdown trace | `DEMO_flowdown_trace.csv` / `.xlsx` | the trace, columns `Level 0 (MRD)` … with ↓ values |
+| Tables: Flowdown trace | `DEMO_flowdown_trace.csv` / `.xlsx` | the trace, columns `Level 0 (MRD)`, `Level 1 (INS)`, `Level 2 (ICU)` … `Level 4 (OPS)` (the hierarchy level of each document), with ↓ values |
 | Tables: Resolve (7 lists) | `DEMO_resolve_parent_references`, `…_top_level_references`, `…_unparsed_parent_text`, `…_special_values`, `…_same_level_references`, `…_lost_parent_references`, `…_without_flowdown` | each Resolve list |
 | Tables: Glossary, Change log | `DEMO_glossary`, `DEMO_change_log` | as shown |
 | Tables: Superseded: ICU → DPU | `DEMO_superseded_ICU.csv` / `.xlsx` | the Superseded comparison |
@@ -1004,14 +1006,18 @@ and re-import, or with the edit form).
 
 - Step 2: **0 created, 5 updated, 12 unchanged**. *Compliance Notes* of
   `INS-0001`, `INS-0002`, `INS-0005`, `INS-0013` now hold the rationale.
+- Their *Remarks*, which the old mapping filled from `rationale`, are emptied:
+  the summary line "Fields emptied: the column mapping no longer fills them
+  from the file 4" names `INS-0001 Remarks` … `INS-0013 Remarks`. The change
+  log keeps the old values.
 - A yellow box: "3 manual edit(s) were overwritten by this import", listing
   `INS-0014` Notes, Compliance (`PC` → `C`) and ComplianceNotes, your edits
-  from Lessons 15 and 16. A re-import always takes the file's values; the
-  change log keeps yours.
-- **Known bug:** the field a column used to fill keeps its old values. After
-  step 2 *Remarks* still holds the rationale too, and after step 3 (0 updated,
-  17 unchanged) *Compliance Notes* keeps its copy. Clear such values with the
-  edit form if they matter (see [Known limits](#known-limits)).
+  from Lessons 15 and 16. A re-import always takes the file's values for the
+  columns the file fills; the change log keeps yours.
+- Step 3: **0 created, 4 updated, 13 unchanged**. *Remarks* hold the rationale
+  again, and "Fields emptied … 4" now names the four *Compliance Notes*.
+- A field the new mapping no longer fills but that you edited by hand since
+  the last import is not emptied: a blue box "N manual edit(s) kept" lists it.
 - Changing which column becomes the RequirementID (or the ID template) is a
   different thing: it replaces every requirement of the document. The form
   refuses it until you tick "I am changing the identifier mapping and accept
@@ -1036,7 +1042,7 @@ Active 9. **Apply the update** would go ahead.
 
 **Steps – two columns for one field**
 
-1. Save this text as `output/collide.csv`:
+1. Save this text as `output/collide.csv` (the folder from Lesson 17):
 
    ```text
    RequirementID;Text;Definition
@@ -1053,7 +1059,8 @@ A yellow box: "Several source columns want the same target — only one can fill
 it." with `Definition ← text, definition`. Both columns are listed under
 **Columns to map**, marked "same target as another column": `definition` is
 preselected for Definition (the column named after the field wins), `text` is
-on skip. Point `text` elsewhere if its values matter.
+on skip. Point `text` elsewhere if its values matter. The command line follows
+the same rule: it maps `definition` and asks about `text`.
 
 Why Cancel: a document at a new, deeper level would become the project's
 implementer level and empty every ↑ value (Lesson 15). Try odd files in a
@@ -1068,7 +1075,9 @@ the document and reused by **Re-map columns**.
 
 No. The summary listed them as overwritten manual edits, and the change log
 holds the old values. A file that has no Compliance column at all leaves the
-stored Compliance alone; only columns the file carries are written.
+stored Compliance alone; only columns the file carries are written. The
+exception: values an earlier import took from a column the new mapping no
+longer reads are emptied ("Fields emptied"), except those you edited by hand.
 </details>
 
 ---
@@ -1089,7 +1098,7 @@ python requirements_cli.py manage --clear-cache
 
 ## Lesson 20: Normalize single files (`manage`)
 
-**Goal:** turn single documents into the 18-column form. Cases 1, 19, 43, 44.
+**Goal:** turn single documents into the 18-column form. Cases 19, 43, 44.
 
 **Steps**
 
@@ -1134,8 +1143,8 @@ the repository root to keep outputs in `output/`.
 
 ## Lesson 21: The config file and `pipeline`
 
-**Goal:** trace a whole document set in one command. Cases 2, 13, 20, 31, 37,
-38, 41, 45.
+**Goal:** trace a whole document set in one command. Cases 1, 2, 13, 19, 20,
+31, 37, 38, 41, 45.
 
 A *config file* (`.cfg`) lists the documents and their order. Open
 `examples/demo.cfg`:
@@ -1189,7 +1198,8 @@ needs its sheet named: `INS = file.xlsx :: Requirements`.
    | `1` (OPS) | `skip` | a numeric header (case 45) |
 
    You may also type the number shown next to a column name (`8` for
-   Remarks).
+   Remarks). MRD asks nothing: its headers are the 18 standard ones, "All
+   columns were successfully mapped automatically." (case 1).
 
 **Expected result**
 
@@ -1217,7 +1227,7 @@ earlier run in the same folder. Clear the cache to be asked again.
 ## Lesson 22: Read the CLI trace
 
 **Goal:** understand `demo_trace.csv` and check it against the expected result.
-Cases 6 to 12, 20 to 36, 39, 40, 42, 46, 48 to 52.
+Cases 6 to 12, 20 to 36, 39 to 42, 46, 48 to 52.
 
 **Steps**
 
@@ -1235,7 +1245,9 @@ Cases 6 to 12, 20 to 36, 39, 40, 42, 46, 48 to 52.
 
 The columns: `Level -1 (External)`, `Level 0 (MRD)` … `Level 6 (OPS)`, then
 the 18 schema columns of the leaf and `TopLevel_Definition`. A cell with
-several IDs puts one per line.
+several IDs puts one per line. The table covers every case of this lesson;
+`examples/expected/cli_trace.csv` (step 3) holds the expected row of every
+leaf, these included.
 
 | RequirementID | What you see | Cases |
 |---|---|---|
@@ -1246,11 +1258,20 @@ several IDs puts one per line.
 | `INS-0013` | Applicability `N`, Compliance `C` (no consistency rule) | 40 (differs) |
 | `INS-0015`, `INS-0016` | Level -1 `IRD-2001`, `SRD-0042` | 25, 30 |
 | `INS-0017` | no ancestors at all | 31 |
-| `INS-0011` | Level 1 `INS-0010`; Compliance `C` and `C` on two lines | 32, 41 |
+| `INS-0011` | Level 1 `INS-0010`, without `[DELETED]` (INS-0010's Notes mention a deletion mid-text); Compliance `C` and `C` on two lines | 32, 41, 52 |
 | `SW-TM-004` | Level -1 `ICU-0003` (ICU is not in the cfg) | 8, 9 |
-| `SW-TM-002` | Level -1 `ICU-0002`, Level 2 `DPU-0002` | 12 |
+| `SW-TM-002` | Level -1 `ICU-0002`, Level 2 `DPU-0002`: its cell `DPU-0002 ICU-0002` is split at the space | 12, 24 |
+| `SW-MM-001`, `SW-SM-001` | Level -1 `ICU-0005`, `ICU-0006` | 10, 11 |
 | `SW-MM-002` | Level 2 `DPU-0010 [DELETED]` and `DPU-OR-01` | 29, 51 |
-| `SW-HK-001`, `SW-HK-002` | each lists the other in Level 5 (ASW) | 36 |
+| `SW-HK-001`, `SW-HK-002` | each lists the other in Level 5 (ASW); `SW-HK-001`'s cell `DPU-0006 SW-HK-002` is split at the space (Level 2 `DPU-0006`) | 24, 36 |
+| `DPU-0008` | Level 1 `INS-0007` only: its cell `INS-0007 DPU-0008` names itself too, and a requirement is not its own ancestor | 24, 35 |
+| `OPS-004` | Level 5 `SW-TC-002`; Level 2 `DPU-0006`, which `SW-TC-002` writes as ` DPU-0006 ` (spaces around it); Level 0 `1004`, `1006`, INS-0004's parents, written on two lines of one cell | 23, 27 |
+| `SW-HK-004` | Level 2 `DPU-0003`, written `dpu-0003` | 28 |
+| `FEE-003` | Level 2 `DPU-0004`, a parent at the same level | 33 |
+| `INS-0012` | Level 5 `SW-TM-003`, a parent at a lower level (`SW-TM-003` has no row of its own); Level 1 `INS-0002` and Level 0 its parents `1002`, `1004`, written `1002; 1004`: numeric IDs stay `1002`, never `1002.0` | 21, 26, 34 |
+| `THM-04` | Level 1 `INS-0006`, written `EID-A INS 0006` | 49 |
+| `SW-HK-003` | Level 4 `THM-and-05` and `THM-or-02` | 29, 50 |
+| `INS-0016`, `DPU-0009`, `FEE-002`, `THM-01`, `THM-04`, `SW-TM-004` | Definitions with `10⁻⁶`, `Ω ±`, `µs`, `°C ±`, `ß`, `≤ 10 µs`, as written | 42 |
 | `OPS-005` | Level 5 `SW-TC-001`, Level 1 `INS-0004`; `SW-TC-001` has no row of its own | 20, 22 |
 | `INS-0015/16/17` | Compliance `N/A`, `NA`, `None`, as written | 39 |
 
@@ -1316,7 +1337,8 @@ normalized files the pipeline wrote.
    one row per requirement).
 2. Open `output/nofilter/demo_trace.csv` in a spreadsheet program. In the row
    `INS-0001` set *Compliance* to `NC`. Save it as
-   `output/nofilter/demo_trace_annotated.csv` (CSV, separator `;`).
+   `output/nofilter/demo_trace_annotated.csv` (CSV, separator `;`, encoding
+   UTF-8).
 3. ```bash
    python requirements_cli.py matrix -c examples/demo.cfg --ancestry output/nofilter/demo_trace_annotated.csv
    ```
@@ -1368,7 +1390,8 @@ The refreshed column holds, per requirement:
 - its nearest traced parents (the *leaf ancestors*: of all its ancestors,
   those none of whose children is also one of its ancestors), sorted and
   separated by `, `; a deleted parent marked ` [DELETED]`; an external parent
-  as written;
+  as written. If no ancestor is left that way (its ancestors form a ParentID
+  cycle), all of them (Lesson 26, step 9);
 - `Created` when none is found and the cell says `Created` (no parent by
   design);
 - `Untraced` otherwise.
@@ -1424,7 +1447,13 @@ The refreshed column holds, per requirement:
 
 **Expected result**
 
-- Step 2 ends with
+- Step 2 prints the three WARNING lines of Lesson 21 that concern the
+  customer documents (the same files):
+  - `Compliance of INS-0011 holds a line break or control character, kept as written: 'C\nC'` (case 41)
+  - `Duplicate RequirementID DPU-0005 in 'DPU' ignored; keeping the one from 'DPU'` (case 37)
+  - `ParentID of INS-0017 holds text that is not an identifier, nothing is traced: 'See operations concept'` (case 31)
+
+  It ends with
   `Column 'ReferenceId' of 'UVIE' refreshed from the trace: …/examples/output/uvie/UVIE_software_requirements_refreshed.csv_SEMICOLON`
   and `WARNING  1 requirement(s) of 'UVIE' Untraced: R-MON-02/F2`. The trace
   is `examples/output/uvie/uvie_trace.csv` (25 rows).
@@ -1439,8 +1468,11 @@ The refreshed column holds, per requirement:
   | R-MON-01/F1 | `created` | `Created` |
   | R-MON-02/F2 | (empty) | `Untraced` |
 
-  The braces of `R-STO-01/F1`'s Text stay as written. The second `diff`
-  prints nothing: the result equals the expected file.
+  Two requirements keep their cell: `R-STO-01/F1` (`DPU-0002`, already
+  right; the braces of its Text stay as written) and `R-CMD-02/P1`
+  (`ICD-0007`, an external parent: no document holds it, so it is kept as
+  written). The second `diff` prints nothing: the result equals the expected
+  file.
 - Step 4: four matrices in `examples/output/uvie/compliance/`. The INS matrix
   shows `INS-0001` with `NC`, the UVIE matrix `R-ACQ-01/F1` with `PC`. The
   customer documents' matrices are deliverable (b).
@@ -1490,6 +1522,10 @@ requirements.
    save. Download the INS **CSV**. Untick it again and download once more.
 8. UVIE table → **Edit** `R-MON-02/F2` → *ParentID* `Created`, *Change note*
    `derived by UVIE`, **Save changes**. Download the refreshed source again.
+9. Optional, the cycle rule: **Edit** `R-MON-01/F1` → *ParentID*
+   `R-MON-02/F2`; `R-MON-02/F2` → `R-MON-01/F1`; `R-TIM-01/F1` →
+   `R-MON-01/F1`. Download the refreshed source again. Then set the three back
+   (`created`, `Created`, `dpu-0003`).
 
 **Expected result**
 
@@ -1521,8 +1557,14 @@ requirements.
   document, is deliverable (b) from the GUI; LaTeX works the same way.
 - Step 8: "Saved — now version 2"; the refreshed file's last line now ends in
   `Created` instead of `Untraced`, and Resolve counts "UVIE 2".
-- A wrong column name in step 4 gives "Cannot write the source back: … has no
-  column 'RefId' (its columns: …)".
+- Step 9: `R-MON-01/F1` gets `R-MON-02/F2` and `R-MON-02/F2` gets
+  `R-MON-01/F1`, each the other's nearest parent. `R-TIM-01/F1` gets
+  `R-MON-01/F1, R-MON-02/F2`: its two ancestors name each other, so neither
+  is nearer than the other, and the cell lists both. The other cells are as
+  in step 4.
+- A wrong column name in step 4 gives "Cannot write the source back:
+  UVIE_software_requirements.csv_SEMICOLON has no column 'RefId' (its
+  columns: …)", naming the file as you uploaded it.
 - `cd gui && .venv/bin/python -m pytest tests/test_examples_uvie_gui.py`
   checks step 4 automatically.
 
@@ -1543,30 +1585,29 @@ Every message below was seen while writing this course.
 | Symptom | Cause | What to do |
 |---|---|---|
 | `ModuleNotFoundError: No module named 'pandas'` (CLI) | core environment not active | `source rm_env/bin/activate` |
-| ``warning: The `fitz` API is deprecated and will be removed in future.`` before any output | PyMuPDF 1.28 or newer; the tool still imports it as `fitz` | harmless; a future PyMuPDF without `fitz` will need a code change (report it) |
 | `ModuleNotFoundError: No module named 'fastapi'` | GUI started or tested with the core environment | use `gui/.venv/bin/python` |
 | `… was merged into the single command line: run python requirements_cli.py …` | old script name | use `requirements_cli.py` with the command it names |
 | `Unknown command 'x'. Choose one of: manage, trace, pipeline, matrix.` | typo in the command | as it says |
 | CLI stops at `Enter target column name/number for 'x' (or 'skip' to ignore):` | a column without alias | type a column name, its number, or `skip` |
+| CLI: `Column 'text' would also map to 'Definition', taken by 'definition'`, then a question for `text` | two columns for one field; the one named after the field fills it (else the first) | answer for the other column, e.g. `skip` (Lesson 19) |
 | A question you expected is not asked | the answer is cached in `.cache/` of the current folder | `python requirements_cli.py manage --clear-cache` |
 | A wrong answer was given to a mapping question | it is cached | clear the cache, run again |
 | `Please enter the sheet name or number (1-2):` | workbook with several sheets, no sheet in the cfg | answer, or write `file.xlsx :: Sheet` in the cfg |
 | `… has several sheets ['Reqs', 'Cover']; name the one to load as 'path :: sheet' in the config.` (`trace`) | same, `trace` does not ask | `:: Sheet` in the cfg |
 | `Sheet 'X' not found in … Available sheets: [...]` | typo in `:: sheet` | use a name from the list |
-| `pandas.errors.ParserError: Error tokenizing data. C error: Expected 3 fields in line 3, saw 4` (CLI, after a traceback) or `Import failed: Error tokenizing data…` (GUI) | a CSV line has more fields than the header, e.g. an unquoted `;` in a text | fix that line: quote the field (`"a; b"`), or brace it in a `.csv_SEMICOLON`; the read stops rather than dropping the line |
-| `trace`: WARNING `'…' missing critical columns: ['RequirementID', 'ParentID'] — skipping`, or ERROR `Failed to load source 'FEE': 'charmap' codec can't decode …` | `trace` run on a cfg of raw documents; it does not normalize | `pipeline -c` on that cfg, or `trace -c` on the generated cfg (Lesson 23) |
+| `Error: bad.csv: Error tokenizing data. C error: Expected 3 fields in line 3, saw 4` (CLI `manage`/`pipeline`, exit 1; the pipeline adds `ERROR Failed to normalize source 'X'`) or `Import failed: Error tokenizing data…` (GUI) | a CSV line has more fields than the header, e.g. an unquoted `;` in a text | fix that line: quote the field (`"a; b"`), or brace it in a `.csv_SEMICOLON`; the read stops rather than dropping the line |
+| `trace`: WARNING `'…' missing critical columns: ['RequirementID', 'ParentID'] — skipping (a raw document? run `requirements_cli.py pipeline -c <cfg>`, which normalizes the sources first)`, or ERROR `Failed to load source 'FEE': L2_FEE_front_end_requirements.pdf is a PDF; trace reads normalized files: …` | `trace` run on a cfg of raw documents; it does not normalize | `pipeline -c` on that cfg, or `trace -c` on the generated cfg (Lesson 23) |
 | CLI: `Extracted 0 requirements` for a PDF | a table PDF; the CLI reads keyword-line PDFs only | import it in the GUI with the **Table** scheme |
 | GUI preview: `Nothing extracted yet — check the page range, trim and scheme above.` | wrong scheme, trims too large, pages dropped | Lesson 7 |
 | WARNING `PDF block 'ID : X' ends without the end label 'Y'; kept, ended by the next 'ID' label…` | end label wrong or missing in the PDF | check *Block ends at label*; the block is kept |
 | WARNING `Duplicate RequirementID X in 'A' ignored; keeping the one from 'B'` (CLI) | same ID twice | fix the source; the CLI keeps the first |
-| GUI: `… occurred on more than one source row — only the last row of each was imported` | same ID twice in one file, or an ID template whose columns are not unique | fix the source or the template |
+| GUI: `… occurred on more than one source row — only the first row of each was imported` | same ID twice in one file, or an ID template whose columns are not unique | fix the source or the template |
 | GUI: `… requirement ID(s) skipped — they already belong to another document in this project` | an ID owned by another document | fix the source; IDs are unique per project |
 | WARNING `ParentID of X holds text that is not an identifier, nothing is traced: '…'` / Resolve "text that is not an identifier" | prose in ParentID | fix the source; identifiers in the same cell are still traced |
 | WARNING `Compliance of X holds a line break or control character, kept as written` / Resolve list | a line break inside a short value | fix the source, or edit the value in the GUI (an edit cleans it) |
 | WARNING `N requirement(s) of 'UVIE' Untraced: …` | no parent found | add the parent, or `Created` if it has none by design |
 | `ERROR Reference fill of 'X' failed, … was NOT refreshed (the file there is from an earlier run): … has no column 'Y'` (exit 1) | `[reference_fill] column` is not a header of the file | correct the column; the old output is stale until it runs clean |
 | GUI: `Cannot write the source back: … has no column 'Y' (its columns: …)` | same, in Settings → Reference column | type the header as the file has it |
-| Raw text `{"detail":[{"type":"missing","loc":["body","name"],…` after **Create project** | *Name* left empty (bug) | fill in *Name* |
 | `Document 'X' already exists — pick it under 'update existing' instead` | a new import with a used label | choose **update existing: X**, or another label |
 | `Uploaded file is empty` | 0-byte file | check the file |
 | `This update would mark N of M requirements of X deleted. Nothing has been changed yet.` | an update that removes more than half: often the wrong file, sheet or ID column | **Cancel**; **Apply the update** only if the document really lost them |
@@ -1574,12 +1615,13 @@ Every message below was seen while writing this course.
 | `This changes the RequirementID mapping, which replaces the document's requirements — tick the acknowledgement to confirm.` | re-map moved the RequirementID | tick it if you mean it; otherwise restore the ID column |
 | `'X' was imported from a PDF — re-mapping it here isn't supported yet.` | re-map of a PDF document | import the PDF again as a new document |
 | `Several source columns want the same target — only one can fill it.` | two columns map to one field | choose for each column; the one named after the field is preselected |
-| A column's old field still holds values after **Re-map columns** | known bug | clear the values with the edit form |
+| Re-import: `Fields emptied: the column mapping no longer fills them from the file` | the new mapping (or an update left on skip) no longer fills a field the old one filled from the file | intended: the change log keeps the values; to keep them, map the column as before |
+| Re-import: `N manual edit(s) kept` | same, for fields you edited by hand since the last import | nothing; they stay as you wrote them |
 | Re-import: `N manual edit(s) were overwritten by this import` | the file's values replace hand edits | the change log has your values; re-enter them or change the source |
 | `X was saved elsewhere since (now vN) — reload it; nothing was saved` | the requirement changed since the page was loaded | reload the page and edit again |
 | Export redirects with `X / ParentID cannot be written as csvsimple: a line break ends the row` | the value cannot be written in that format | export per document, or remove the line break |
+| Export redirects with `Unknown export profile 'x' — one of rfc4180, csvsimple` | a hand-edited `?profile=` in the CSV export's address | use the buttons on the **Export** tab, or `profile=csvsimple` |
 | GUI ↑ values empty or `TBD` everywhere | the deepest document level holds no values (or a test document sits deeper) | annotate the deepest level, or move a stray document's level |
-| Trace header says `L4 · PSU` although PSU is level 2 | the L number is the column's position | read the document label, not the number |
 | `Cross-site request refused` (403) | a form posted from another address, or a reverse proxy that rewrites the Host header | open the GUI at its own address; configure the proxy to keep Host |
 | `[Errno 98] … address already in use` when starting `run.py` | the port is taken (another GUI running?) | `run.py --port 8001` |
 | LaTeX: `Unicode character ≤ (U+2264) not set up for use with LaTeX` | a csvsimple CSV read into LaTeX | `inputenc` + `newunicodechar` in the master document (Lesson 18) |
@@ -1641,7 +1683,9 @@ under **Settings** (the links are rechecked). CLI: add the label in
 mapping that yields the same IDs. If the IDs really changed, treat it as a
 renamed document instead; the GUI refuses to replace all IDs silently.
 
-**When to report a bug.** Report when
+### When to report a bug
+
+Report when
 
 - a step of this course does not give the stated result on a clean checkout;
 - data is lost or changed without a line in the import summary or the change
@@ -1663,10 +1707,6 @@ and what you saw. A new case for `examples/` is the best report.
   than the Host header. A reverse proxy that rewrites Host needs care.
 - Re-importing a document overwrites hand-edited fields that the file carries.
   The summary lists them, the change log keeps the old values.
-- After **Re-map columns**, the field a column used to fill keeps its old
-  values (bug, Lesson 19).
-- On an update, the mapping screen does not preselect the document's stored
-  mapping; answer it again (Lesson 10).
 - A requirement ID exists once per project.
 - A PDF document cannot be re-mapped.
 - The lost-parent successor candidates ("same text", "similar text") are a
@@ -1676,9 +1716,6 @@ and what you saw. A new case for `examples/` is the best report.
   different quoting (value-exact, not byte-exact). `.csv_SEMICOLON` and `.xlsx`
   keep everything but the refreshed column.
 - The CLI reads keyword-line PDFs only and keeps no history.
-- The csvsimple CSV export has no button; add `?profile=csvsimple` to the
-  address.
-- The trace header's L numbers count columns, not hierarchy levels.
 
 ## Glossary
 
@@ -1731,7 +1768,7 @@ where you meet it.
 
 | Cases | Lessons |
 |---|---|
-| 1 | 4, 20 |
+| 1 | 4, 21 |
 | 2 | 5, 21 |
 | 3, 4, 5 | 10 |
 | 6, 7 | 10, 14, 22 |
@@ -1771,3 +1808,18 @@ where you meet it.
 | 50 | 8, 22 |
 | 51 | 11, 12, 22 |
 | 52 | 10, 22 |
+
+The UVIE cases of [examples/uvie/README.md](../examples/uvie/README.md), by
+requirement:
+
+| Requirement | Case | Lessons |
+|---|---|---|
+| `R-ACQ-01/F1` | a parent named with its ancestors: they drop | 25, 26 |
+| `R-STO-01/F1` | already right; braced Text holding `;` stays | 25, 26 |
+| `R-STO-02/F2` | deleted parent, marked ` [DELETED]` | 25, 26 |
+| `R-TIM-01/F1` | written as the trace resolved it (`dpu-0003` → `DPU-0003`) | 25, 26 |
+| `R-CMD-01/F1` | several leaf parents; their common parent drops | 25, 26 |
+| `R-CMD-02/P1` | external parent `ICD-0007`, kept as written | 25, 26 |
+| `R-MON-01/F1` | no parent by design: `Created` | 25, 26 |
+| `R-MON-02/F2` | nothing found: `Untraced`; later set to `Created` | 25, 26 |
+| (rule) | ancestors that form a cycle: all of them | 26 (step 9) |

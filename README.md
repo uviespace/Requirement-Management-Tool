@@ -184,9 +184,9 @@ Options:
 
 How normalization behaves:
 
-- Excel and CSV files use the Excel processor. A `.csv` file may be separated by `;`, `,` or tabs, in UTF-8 or cp1252; a `.csv_SEMICOLON` file is read with brace-delimited fields (LaTeX `csvsimple`). A CSV line with more fields than the header stops the read with an error naming the line (`Expected 3 fields in line 3, saw 4`, after a traceback); nothing is dropped silently.
+- Excel and CSV files use the Excel processor. A `.csv` file may be separated by `;`, `,` or tabs, in UTF-8 or cp1252; a `.csv_SEMICOLON` file is read with brace-delimited fields (LaTeX `csvsimple`). A CSV line with more fields than the header stops the read with a one-line error naming the file and the line (`Error: bad.csv: … Expected 3 fields in line 3, saw 4`, exit status 1); nothing is dropped silently.
 - PDF files use the PDF processor with the keyword-line scheme (`Label : value` lines, blocks from `ID` to `Compliance Comment`). A block whose end label is missing is kept, ended by the next start label, and a WARNING names it. Table PDFs give 0 requirements here; import them in the GUI, which also has the table scheme.
-- Unmapped columns trigger an interactive mapping prompt; the answer is cached per file. When two columns map to the same field, the first one fills it and the other is asked about (the GUI preselects the column named after the field instead).
+- Unmapped columns trigger an interactive mapping prompt; the answer is cached per file. When two columns map to the same field, the one named after the field fills it (else the first) and the other is asked about; the GUI preselects the same column.
 - Multi-sheet Excel files prompt for a sheet if none is given (`file.xlsx :: Sheet` in a `.cfg`); `trace` does not prompt and stops with the list of sheets.
 - Text is cleaned and compliance values are normalized to `C`, `NC`, or `PC` when they are spelled out (`Compliant`, `partially compliant`, …); other values are kept as written.
 - Special characters (`Ω`, `≤`, `µ`, `±`, …) are kept as they are in every output. A LaTeX document that reads such a file needs `inputenc` and `newunicodechar` for characters its font lacks.
@@ -194,7 +194,7 @@ How normalization behaves:
 
 ### `trace`
 
-Tracing only. Use this when your requirement sources are already in the 18-column form, such as the files a `pipeline` run normalized (its generated config lists them). On raw documents use `pipeline`: `trace` does not normalize, so their sources are skipped or misread.
+Tracing only. Use this when your requirement sources are already in the 18-column form, such as the files a `pipeline` run normalized (its generated config lists them). On raw documents use `pipeline`: `trace` does not normalize, so it skips a source without the `RequirementID`/`ParentID` columns (WARNING) and stops at a PDF source (ERROR); both messages say to run `pipeline`.
 
 Examples:
 
@@ -404,17 +404,17 @@ df = processor.normalize_dataframe(df)
 processor.export(df, Path("output.csv"))
 ```
 
-Tracing:
+Tracing, over sources already normalized (here: the config a `pipeline` run generated):
 
 ```python
 from requirements_tracer import run_trace
 from utils.tracer.config import load_config
 
-config = load_config("examples/demo.cfg")
+config = load_config("examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg")
 run_trace(config, output_dir="output", debug=True, no_filter=False)
 ```
 
-Pipeline:
+Pipeline, for raw documents (normalize, then trace):
 
 ```python
 from utils.tracer.pipeline import run_normalize_and_trace

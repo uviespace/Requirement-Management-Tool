@@ -67,7 +67,9 @@ does exactly this; run it from `gui/` with `python -m pytest tests/test_examples
 | 12 | ICU settings | — | superseded by DPU (by hand: ASW still names ICU identifiers) |
 
 To change the data, edit `build_examples.py`, run `python examples/build_examples.py`,
-and update `expected/` by hand from the case design — never from a run.
+and update `expected/` by hand from the case design — never from a run. Update
+[docs/TRAINING.md](../docs/TRAINING.md) too: its lessons state the expected
+numbers and values.
 
 ## Case catalogue
 

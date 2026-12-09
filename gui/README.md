@@ -52,7 +52,7 @@ A typical session:
   are passed to RM, which then runs without prompting. When several columns
   want the same field, the form says so and preselects the column named after
   the field; the others start on *skip*. On an update the form starts from the
-  aliases again, not from the document's stored mapping.
+  document's stored mapping.
 - **ID template**: the RequirementID can be built from several source columns,
   e.g. `REQ-{Area}-{Number}`.
 - **PDF**: a setup step comes before the column mapping. You drop pages (title
@@ -68,10 +68,15 @@ A typical session:
   document's active requirements deleted (a wrong file, sheet or ID column
   looks like that) stops and asks before it changes anything. Only the columns
   the file carries are written; a field the file has no column for keeps its
-  stored value.
+  stored value. The exception is a field the previous import filled from its
+  file and this one does not (a re-map moved the column, or an update leaves
+  it on *skip*): its values are emptied, versioned and counted in the import
+  summary, except where it was edited by hand since, which stays and is
+  listed.
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.
+  The field the column used to fill is emptied (see Re-import).
 - **Reference column**: a document's Settings also download the stored file
   in its own format (xlsx, csv, `.csv_SEMICOLON`) with one column, by default
   the one mapped to ParentID, rewritten from the current trace: each
@@ -131,9 +136,10 @@ stops at them.
 
 Parent references are resolved into links across the document hierarchy. The
 trace view shows one row per leaf requirement with its ancestors in one column
-per document (headed `L<n> · <label>`: n is the column's position, documents
-sorted by hierarchy level, then by creation). The leaf itself is shown in bold
-in its own document's column; the download lists the ancestors there instead.
+per document (headed `L<n> · <label>`: n is the document's hierarchy level;
+documents sorted by level, then by creation). The leaf itself is shown in bold
+in its own document's column, above its ancestors in that document; the
+download (`Level <n> (<label>)`) lists the same ancestors.
 Parents that do not resolve within the project appear as external. Deleted
 requirements stay in the trace, struck through.
 
@@ -178,9 +184,8 @@ value, new value, source, timestamp and an optional note.
 ### Export
 
 - **CSV** in the 18-column schema, per document or for the whole project. The
-  default is semicolon-separated with standard quoting; `?profile=csvsimple`
-  writes brace-delimited fields for LaTeX's `csvsimple` (no button: add it to
-  the CSV export's address).
+  default is semicolon-separated with standard quoting; the csvsimple buttons
+  (`?profile=csvsimple`) write brace-delimited fields for LaTeX's `csvsimple`.
 - **LaTeX**: by default a snippet of `\print…` macros to `\input` into a master
   document that provides the `pnptable` environment. `?standalone=1` gives a
   self-contained document that compiles on its own: it loads `inputenc` and
@@ -301,9 +306,6 @@ SPRINT's navigation.
 - Form posts are refused ("Cross-site request refused", 403) when their
   Origin or Referer names another address than the Host header. A reverse
   proxy that rewrites Host must be configured to keep it.
-- After **Re-map columns**, the field a column used to fill keeps its old
-  values (the re-run writes only the newly mapped fields). Clear them by hand
-  if they matter.
 - A document imported from a PDF cannot be re-mapped; import it again.
 - The successor candidates for lost parent references ("same text",
   "similar text") are a heuristic; read both texts before relying on them.
@@ -311,8 +313,6 @@ SPRINT's navigation.
 - The reference-column download of a plain `.csv` keeps every value but not
   necessarily the original quoting (value-exact, not byte-exact);
   `.csv_SEMICOLON` and `.xlsx` keep everything but the refreshed column.
-- Creating a project with an empty *Name* answers with a raw validation error
-  instead of using the code as name.
 
 ## License
 
