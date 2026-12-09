@@ -2,9 +2,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request
+from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
-from starlette.responses import RedirectResponse
 
 from .models import Project
 from .services.supersession import SAME_TEXT, text_match

@@ -2,8 +2,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import PlainTextResponse, RedirectResponse
 
 from .database import init_db
 from .routers import documents, exports, glossary, projects, requirements
