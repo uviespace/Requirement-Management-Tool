@@ -181,6 +181,41 @@ def test_1_9_pdf_keyword_inside_a_line_is_not_a_field(tmp_path):
     assert req.definition == "The APID : 0x1A3 shall be used."
 
 
+def test_6b_pdf_block_with_a_mangled_end_label_is_kept_and_warned(tmp_path, caplog):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\nThe software shall do one.\n"
+        "Compliance Coment : none\n"
+        "ID : APP-002\nObject Type : Requirement\nThe software shall do two.\n"
+        "Compliance Comment : none"
+    ])
+    with caplog.at_level(logging.WARNING):
+        reqs = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert [r.requirement_id for r in reqs] == ["APP-001", "APP-002"]
+    assert reqs[0].definition.startswith("The software shall do one.")
+    assert [m for m in caplog.messages if "APP-001" in m and "end label" in m]
+    assert not [m for m in caplog.messages if "APP-002" in m]
+
+
+def test_6b_pdf_last_block_without_an_end_label_is_kept_and_warned(tmp_path, caplog):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\nThe software shall do one."
+    ])
+    with caplog.at_level(logging.WARNING):
+        [req] = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert req.requirement_id == "APP-001"
+    assert [m for m in caplog.messages if "APP-001" in m and "end label" in m]
+
+
+def test_6b_pdf_end_label_mentioned_in_a_line_does_not_end_the_block(tmp_path):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\n"
+        "See the Compliance Comment : field\nfor the rest of this text.\n"
+        "Compliance Comment : none"
+    ])
+    [req] = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert req.definition == "See the Compliance Comment : field for the rest of this text."
+
+
 def test_1_10_filter_redundant_covers_deleted_and_same_level_parents():
     tracer = RequirementsTracer()
     tracer.add_source(
