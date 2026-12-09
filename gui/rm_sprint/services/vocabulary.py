@@ -30,10 +30,10 @@ import json
 from dataclasses import dataclass, field
 
 from .importer import clean_short_value
+from .rules import NOT_APPLICABLE_COMPLIANCE
 
 UNASSESSED = "TBD"
 APPLIES, DOES_NOT_APPLY = "Y", "N"
-NOT_APPLICABLE_COMPLIANCE = "-"
 
 _APPLIES_TOKENS = {"Y", "A", "YES"}
 _NOT_APPLIES_TOKENS = {"N", "NA", "NO", "N/A"}

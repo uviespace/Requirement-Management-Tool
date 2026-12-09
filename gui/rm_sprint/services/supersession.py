@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from ..models import Document, Project, Requirement, RequirementLink
+from ..rm_bridge import rm
 from .changes import record_change
 from .importer import is_marked_deleted
 
@@ -95,10 +96,6 @@ def set_superseded(db: Session, document: Document, successor: Document | None, 
 
 # ── what a withdrawn requirement was carried over to ───────────────────────
 
-def _squash(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9]", "", text or "").upper()
-
-
 def _mention_re(key: str) -> re.Pattern:
     """The identifier as it may be written elsewhere: the separators between
     its parts are free ("ICD-X-IRD-98765" is cited as "ICD-X IRD 98765"), its
@@ -127,7 +124,7 @@ class _Scope:
     def __init__(self, requirements: list):
         # A deleted requirement can still say what it replaced; only a live one
         # can be what something reads like now.
-        self.history = [(r, _squash(_history(r))) for r in requirements]
+        self.history = [(r, rm().norm_id(_history(r))) for r in requirements]
         self.history = [(r, squashed) for r, squashed in self.history if squashed]
         self.texts = [(r, _text(r)) for r in requirements if r.status == "active"]
         self.texts = [(r, text, _words(text)) for r, text in self.texts if text]
@@ -138,7 +135,7 @@ class _Scope:
 
     def naming(self, key: str) -> list:
         """Requirements that name ``key`` in their own history."""
-        squashed, pattern = _squash(key), _mention_re(key)
+        squashed, pattern = rm().norm_id(key), _mention_re(key)
         return [r for r, history in self.history if squashed in history and pattern.search(_history(r))]
 
     def resembling(self, text: str) -> list:
@@ -417,14 +414,14 @@ def superseded_comparison(db: Session, project: Project, document: Document, eve
 
     scope = _Scope([r for r in reqs if r.document_id == successor.id])
     elsewhere = [
-        (r, _squash(_trace_history(r))) for r in reqs
+        (r, rm().norm_id(_trace_history(r))) for r in reqs
         if r.status == "active" and r.document_id not in (document.id, successor.id)
         and (r.original_esa_identifier or r.updates_made)
     ]
     result = SupersededComparison(document=document, successor=successor)
     for old in sorted((r for r in reqs if r.document_id == document.id), key=lambda r: _natural(r.req_key)):
         result.total += 1
-        squashed, pattern = _squash(old.req_key), _mention_re(old.req_key)
+        squashed, pattern = rm().norm_id(old.req_key), _mention_re(old.req_key)
         former = {c.id: FormerChild(c, still_names=True) for c in children_of.get(old.id, [])}
         for req, history in elsewhere:
             if req.id not in former and squashed in history and pattern.search(_trace_history(req)):

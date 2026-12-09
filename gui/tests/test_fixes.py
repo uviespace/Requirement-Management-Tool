@@ -3,6 +3,9 @@
 One test (or a small group) per row, named after what broke. Each failed
 before its fix.
 """
+import html
+import json
+import re
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -368,6 +371,20 @@ def test_a_broken_pattern_is_reported_not_a_500(client, stored_pdf):
     })
     assert response.status_code == 200
     assert "alert-danger" in response.text
+
+
+def test_the_confirmed_pdf_settings_and_document_fields_reach_the_mapping_form(client, stored_pdf):
+    project, stored = stored_pdf
+    response = client.post(f"/projects/{project.slug}/import/pdf-confirm", data={
+        "stored_path": str(stored), "scheme": "keyword_line", "header_pt": "12",
+        "label": "SRS", "revision": "2",
+    })
+    assert response.status_code == 200
+    hidden = dict(re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', response.text))
+    assert (hidden["label"], hidden["revision"], hidden["doc_mode"]) == ("SRS", "2", "new")
+    settings = json.loads(html.unescape(hidden["pdf_settings"]))
+    assert (settings["scheme"], settings["header_pt"]) == ("keyword_line", 12.0)
+    assert "requirementid" in response.text.lower()
 
 
 def test_a_damaged_pdf_is_reported_not_a_500(client, db):

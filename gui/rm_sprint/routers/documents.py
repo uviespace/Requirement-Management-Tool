@@ -23,35 +23,53 @@ from ..web import get_project_or_404, project_row, redirect, templates
 router = APIRouter()
 
 
-def _pdf_settings_from_form(
-    page_count: int,
-    excluded_pages: str,
-    header_pt: float,
-    footer_pt: float,
-    scheme: str,
-    table_index: int,
-    start_label: str,
-    end_label: str,
-    delimiter: str,
-    fields_json: str,
-    start_pattern: str = "",
-    body_field: str = "",
-    stop_pattern: str = "",
+def _pdf_form(
+    excluded_pages: str = Form(""),
+    header_pt: float = Form(0),
+    footer_pt: float = Form(0),
+    scheme: str = Form("table"),
+    table_index: int = Form(0),
+    start_label: str = Form(""),
+    end_label: str = Form(""),
+    delimiter: str = Form(""),
+    fields_json: str = Form(""),
+    start_pattern: str = Form(""),
+    body_field: str = Form(""),
+    stop_pattern: str = Form(""),
 ) -> dict:
+    """The PDF settings form, as the preview and the confirm step both post it."""
+    return dict(locals())
+
+
+def _meta_form(
+    doc_mode: str = Form("new"),
+    label: str = Form(""),
+    title: str = Form(""),
+    doc_code: str = Form(""),
+    revision: str = Form(""),
+    hierarchy_level: str = Form(""),
+    source_kind: str = Form("third_party"),
+    id_template: str = Form(""),
+) -> dict:
+    """The target document's fields, carried from the upload form to the mapping screen."""
+    return dict(locals())
+
+
+def _pdf_settings(page_count: int, form: dict) -> dict:
     pdf_extract = rm().pdf_extract
     settings_dict = {
-        "scheme": scheme,
-        "excluded_pages": pdf_extract.parse_page_ranges(excluded_pages, page_count),
-        "header_pt": header_pt,
-        "footer_pt": footer_pt,
-        "table_index": table_index,
+        "scheme": form["scheme"],
+        "excluded_pages": pdf_extract.parse_page_ranges(form["excluded_pages"], page_count),
+        "header_pt": form["header_pt"],
+        "footer_pt": form["footer_pt"],
+        "table_index": form["table_index"],
     }
-    if scheme == "keyword_line":
-        settings_dict["start_label"] = start_label or pdf_extract.DEFAULT_START_LABEL
-        settings_dict["end_label"] = end_label or pdf_extract.DEFAULT_END_LABEL
-        settings_dict["delimiter"] = delimiter or pdf_extract.DEFAULT_DELIMITER
+    if form["scheme"] == "keyword_line":
+        settings_dict["start_label"] = form["start_label"] or pdf_extract.DEFAULT_START_LABEL
+        settings_dict["end_label"] = form["end_label"] or pdf_extract.DEFAULT_END_LABEL
+        settings_dict["delimiter"] = form["delimiter"] or pdf_extract.DEFAULT_DELIMITER
         try:
-            fields = json.loads(fields_json) if fields_json else {}
+            fields = json.loads(form["fields_json"]) if form["fields_json"] else {}
         except ValueError:
             fields = {}
         settings_dict["fields"] = fields or dict(pdf_extract.DEFAULT_KEYWORD_FIELDS)
@@ -60,10 +78,10 @@ def _pdf_settings_from_form(
         # T" — see pdf_extract.extract_keyword_line's start_pattern/body_field/
         # stop_pattern for what each does. Leaving start_pattern blank keeps the
         # ordinary start_label/end_label behaviour.
-        if start_pattern.strip():
-            settings_dict["start_pattern"] = start_pattern.strip()
-            settings_dict["body_field"] = body_field.strip()
-            settings_dict["stop_pattern"] = stop_pattern.strip()
+        if form["start_pattern"].strip():
+            settings_dict["start_pattern"] = form["start_pattern"].strip()
+            settings_dict["body_field"] = form["body_field"].strip()
+            settings_dict["stop_pattern"] = form["stop_pattern"].strip()
     return settings_dict
 
 
@@ -85,14 +103,7 @@ async def import_inspect(
     file: UploadFile | None = File(None),
     stored_path: str = Form(""),
     sheet_name: str = Form(""),
-    doc_mode: str = Form("new"),
-    label: str = Form(""),
-    title: str = Form(""),
-    doc_code: str = Form(""),
-    revision: str = Form(""),
-    hierarchy_level: str = Form(""),
-    source_kind: str = Form("third_party"),
-    id_template: str = Form(""),
+    meta: dict = Depends(_meta_form),
 ):
     project = get_project_or_404(db, project_slug)
     try:
@@ -107,17 +118,6 @@ async def import_inspect(
             original_filename = path.name
         else:
             return redirect(f"/projects/{project.slug}/import", err="Please choose a file")
-
-        meta = {
-            "doc_mode": doc_mode,
-            "label": label,
-            "title": title,
-            "doc_code": doc_code,
-            "revision": revision,
-            "hierarchy_level": hierarchy_level,
-            "source_kind": source_kind,
-            "id_template": id_template,
-        }
 
         if importer.detect_kind(path) == "pdf":
             pdf_extract = rm().pdf_extract
@@ -175,28 +175,13 @@ async def import_pdf_preview(
     request: Request,
     db: Session = Depends(get_db),
     stored_path: str = Form(...),
-    excluded_pages: str = Form(""),
-    header_pt: float = Form(0),
-    footer_pt: float = Form(0),
-    scheme: str = Form("table"),
-    table_index: int = Form(0),
-    start_label: str = Form(""),
-    end_label: str = Form(""),
-    delimiter: str = Form(""),
-    fields_json: str = Form(""),
-    start_pattern: str = Form(""),
-    body_field: str = Form(""),
-    stop_pattern: str = Form(""),
+    pdf_form: dict = Depends(_pdf_form),
 ):
     get_project_or_404(db, project_slug)
     try:
         path = importer.validate_stored_path(stored_path)
         total_pages = rm().pdf_extract.page_count(path)
-        settings_dict = _pdf_settings_from_form(
-            total_pages, excluded_pages, header_pt, footer_pt, scheme,
-            table_index, start_label, end_label, delimiter, fields_json,
-            start_pattern, body_field, stop_pattern,
-        )
+        settings_dict = _pdf_settings(total_pages, pdf_form)
         # Cap the preview to the first 5 included pages — this runs on every
         # settings tweak, so it stays fast even on a 139-page document; the
         # confirm step below runs the same function over every included page.
@@ -221,36 +206,14 @@ def import_pdf_confirm(
     db: Session = Depends(get_db),
     stored_path: str = Form(...),
     original_filename: str = Form(""),
-    excluded_pages: str = Form(""),
-    header_pt: float = Form(0),
-    footer_pt: float = Form(0),
-    scheme: str = Form("table"),
-    table_index: int = Form(0),
-    start_label: str = Form(""),
-    end_label: str = Form(""),
-    delimiter: str = Form(""),
-    fields_json: str = Form(""),
-    start_pattern: str = Form(""),
-    body_field: str = Form(""),
-    stop_pattern: str = Form(""),
-    doc_mode: str = Form("new"),
-    label: str = Form(""),
-    title: str = Form(""),
-    doc_code: str = Form(""),
-    revision: str = Form(""),
-    hierarchy_level: str = Form(""),
-    source_kind: str = Form("third_party"),
-    id_template: str = Form(""),
+    pdf_form: dict = Depends(_pdf_form),
+    meta: dict = Depends(_meta_form),
 ):
     project = get_project_or_404(db, project_slug)
     try:
         path = importer.validate_stored_path(stored_path)
         total_pages = rm().pdf_extract.page_count(path)
-        settings_dict = _pdf_settings_from_form(
-            total_pages, excluded_pages, header_pt, footer_pt, scheme,
-            table_index, start_label, end_label, delimiter, fields_json,
-            start_pattern, body_field, stop_pattern,
-        )
+        settings_dict = _pdf_settings(total_pages, pdf_form)
         inspection = importer.inspect_pdf(path, settings_dict)
     except ValueError as exc:
         return redirect(f"/projects/{project.slug}/import", err=str(exc))
@@ -262,17 +225,7 @@ def import_pdf_confirm(
             "project": project,
             "inspection": inspection,
             "original_filename": original_filename,
-            "meta": {
-                "doc_mode": doc_mode,
-                "label": label,
-                "title": title,
-                "doc_code": doc_code,
-                "revision": revision,
-                "hierarchy_level": hierarchy_level,
-                "source_kind": source_kind,
-                "id_template": id_template,
-                "pdf_settings": json.dumps(settings_dict),
-            },
+            "meta": {**meta, "pdf_settings": json.dumps(settings_dict)},
         },
     )
 

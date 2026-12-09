@@ -11,7 +11,7 @@ from ..models import (
     Requirement,
     RequirementLink,
 )
-from ..services.changes import record_change
+from ..services.changes import record_change, write_fields
 from ..services.rules import enforce_applicability
 from ..services.importer import (
     SHORT_VALUE_COLUMNS,
@@ -204,22 +204,14 @@ async def requirement_inline_update(
             return JSONResponse({"ok": False, "error": stale}, status_code=409)
         return redirect(back, err=stale)
 
-    changed = []
+    values = {}
     for attr, column in _INLINE_FIELDS:
-        if attr not in form:
-            continue
-        new_value = str(form[attr])
-        # Prose keeps its line breaks; short values are tidied the same way the
-        # importer tidies them, so a pasted cell can't reintroduce the problem.
-        if column in SHORT_VALUE_COLUMNS:
-            new_value = clean_short_value(new_value)
-        else:
-            new_value = new_value.strip()
-        old_value = getattr(req, attr) or ""
-        if new_value != old_value:
-            record_change(db, req, column, old_value, new_value, source="manual")
-            setattr(req, attr, new_value)
-            changed.append(attr)
+        if attr in form:
+            # Prose keeps its line breaks; short values are tidied the same way the
+            # importer tidies them, so a pasted cell can't reintroduce the problem.
+            value = str(form[attr])
+            values[column] = clean_short_value(value) if column in SHORT_VALUE_COLUMNS else value.strip()
+    changed = [RM_COLUMN_TO_ATTR[col] for col, _, _ in write_fields(db, req, values, source="manual")]
 
     if enforce_applicability(db, req) and "compliance" not in changed:
         changed.append("compliance")
@@ -340,22 +332,14 @@ async def requirement_update(
     if stale := _stale(req, form):
         return redirect(f"/projects/{project.slug}/requirements/{req.id}", err=stale)
     note = str(form.get("change_note", "")).strip()
-    changed = False
-    parents_changed = False
-
+    values = {}
     for col, attr in RM_COLUMN_TO_ATTR.items():
-        if col == "RequirementID" or attr not in form:
-            continue
-        new_value = str(form.get(attr, ""))
-        if col in SHORT_VALUE_COLUMNS:
-            new_value = clean_short_value(new_value)
-        old_value = getattr(req, attr) or ""
-        if new_value != old_value:
-            record_change(db, req, col, old_value, new_value, source="manual", note=note)
-            setattr(req, attr, new_value)
-            changed = True
-            if attr == "parent_refs":
-                parents_changed = True
+        if col != "RequirementID" and attr in form:
+            value = str(form[attr])
+            values[col] = clean_short_value(value) if col in SHORT_VALUE_COLUMNS else value
+    written = write_fields(db, req, values, source="manual", note=note)
+    changed = bool(written)
+    parents_changed = "ParentID" in {col for col, _, _ in written}
 
     new_status = str(form.get("status", req.status))
     if new_status in ("active", "deleted") and new_status != req.status:

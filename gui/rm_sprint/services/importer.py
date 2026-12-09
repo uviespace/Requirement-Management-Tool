@@ -31,7 +31,7 @@ from ..models import (
     utcnow,
 )
 from ..rm_bridge import corrected_column_mapping, non_interactive, rm, source_text_kept
-from .changes import record_change
+from .changes import record_change, write_fields
 
 # Compliance / Applicability values are single tokens by convention, but source
 # documents deliver them with line breaks from wrapped spreadsheet cells. The
@@ -506,18 +506,9 @@ def run_import(
         marked = in_source or document.superseded_by_id is not None
         if key in existing_in_doc:
             req = existing_in_doc[key]
-            changed = False
-            for col, attr in RM_COLUMN_TO_ATTR.items():
-                if col == "RequirementID":
-                    continue
-                new_value = values[col]
-                old_value = getattr(req, attr) or ""
-                if new_value != old_value:
-                    if (req.id, col) in manual_fields:
-                        summary.overwritten_edits.append((key, col, old_value, new_value))
-                    record_change(db, req, col, old_value, new_value, source="import")
-                    setattr(req, attr, new_value)
-                    changed = True
+            written = write_fields(db, req, values, source="import")
+            summary.overwritten_edits += [(key, *w) for w in written if (req.id, w[0]) in manual_fields]
+            changed = bool(written)
             if marked and req.status == "active":
                 record_change(db, req, "Status", "active", "deleted", source="import",
                               note="marked deleted in source document")
@@ -539,11 +530,8 @@ def run_import(
         elif key in existing_elsewhere:
             summary.conflicts.append(key)
         else:
-            req = Requirement(project_id=project.id, document_id=document.id, req_key=key)
-            for col, attr in RM_COLUMN_TO_ATTR.items():
-                if col == "RequirementID":
-                    continue
-                setattr(req, attr, values[col])
+            req = Requirement(project_id=project.id, document_id=document.id, req_key=key,
+                              **{RM_COLUMN_TO_ATTR[col]: value for col, value in values.items()})
             if marked:
                 req.status = "deleted"
                 if in_source:
