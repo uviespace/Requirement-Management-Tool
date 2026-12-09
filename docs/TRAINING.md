@@ -80,8 +80,16 @@ You need Python 3.10 or newer and git.
 
 **Steps**
 
-1. Clone the repository (its address is in [README.md](../README.md)) and open
-   a terminal in its folder.
+1. Clone the repository and open a terminal in its folder:
+
+   ```bash
+   git clone <repository address>
+   cd Requirement-Management-Tool
+   ```
+
+   The address is the first command under *Installation* in
+   [README.md](../README.md), or behind the green **Code** button on the
+   repository's web page.
 2. Create the core environment and install its packages:
 
    ```bash
@@ -141,7 +149,8 @@ requirements_tracer.py was merged into the single command line: run `python requ
 <details><summary>Check: you run <code>python requirements_cli.py --help</code> and get <code>ModuleNotFoundError: No module named 'pandas'</code>. Why?</summary>
 
 The core environment is not active in this terminal. Run
-`source rm_env/bin/activate` first.
+`source rm_env/bin/activate` first. (If your system Python already has pandas,
+the same mistake shows as `No module named 'pymupdf'` instead.)
 </details>
 
 ## Lesson 2: Concepts
@@ -228,7 +237,7 @@ of a document compares it field by field with the stored one; requirements
 that vanished are marked deleted, never dropped. A document replaced by
 another one with new IDs is *superseded*: its requirements are *withdrawn*. A
 requirement that still names a withdrawn or deleted parent has a *lost
-parent*.
+parent*; the GUI's tables mark it with a yellow `orphaned` badge.
 
 **CLI and GUI.** The command line converts the current issue of each document
 and traces it; it keeps no history. The GUI keeps a project database with
@@ -269,8 +278,13 @@ one, so your real projects are never touched.
 
    On Windows set the variable first (`set RM_SPRINT_DATA_DIR=data\training`)
    and run `.venv\Scripts\python run.py`.
+
+   If port 8000 is taken (`[Errno 98] … address already in use`), add
+   `--port 8001` and use that port below.
 2. Open <http://127.0.0.1:8000> in a browser. Leave the terminal open; it
-   shows the GUI's log.
+   shows the GUI's log, and the GUI runs as long as it does (Ctrl+C stops it).
+   For everything else (the `mkdir` of Lesson 17, the command line of Part 3)
+   open a second terminal in the repository root.
 3. Under **New project** fill in *Code* `DEMO` and *Name* `DEMO training`.
    Click **Create project**.
 
@@ -281,13 +295,13 @@ one, so your real projects are never touched.
   `Project 'DEMO' created`. The tabs read **Overview**, **Flowdown trace**,
   **Resolve**, **Glossary**, **Change log**, **Export**. The documents table
   says "No documents yet".
-- The folder `gui/data/training/` now holds the database (`rm_sprint.sqlite3`)
-  and an `uploads/` folder. It is ignored by git. To start the course over, stop
-  the GUI (Ctrl+C) and delete that folder.
+- The folder `gui/data/training/` now holds the database (`rm_sprint.sqlite3`),
+  an `uploads/` folder and an `rm_cache/` folder: the GUI's own cache of
+  mapping choices, which its log reports as "Using cached choice for … [from
+  cache]" during an import. It is ignored by git. To start the course over,
+  stop the GUI (Ctrl+C) and delete that folder.
 
 *Name* is optional: left empty, the project is named after its code.
-
-To use another port: `.venv/bin/python run.py --port 8001`.
 
 <details><summary>Check: where are the uploaded files of this project stored?</summary>
 
@@ -339,8 +353,9 @@ skipped and counted under "Rows skipped (no RequirementID)".
 1. **Import file**, *File*
    `examples/documents/L1_INS_instrument_requirements_revA.xlsx`.
 2. *Label* `INS`, *Hierarchy level* `1`, *Revision* `A`. **Analyze file →**.
-3. Under **Columns to map** the column `rationale` waits. It shows two sample
-   values. Choose **Remarks**.
+3. Under **Columns to map** the column `rationale` waits. Under its name are
+   two sample values, `"Covers all target fields.", "Bridges missed ground
+   passes."`. Choose **Remarks**.
 4. **Run import**.
 
 **Expected result**
@@ -364,9 +379,13 @@ skipped and counted under "Rows skipped (no RequirementID)".
   - `INS-0012` shows a yellow badge `SW-TM-003`: that software requirement is
     not imported yet.
 - *Compliance* of `INS-0015`, `INS-0016`, `INS-0017` reads `N/A`, `NA`,
-  `None`, as written (case 39). `INS-0011` reads `C` and `C` on two lines,
-  as written (case 41).
+  `None`, as written (case 39). `INS-0011` reads `CC`: the table cell is one
+  line, but the stored value is `C`, a line break, `C`, as written (case 41).
+  Resolve shows it as `C C` (Lesson 12), and the exports keep the line break.
 - `INS-0016`'s Definition keeps `10⁻⁶` (case 42).
+- `INS-0008` carries a yellow `orphaned` badge: its only parent, `1009`, is
+  deleted in MRD (case 46). This course calls that a *lost parent*; hold the
+  mouse over the badge for the rule, and Lesson 12 lists every lost parent.
 - Open **Columns** (above the table), tick **Remarks**: `INS-0001` reads "Covers
   all target fields." (the mapped rationale).
 
@@ -724,10 +743,14 @@ Cases 9, 10, 11, 12, 25, 30, 31, 32, 33, 34, 35, 36, 41, 46, 48, 49,
   listed: it also names `DPU-0002` (case 12).
 - **Requirements without flowdown (trace down)**: one card per document with
   the requirements nothing derives from, for example MRD `1010` (case 48).
-- After steps 3 and 4: the messages "IRD-2001: legit external" and
-  "SRD-0042: document missing". The banner drops to 0 parent references. On
-  the requirement tables the badges change colour: grey (legit external), blue
+- Steps 3 and 4 change the page in place, without a message: the row's
+  status badge turns to `legit external`, then `document missing`, and the
+  banner count drops from `2 parent reference(s)` to `1`, then `0`. On the
+  requirement tables the badges change colour: grey (legit external), blue
   (document missing), yellow (still to review).
+- After a reload the decided groups (`IRD…`, `SRD…`) load folded (▶), so the
+  card looks empty; its counter line reads "0 to review · 1 document missing ·
+  1 legit external". Click a group to open it.
 - After step 5, `1010` shows "not applicable". The decisions survive
   re-imports; a review closes by itself once the missing link exists.
 
@@ -807,8 +830,15 @@ under Settings: the requirements are restored.
   ancestors (Lesson 2), e.g. `SW-HK-001`: ↓ Y, ↓ PC.
 
 The table downloads above the trace are in Lesson 18. The CLI writes the
-same trace in its own layout (Lesson 22); `examples/expected/gui_trace.csv`
-holds the expected GUI result for every leaf.
+same trace in its own layout (Lesson 22).
+
+`examples/expected/gui_trace.csv` is the leaf table the automated GUI check
+compares against: one row per leaf in the state at the end of this lesson
+(Lessons 15 and 16 change values and leaves later). Its layout is not the
+trace download's: one column per document, named by label, IDs separated by
+`, ` in any order, then Definition, Applicability and Compliance. Compare a
+row by its RequirementID, or let the check do it:
+`cd gui && .venv/bin/python -m pytest tests/test_examples_gui.py`.
 
 <details><summary>Check: the trace has 44 rows, but the project has many more requirements. Why?</summary>
 
@@ -958,7 +988,7 @@ They are replaced by the new file's entries. Untick the box to add instead.
 | Export | File | Contents |
 |---|---|---|
 | All requirements (CSV, DOORS) | `DEMO_all_requirements.csv` | 18 columns, `;`-separated, active requirements only |
-| All requirements (CSV, csvsimple), per document **csvsimple** | `DEMO_all_requirements.csv`, `DEMO_ASW_requirements.csv` | csvsimple form for LaTeX (`;`, fields in braces); the whole-project file is blocked in this project (below) |
+| All requirements (CSV, csvsimple), per document **csvsimple** | `DEMO_all_requirements.csv`, `DEMO_ASW_requirements.csv` | csvsimple form for LaTeX (`;`; braces only around a field that contains `;`, such as `SW-TM-005`); the whole-project file is blocked in this project (below) |
 | All requirements (LaTeX snippet) | `DEMO.tex` | `\printMRDOverview`, `\printMRD` … macros over `pnptable`, to `\input` into a master document |
 | LaTeX standalone preview | `DEMO_all_requirements.tex` | a complete document; it compiles with `pdflatex` as it is |
 | Per document CSV / LaTeX | `DEMO_INS_requirements.csv`, `INS.tex` | the same, one document |
@@ -1098,8 +1128,10 @@ longer reads are emptied ("Fields emptied"), except those you edited by hand.
 # Part 3 – The command line on the DEMO set
 
 The command line needs no database. It reads files, asks about unknown
-columns in the terminal, and writes files. Activate the core environment and
-stay in the repository root.
+columns in the terminal, and writes files. Use a second terminal: the GUI
+keeps running in the first one (Lesson 26 still needs it). Open it in
+the repository root, activate the core environment
+(`source rm_env/bin/activate`) and stay there.
 
 Answers to the mapping questions are remembered in `.cache/` of the folder you
 run the command from (a hidden folder, ignored by git). A question answered
@@ -1140,13 +1172,17 @@ python requirements_cli.py manage --clear-cache
   (`.csv` or `.xlsx`).
 - Step 3: "Template generated: output/requirements_template.xlsx", an empty
   sheet with the 18 headers.
-- Step 4: "Found 2 file(s) to process". The DET PDF: "Extracted 6
-  requirements". The PSU PDF: "Extracted 0 requirements". The command line
-  reads keyword-line PDFs only; a table PDF needs the GUI's table scheme
-  (case 19, "differs").
+- Step 4: "Found 2 file(s) to process", then in name order: the DET PDF,
+  "Extracted 6 requirements"; the PSU PDF, "Extracted 0 requirements" and
+  "WARNING: L2_PSU_power_requirements.pdf yielded 0 requirements (the command
+  line reads keyword-line PDFs only)". Both are saved ("BATCH COMPLETE: 2/2
+  files processed"). A table PDF needs the GUI's table scheme (case 19,
+  "differs"). DET's normalized file shows the CLI's untrimmed page header and
+  footer in `DET-003`'s ComplianceNotes (case 16).
 
-Without `--type`, `--batch` also takes the spreadsheets and CSV files of the
-folder and asks about their unknown columns.
+Without `--type`, `--batch` also takes the spreadsheets, CSV and
+`.csv_SEMICOLON` files of the folder and asks about their unknown columns. If
+any file fails, the command ends with exit code 1.
 
 <details><summary>Check: you run <code>manage</code> from inside <code>examples/</code> with <code>-o out.csv</code>. Where is the file?</summary>
 
@@ -1255,7 +1291,8 @@ Cases 6 to 12, 20 to 36, 39 to 42, 46, 48 to 52.
 **Steps**
 
 1. Open `examples/output/examples/demo_trace.csv` in a spreadsheet program
-   (separator `;`, UTF-8).
+   (separator `;`, UTF-8). The file has no byte order mark: in Excel use
+   Data > From Text/CSV and choose UTF-8, or `ß`, `≤`, `µ` come out wrong.
 2. Find the rows below by their *RequirementID*.
 3. Compare with `examples/expected/cli_trace.csv`, the expected result, or run
    the automated check:
@@ -1484,10 +1521,11 @@ The refreshed column holds, per requirement:
   INS-0012's parent SW-TM-003 is not loaded here (no ASW), so it is an
   external parent, not a warning.
 
-  It ends with
-  `Column 'ReferenceId' of 'UVIE' refreshed from the trace: …/examples/output/uvie/UVIE_software_requirements_refreshed.csv_SEMICOLON`
-  and `WARNING  1 requirement(s) of 'UVIE' Untraced: R-MON-02/F2`. The trace
-  is `examples/output/uvie/uvie_trace.csv` (25 rows).
+  Its last three lines are
+  `Column 'ReferenceId' of 'UVIE' refreshed from the trace: …/examples/output/uvie/UVIE_software_requirements_refreshed.csv_SEMICOLON`,
+  `WARNING  1 requirement(s) of 'UVIE' Untraced: R-MON-02/F2` and
+  `Generated pipeline config: …/examples/output/uvie/normalized_for_trace/trace_pipeline.generated.cfg`.
+  The trace is `examples/output/uvie/uvie_trace.csv` (25 rows).
 - Step 3, first `diff`: only the `ReferenceId` cells differ:
 
   | Requirement | in | refreshed |
@@ -1533,13 +1571,15 @@ requirements.
 **Steps**
 
 1. Create a new project: *Code* `UVIE`, *Name* `UVIE software`.
-2. Import, each as a new document:
-   - MRD (`L0_MRD_mission_requirements.xlsx`), level `0`;
-   - INS revision B (`L1_INS_instrument_requirements_revB.xlsx`), level `1`,
-     `rationale` → **Remarks**;
-   - DPU (`L2_DPU_subsystem_requirements.csv`), level `2`;
+2. Import, each as a new document (**Import file**, as in Lessons 4 to 8):
+   - `examples/documents/L0_MRD_mission_requirements.xlsx`, *Label* `MRD`,
+     *Hierarchy level* `0`;
+   - `examples/documents/L1_INS_instrument_requirements_revB.xlsx`, *Label*
+     `INS`, *Hierarchy level* `1`, *Revision* `B`; `rationale` → **Remarks**;
+   - `examples/documents/L2_DPU_subsystem_requirements.csv`, *Label* `DPU`,
+     *Hierarchy level* `2`;
    - `examples/uvie/UVIE_software_requirements.csv_SEMICOLON`, *Label* `UVIE`,
-     level `3`, **Advanced** → *RequirementID template*
+     *Hierarchy level* `3`, **Advanced** → *RequirementID template*
      `R-{Cat}-{N}/{Type}{Ver}`; `cat` and `n` → **skip**. `ReferenceId` maps
      to ParentID by itself.
 3. **Resolve**: read it.
@@ -1582,6 +1622,12 @@ requirements.
   | `INS-0004` | Y / PC | Y / C |
   | `1002`, `1004` | empty | Y / PC |
 
+  Some ↑ values carry a `+1`, for example `↑ Y +1` and `↑ PC +1` on
+  `INS-0002` (also `INS-0003`, `1002`, `1006`): one requirement deeper than
+  the Direct Links of that row contributes to the value (hold the mouse over
+  it). Expand the Direct Links to see the children; the `+1` is an
+  implementer further down.
+
 - Step 7: with rollup, the INS CSV writes `INS-0002` as `PC` and `INS-0004`
   as `C`; without, as entered (`C`, `PC`). A requirement nothing implements
   (`INS-0005`) keeps its own values either way. This CSV, per customer
@@ -1616,7 +1662,7 @@ Every message below was seen while writing this course.
 | Symptom | Cause | What to do |
 |---|---|---|
 | `ModuleNotFoundError: No module named 'pandas'` (CLI) | core environment not active | `source rm_env/bin/activate` |
-| `ModuleNotFoundError: No module named 'fastapi'` | GUI started or tested with the core environment | use `gui/.venv/bin/python` |
+| `ModuleNotFoundError: No module named 'uvicorn'` (starting the GUI) or `No module named 'fastapi'` (running the GUI tests) | GUI started or tested with the core environment | use `gui/.venv/bin/python` |
 | `… was merged into the single command line: run python requirements_cli.py …` | old script name | use `requirements_cli.py` with the command it names |
 | `Unknown command 'x'. Choose one of: manage, trace, pipeline, matrix.` | typo in the command | as it says |
 | CLI stops at `Enter target column name/number for 'x' (or 'skip' to ignore):` | a column without alias | type a column name, its number, or `skip` |
@@ -1791,7 +1837,7 @@ and what you saw. A new case for `examples/` is the best report.
 | Inherited value (↓) | GUI: what the ancestors say (worst Compliance, all Applicability values). |
 | Leaf | A requirement nothing derives from; one trace row each. |
 | Leaf ancestors | Of a requirement's ancestors, those none of whose children is also one; the reference fill's "nearest parents". |
-| Lost parent | A parent that is deleted or withdrawn, with nothing traced in its place. |
+| Lost parent | A parent that is deleted or withdrawn, with nothing traced in its place. The GUI's tables show the yellow badge `orphaned` on a requirement whose every upward path ends at one. |
 | Normalize | Turn a file into the 18-column schema. |
 | Output settings | GUI: rollup on/off, vocabulary and replacements for all exports. |
 | ParentID | The IDs a requirement derives from. |
