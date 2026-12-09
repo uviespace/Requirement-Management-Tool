@@ -44,7 +44,7 @@
       <div class="card border-warning mb-2">
         <div class="card-header mono">{{ key }}</div>
         <table class="table table-sm mb-0 review-table">
-          <thead><tr><th>Field</th><th>Now</th><th>In the file</th><th>Choice</th></tr></thead>
+          <thead><tr><th class="review-field">Field</th><th>Now</th><th>In the file</th><th class="review-choice">Choice</th></tr></thead>
           <tbody>
             {% for item in items %}
             <tr data-conflict class="{{ 'table-danger' if item.decision_name in undecided else 'table-warning' }}">
@@ -81,7 +81,7 @@
       <p class="small text-muted mb-1">A ticked change is applied. An unticked one keeps the current state, and the
         next update that brings the same value keeps it too; a new requirement left unticked is not created.</p>
       <table class="table table-sm review-table">
-        <thead><tr><th>Apply</th><th>Requirement</th><th>Field</th><th>Now</th><th>In the file</th></tr></thead>
+        <thead><tr><th class="review-narrow">Apply</th><th class="review-key">Requirement</th><th class="review-field">Field</th><th>Now</th><th>In the file</th></tr></thead>
         {% for key, items in plan.changes|groupby('req_key') %}
         <tbody>
           {% for item in items %}
@@ -103,7 +103,7 @@
       <details class="mt-3">
         <summary>{{ plan.kept|length }} value(s) kept by an earlier decision</summary>
         <table class="table table-sm review-table mt-2">
-          <thead><tr><th>Requirement</th><th>Field</th><th>Kept</th><th>The file's value, rejected before</th></tr></thead>
+          <thead><tr><th class="review-key">Requirement</th><th class="review-field">Field</th><th>Kept</th><th>The file's value, rejected before</th></tr></thead>
           <tbody>
             {% for item in plan.kept %}
             <tr><td class="mono">{{ item.req_key }}</td><td>{{ item.field }}</td><td>{{ shown(item.old) }}</td><td>{{ shown(item.new) }}</td></tr>
