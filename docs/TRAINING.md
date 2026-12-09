@@ -1554,6 +1554,7 @@ Every message below was seen while writing this course.
 | `… has several sheets ['Reqs', 'Cover']; name the one to load as 'path :: sheet' in the config.` (`trace`) | same, `trace` does not ask | `:: Sheet` in the cfg |
 | `Sheet 'X' not found in … Available sheets: [...]` | typo in `:: sheet` | use a name from the list |
 | `pandas.errors.ParserError: Error tokenizing data. C error: Expected 3 fields in line 3, saw 4` (CLI, after a traceback) or `Import failed: Error tokenizing data…` (GUI) | a CSV line has more fields than the header, e.g. an unquoted `;` in a text | fix that line: quote the field (`"a; b"`), or brace it in a `.csv_SEMICOLON`; the read stops rather than dropping the line |
+| `trace`: WARNING `'…' missing critical columns: ['RequirementID', 'ParentID'] — skipping`, or ERROR `Failed to load source 'FEE': 'charmap' codec can't decode …` | `trace` run on a cfg of raw documents; it does not normalize | `pipeline -c` on that cfg, or `trace -c` on the generated cfg (Lesson 23) |
 | CLI: `Extracted 0 requirements` for a PDF | a table PDF; the CLI reads keyword-line PDFs only | import it in the GUI with the **Table** scheme |
 | GUI preview: `Nothing extracted yet — check the page range, trim and scheme above.` | wrong scheme, trims too large, pages dropped | Lesson 7 |
 | WARNING `PDF block 'ID : X' ends without the end label 'Y'; kept, ended by the next 'ID' label…` | end label wrong or missing in the PDF | check *Block ends at label*; the block is kept |
