@@ -63,24 +63,37 @@ A typical session:
   that put each field on its own labelled line. A live preview shows what the
   current settings extract.
 - **Re-import** of a new revision diffs the file field by field against the
-  database. Changed fields are versioned, and requirements that vanished are
-  marked deleted, never dropped. Rows the source itself marks as deleted
-  (Title, Definition or Notes starting with "[DELETED]" or "deleted") are
-  treated the same way. An update that would mark more than half of a
-  document's active requirements deleted (a wrong file, sheet or ID column
-  looks like that) stops and asks before it changes anything. Only the columns
-  the file carries are written; a field the file has no column for keeps its
-  stored value. The exception is a field the previous import filled from its
-  file and this one does not (a new revision drops the column, an update
-  leaves it on *skip*, or a re-map moved it): its values are emptied,
-  versioned and counted in the import summary, except where it was edited by
-  hand since, which stays and is listed. The import form and the update's
-  mapping screen say so before the import runs. The document mirrors its
-  file: to keep such a field, map a column to it.
+  database. Requirements that vanished are marked deleted, never dropped. Rows
+  the source itself marks as deleted (Title, Definition or Notes starting with
+  "[DELETED]" or "deleted") are treated the same way. Only the columns the file
+  carries are compared; a field the file has no column for keeps its stored
+  value.
+- **Review page**: every update of an existing document shows what it would
+  change before anything is written. Who owns a field is read from the change
+  log: a field last written by an import (or never changed) belongs to the
+  file, one edited by hand or decided on a review page to the user.
+  *Conflicts* come first, highlighted, each with a choice and no default:
+  a field you own that the file changes (keep current / take the file's), a
+  field the previous import filled and this one no longer does (keep /
+  empty), a requirement you touched that the file deletes (keep active / mark
+  deleted) or one you deleted that it restores (keep deleted / restore), and
+  an ID another document owns (skip / move here; also for a new document,
+  which otherwise is created at once). Below them the *plain changes*, ticked:
+  file-owned fields, new requirements, deletions and restores of untouched
+  ones. **Apply** stays disabled until every conflict has a choice. Keeping a
+  value over the file's, or unticking a change, writes a `review` entry to the
+  change log with the rejected value: the same value in a later file is kept
+  without asking ("kept by an earlier decision"), a different one is a conflict
+  again. Only the moved-ID question is asked on every import. When more than
+  half of the active requirements would be deleted (a wrong file, sheet or ID
+  column looks like that) the page opens with a warning. The server plans the
+  update again on **Apply**; a conflict without a choice (the document changed
+  meanwhile) shows the page again and writes nothing.
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.
-  The field the column used to fill is emptied (see Re-import).
+  The field the column used to fill becomes a conflict on the review page:
+  keep it or empty it.
 - **Reference column**: a document's Settings also download the stored file
   in its own format (xlsx, csv, `.csv_SEMICOLON`) with one column, by default
   the one mapped to ParentID, rewritten from the current trace: each
@@ -90,9 +103,8 @@ A typical session:
   `../examples/uvie/README.md` for UVIE's workflow.
 - The **import summary** reports what happened: created, updated and deleted
   rows, resolved and unresolved parent references, duplicate IDs, tidied
-  values, manual edits the file overwrote, fields emptied because the mapping
-  no longer fills them ("Fields emptied") and hand-edited ones kept instead
-  ("manual edits kept").
+  values, and what was decided on the review page (kept, taken from file,
+  emptied, kept active, moved, skipped, and the unticked changes).
 
 ### Requirement tables
 
