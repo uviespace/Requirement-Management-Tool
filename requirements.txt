@@ -1,7 +1,7 @@
 # Requirements Management Tool - what the core imports
 
 pandas>=2.2.0,<3.0.0      # every table: Excel/CSV reading and writing
-openpyxl>=3.1.0,<4.0.0    # the .xlsx engine pandas reads and writes with
+openpyxl>=3.1.0,<4.0.0    # the .xlsx engine pandas reads and writes with; also imported directly: reference fill
 PyMuPDF>=1.24.0,<2.0.0    # PDF reading (imported as fitz)
 
 # Tests (tests/)

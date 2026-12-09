@@ -1,10 +1,11 @@
 """The reference fill: a source file written back with one column refreshed
 from the trace.
 
-A team that keeps its own requirements in a file (UVIE: a ``.csv_SEMICOLON``
-typeset by LaTeX) names each requirement's parents in a reference column. After
-a trace, that column is rewritten in the file's own format with what the trace
-found, one rule for CLI and GUI (``reference_cell``):
+A team that keeps its own requirements in a file of its own (for instance a
+``.csv_SEMICOLON`` typeset by LaTeX, its IDs built by an ID template) names
+each requirement's parents in a reference column. After a trace, that column
+is rewritten in the file's own format with what the trace found, one rule for
+CLI and GUI (``reference_cell``):
 
 - the requirement's nearest traced parents, its "leaf ancestors": of all its
   ancestors, those none of whose children is also one of its ancestors, so a
