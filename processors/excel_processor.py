@@ -179,14 +179,23 @@ class ExcelProcessor(BaseProcessor):
         cached_choices = self.cache.get_choices(str(input_path)) if self.cache else {}
         cached_mappings = cached_choices.get('column_mappings', {})
         
-        # First pass: automatic mapping. The first column to claim a target
-        # keeps it; a later one with the same alias target is asked about like
-        # an unmapped column instead of silently overwriting the first.
+        # First pass: automatic mapping. Of several columns with one alias
+        # target, the one named after it keeps it ("Compliance", not
+        # "Status"), else the first, as the GUI's mapping screen preselects;
+        # the others are asked about like unmapped columns instead of
+        # silently overwriting it.
+        by_target = {}
+        for src_col in df.columns:
+            by_target.setdefault(COLUMN_MAPPING.get(src_col), []).append(src_col)
+        keeper = {
+            tgt: next((src for src in srcs if src.replace(" ", "").replace("_", "") == tgt.lower()), srcs[0])
+            for tgt, srcs in by_target.items() if tgt
+        }
         for src_col in df.columns:
             tgt_col = COLUMN_MAPPING.get(src_col)
-            if tgt_col in assigned_targets:
+            if tgt_col and keeper[tgt_col] != src_col:
                 print(f"Column '{src_col}' would also map to '{tgt_col}', "
-                      f"already taken by '{assigned_targets[tgt_col]}'")
+                      f"taken by '{keeper[tgt_col]}'")
                 unmapped_columns.append(src_col)
             elif tgt_col:
                 print(f"Mapping column '{src_col}' to '{tgt_col}'")

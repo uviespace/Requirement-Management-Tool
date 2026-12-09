@@ -123,7 +123,10 @@ def trace_matrix(trace: TraceResult, traced: dict, output: OutputValues = AS_STO
     "↓" columns are the traced values the page prints in grey, as it prints them.
     """
     header = ["External"]
-    header += [f"Level {i} ({doc.label})" for i, doc in enumerate(trace.documents)]
+    header += [
+        f"Level {'—' if doc.hierarchy_level is None else doc.hierarchy_level} ({doc.label})"
+        for doc in trace.documents
+    ]
     header += [
         "Leaf Document",
         "RequirementID",

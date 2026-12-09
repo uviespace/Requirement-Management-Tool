@@ -30,11 +30,13 @@
             <div class="form-text">
               Updating an existing document diffs against its current requirements:
               changed fields are versioned in the change log, vanished requirements are marked deleted.
+              A field the earlier import filled and the chosen mapping no longer fills is emptied (a column
+              the new file drops, or one set to skip), except where it was edited by hand.
             </div>
           </div>
 
           <fieldset class="border rounded p-3 mb-3">
-            <legend class="fs-6 text-muted">New document properties <span class="small">(ignored when updating)</span></legend>
+            <legend class="fs-6 text-muted">New document properties <span class="small">(an update takes only the Revision, when filled in)</span></legend>
             <div class="mb-2">
               <input class="form-control" name="label" placeholder="Label (defaults to file name)">
             </div>

@@ -9,6 +9,10 @@ database and a web interface on top: per-project requirements, a document
 hierarchy, flowdown tracing, compliance annotation, change history and
 CSV/LaTeX export.
 
+**New here?** [../docs/TRAINING.md](../docs/TRAINING.md) is a training course:
+Part 2 walks through every page of the GUI on the example data, Part 4 the
+UVIE workflow. This README is the reference.
+
 ## Quick start
 
 Run everything from this `gui/` folder.
@@ -20,7 +24,9 @@ python3 -m venv .venv
 .venv/bin/python run.py --reload   # development: restart on code changes
 ```
 
-`run.py` also takes `--host` and `--port`.
+`run.py` also takes `--host` and `--port`. For a separate data folder (for
+example to follow the training course without touching your projects):
+`RM_SPRINT_DATA_DIR=data/training .venv/bin/python run.py`.
 
 A typical session:
 
@@ -38,10 +44,17 @@ A typical session:
 
 - **Formats**: xlsx / xls / xlsm, csv, pdf. A `.csv` file may be separated by
   `;`, `,` or tabs, in UTF-8 or cp1252. A `.csv_SEMICOLON` file is read with
-  brace-delimited fields, the format LaTeX's `csvsimple` reads.
+  brace-delimited fields, the format LaTeX's `csvsimple` reads. A CSV line
+  with more fields than the header stops the import with an error naming the
+  line.
 - **Sheet and column mapping** happen in the browser. Columns RM recognises
   are mapped automatically, so the form only asks about the rest. The choices
-  are passed to RM, which then runs without prompting.
+  are passed to RM, which then runs without prompting. When several columns
+  want the same field, the form says so and preselects the column named after
+  the field; the others start on *skip*. On an update the form starts from the
+  document's stored mapping, the one its last import applied: a column the
+  stored mapping sends somewhere other than its automatic field (a re-map) is
+  listed under *Columns to map* with its stored target.
 - **ID template**: the RequirementID can be built from several source columns,
   e.g. `REQ-{Area}-{Number}`.
 - **PDF**: a setup step comes before the column mapping. You drop pages (title
@@ -53,10 +66,21 @@ A typical session:
   database. Changed fields are versioned, and requirements that vanished are
   marked deleted, never dropped. Rows the source itself marks as deleted
   (Title, Definition or Notes starting with "[DELETED]" or "deleted") are
-  treated the same way.
+  treated the same way. An update that would mark more than half of a
+  document's active requirements deleted (a wrong file, sheet or ID column
+  looks like that) stops and asks before it changes anything. Only the columns
+  the file carries are written; a field the file has no column for keeps its
+  stored value. The exception is a field the previous import filled from its
+  file and this one does not (a new revision drops the column, an update
+  leaves it on *skip*, or a re-map moved it): its values are emptied,
+  versioned and counted in the import summary, except where it was edited by
+  hand since, which stays and is listed. The import form and the update's
+  mapping screen say so before the import runs. The document mirrors its
+  file: to keep such a field, map a column to it.
 - **Remap**: the sheet, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.
+  The field the column used to fill is emptied (see Re-import).
 - **Reference column**: a document's Settings also download the stored file
   in its own format (xlsx, csv, `.csv_SEMICOLON`) with one column, by default
   the one mapped to ParentID, rewritten from the current trace: each
@@ -66,7 +90,9 @@ A typical session:
   `../examples/uvie/README.md` for UVIE's workflow.
 - The **import summary** reports what happened: created, updated and deleted
   rows, resolved and unresolved parent references, duplicate IDs, tidied
-  values, and manual edits the file overwrote.
+  values, manual edits the file overwrote, fields emptied because the mapping
+  no longer fills them ("Fields emptied") and hand-edited ones kept instead
+  ("manual edits kept").
 
 ### Requirement tables
 
@@ -77,7 +103,9 @@ A typical session:
   per-project preference kept in the browser.
 - Applicability, Compliance, Compliance Notes, Definition and Notes are edited
   **inline**; every field is available on the edit form. New requirements can be created in any
-  document, which is how internal documents are filled.
+  document, which is how internal documents are filled; the change log records
+  their fields as created. Two saves of the same requirement from different
+  pages: the second is refused ("saved elsewhere since"), nothing is lost.
 - Parent and child IDs expand in place to show the linked requirements.
 - **Consistency rule**: a requirement whose Applicability is `N` gets
   Compliance `-`. The rule is applied on every write, including imports.
@@ -113,9 +141,13 @@ stops at them.
 ### Flowdown trace
 
 Parent references are resolved into links across the document hierarchy. The
-trace view shows one row per leaf requirement with its ancestry grouped by
-hierarchy level. Parents that do not resolve within the project appear as
-external. Deleted requirements stay in the trace, marked.
+trace view shows one row per leaf requirement with its ancestors in one column
+per document (headed `L<n> · <label>`: n is the document's hierarchy level;
+documents sorted by level, then by creation). The leaf itself is shown in bold
+in its own document's column, above its ancestors in that document; the
+download (`Level <n> (<label>)`) lists the same ancestors.
+Parents that do not resolve within the project appear as external. Deleted
+requirements stay in the trace, struck through.
 
 ### Resolve
 
@@ -158,12 +190,21 @@ value, new value, source, timestamp and an optional note.
 ### Export
 
 - **CSV** in the 18-column schema, per document or for the whole project. The
-  default is semicolon-separated with standard quoting; `?profile=csvsimple`
-  writes brace-delimited fields for LaTeX's `csvsimple`.
+  default is semicolon-separated with standard quoting; the csvsimple buttons
+  (`?profile=csvsimple`) write brace-delimited fields for LaTeX's `csvsimple`.
 - **LaTeX**: by default a snippet of `\print…` macros to `\input` into a master
   document that provides the `pnptable` environment. `?standalone=1` gives a
-  self-contained document that compiles on its own.
-- **Flowdown trace** as CSV.
+  self-contained document that compiles on its own: it loads `inputenc` and
+  writes symbols such as `Ω` as math commands. CSV and XLSX keep every
+  character as it is; a LaTeX document reading such a CSV through `csvsimple`
+  needs `inputenc` and `newunicodechar` for characters its font lacks.
+- **Table downloads**: every table a page shows (document tables, Overview,
+  flowdown trace, each Resolve list, Superseded, glossary, change log) as CSV
+  or XLSX under `/projects/<slug>/export/table/<name>.csv|.xlsx`, with the
+  page's filter, search and sort. Values are written as the page shows them,
+  traced ↑/↓ values included. CSVs start with a byte order mark for Excel and
+  write cells as they are (a cell starting with `=` may be read as a formula;
+  use the XLSX).
 - **Output settings** per project: write Applicability and Compliance as
   entered or rolled up (the ↑ value), in `Y`/`N` or `A`/`NA` vocabulary or as
   stored, with your own replacements on top.
@@ -178,11 +219,11 @@ Environment variables:
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `RM_SPRINT_RM_PATH` | `..` (repository root) | Location of the RM library |
-| `RM_SPRINT_DATA_DIR` | `./data` | SQLite database, uploads, RM cache |
-| `RM_SPRINT_DB_URL` | `sqlite:///data/rm_sprint.sqlite3` | Any SQLAlchemy URL, e.g. MariaDB |
+| `RM_SPRINT_DATA_DIR` | `gui/data` | SQLite database, uploads, RM cache; a relative path is relative to the current folder |
+| `RM_SPRINT_DB_URL` | `sqlite:///<data dir>/rm_sprint.sqlite3` | Any SQLAlchemy URL, e.g. MariaDB |
 
-`data/` holds the database and every uploaded document. It is gitignored;
-delete it to reset everything.
+The data folder holds the database and every uploaded document. `gui/data/` is
+gitignored; delete it (with the GUI stopped) to reset everything.
 
 ## Tests
 
@@ -203,7 +244,8 @@ delete it to reset everything.
 gui/
 ├── run.py                   # launcher (uvicorn)
 ├── rm_sprint/
-│   ├── main.py              # FastAPI app, routers, static files
+│   ├── main.py              # FastAPI app, routers, static files, same-origin check on form posts
+│   ├── web.py               # shared page helpers: templates, redirects with messages, project lookup
 │   ├── config.py            # settings from environment variables
 │   ├── rm_bridge.py         # imports RM as a library (incl. its PDF reader); turns RM's CLI prompts into errors
 │   ├── database.py          # SQLAlchemy engine and session
@@ -218,6 +260,7 @@ gui/
 │   │   ├── importer.py      # upload → inspect → RM processor → database sync with diffing
 │   │   ├── tracing.py       # flowdown trace, traced values, review lists for Resolve
 │   │   ├── requirements_table.py  # a document's requirements table: columns and rows (page and download)
+│   │   ├── table_exports.py # every page table as a CSV / XLSX download
 │   │   ├── vocabulary.py    # rollup rule and output vocabulary
 │   │   ├── rules.py         # consistency rules applied on every write
 │   │   ├── supersession.py  # superseded documents and lost parent references
@@ -266,6 +309,16 @@ SPRINT's navigation.
   requirement of the document; trace links and annotations do not follow.
 - There are no user accounts or permissions. Run it locally or behind
   something that provides them.
+- Form posts are refused ("Cross-site request refused", 403) when their
+  Origin or Referer names another address than the Host header. A reverse
+  proxy that rewrites Host must be configured to keep it.
+- A document imported from a PDF cannot be re-mapped; import it again.
+- The successor candidates for lost parent references ("same text",
+  "similar text") are a heuristic; read both texts before relying on them.
+- Resolve takes several seconds on very large projects.
+- The reference-column download of a plain `.csv` keeps every value but not
+  necessarily the original quoting (value-exact, not byte-exact);
+  `.csv_SEMICOLON` and `.xlsx` keep everything but the refreshed column.
 
 ## License
 

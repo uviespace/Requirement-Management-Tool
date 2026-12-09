@@ -2,7 +2,7 @@
 
 pandas>=2.2.0,<3.0.0      # every table: Excel/CSV reading and writing
 openpyxl>=3.1.0,<4.0.0    # the .xlsx engine pandas reads and writes with; also imported directly: reference fill
-PyMuPDF>=1.24.0,<2.0.0    # PDF reading (imported as fitz)
+PyMuPDF>=1.24.3,<2.0.0    # PDF reading (imported as pymupdf, which 1.24.3 introduced)
 
 # Tests (tests/)
 pytest>=8.0

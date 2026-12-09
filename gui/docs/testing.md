@@ -8,8 +8,8 @@ A crash course, then the reasoning behind how this suite is built.
 pip install -r requirements-dev.txt
 playwright install chromium      # once, for the browser layer
 
-pytest                           # the fast suite: ~80 tests, about a second
-pytest -m browser                # the browser layer: ~10 tests, about 20 seconds
+pytest                           # the fast suite, a few seconds
+pytest -m browser                # the browser layer, under a minute
 pytest -m ""                     # everything
 ```
 
@@ -124,14 +124,14 @@ That is close to all of it.
 Tests are grouped by what they need to run, because that determines what they
 cost and what they can catch.
 
-| file                 | needs              | count | speed   | catches                                   |
-| -------------------- | ------------------ | ----- | ------- | ----------------------------------------- |
-| `test_values.py`   | nothing            | 37    | ~0.04 s | wrong logic in a single function          |
-| `test_rules.py`    | a database         | 6     | ~0.1 s  | wrong writes, missing change records      |
-| `test_tracing.py`  | a database         | 8     | ~0.1 s  | wrong aggregation across the flowdown     |
-| `test_routes.py`   | database + app     | 20    | ~0.9 s  | routing, form parsing, template structure |
-| `test_importer.py` | + RM + a real file | 10    | ~0.5 s  | mapping, cleaning, idempotence            |
-| `test_browser.py`  | + Chromium         | 10    | ~19 s   | layout, CSS, JavaScript                   |
+| file               | needs              | catches                                   |
+| ------------------ | ------------------ | ----------------------------------------- |
+| `test_values.py`   | nothing            | wrong logic in a single function          |
+| `test_rules.py`    | a database         | wrong writes, missing change records      |
+| `test_tracing.py`  | a database         | wrong aggregation across the flowdown     |
+| `test_routes.py`   | database + app     | routing, form parsing, template structure |
+| `test_importer.py` | + RM + a real file | mapping, cleaning, idempotence            |
+| `test_browser.py`  | + Chromium         | layout, CSS, JavaScript                   |
 
 The shape is deliberate: **most tests at the bottom, few at the top.** A bug
 caught in `test_values.py` names one function. The same bug caught in the

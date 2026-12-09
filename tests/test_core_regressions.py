@@ -695,3 +695,63 @@ def test_5_prose_only_cell_says_nothing_is_traced(caplog):
         _tracer({"L1": [("R-1", "See operations concept")]}).trace()
     [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
     assert "nothing is traced" in record.getMessage()
+
+
+# ── Task 7b ──────────────────────────────────────────────────────────────────
+
+def test_7b_9_a_column_named_after_the_field_wins_a_collision(tmp_path, monkeypatch):
+    """CLI and GUI agree: of two columns for one field the one named after it
+    fills it (else the first); the CLI gave it to the first and asked about
+    the other."""
+    src = _csv(tmp_path / "col.csv", "Status;Compliance;ID;Object ID;Text\nC;NC;C-1;OBJ-1;The first.\n")
+    asked = []
+    monkeypatch.setattr("processors.excel_processor.debug_input", lambda p: asked.append(p) or "skip")
+    [req] = ExcelProcessor(cache=None).extract_requirements(src)
+    assert (req.compliance, req.requirement_id) == ("NC", "C-1")
+    assert len(asked) == 2 and "'status'" in asked[0] and "'object id'" in asked[1]
+
+
+MALFORMED = "Req ID,Text,Parent\nA-1,first,\nA-2,second,x,extra\n"
+
+
+def test_7b_8_a_malformed_csv_line_is_a_one_line_error(tmp_path, capsys):
+    """manage ended in a pandas traceback (ParserError ... line 3)."""
+    import requirements_cli
+
+    src = _csv(tmp_path / "bad.csv", MALFORMED)
+    assert requirements_cli.main(["manage", str(src), "-o", str(tmp_path / "out.csv")]) == 1
+    [error] = [line for line in capsys.readouterr().out.splitlines() if "rror" in line]
+    assert "bad.csv" in error and "line 3" in error
+
+
+def test_7b_8_the_pipeline_stops_on_a_malformed_csv_without_a_traceback(tmp_path, caplog):
+    import requirements_cli
+
+    _csv(tmp_path / "bad.csv", MALFORMED)
+    cfg = _csv(tmp_path / "t.cfg", "[general]\noutput_dir = out\n[sources]\nBAD = bad.csv\n"
+                                   "[hierarchy]\norder = BAD\n[export]\nancestry_xlsx = t.csv\n")
+    with caplog.at_level(logging.ERROR):
+        assert requirements_cli.main(["pipeline", "-c", str(cfg)]) == 1
+    assert any("BAD" in r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
+
+
+def test_7b_12_trace_on_a_raw_document_says_to_run_the_pipeline(tmp_path, caplog):
+    """A raw file lacks the critical columns, a PDF cannot be read at all: both
+    are what `pipeline` normalizes first."""
+    raw = _csv(tmp_path / "raw.csv", "Req ID;Text\nA-1;first\n")
+    with caplog.at_level(logging.WARNING):
+        assert load_requirements(str(raw), None, "RAW") == []
+    assert "pipeline" in caplog.text
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4 not read")
+    with pytest.raises(ValueError, match="pipeline"):
+        load_requirements(str(pdf), None, "PDF")
+
+
+def test_7b_11_the_pdf_reader_imports_pymupdf_not_the_deprecated_fitz():
+    """PyMuPDF 1.28 prints a deprecation warning on `import fitz`; the alias
+    will go."""
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([sys.executable, "-c", "import sys, processors.pdf_extract; print('fitz' in sys.modules)"],
+                         cwd=root, capture_output=True, text=True)
+    assert run.stdout.strip() == "False" and "fitz" not in run.stderr

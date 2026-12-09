@@ -93,6 +93,9 @@ def has_special_chars(value: str) -> bool:
     return bool(_SPECIAL_CHARS.search(value or ""))
 
 
+_RUN_PIPELINE = "run `requirements_cli.py pipeline -c <cfg>`, which normalizes the sources first"
+
+
 def load_requirements(
     filepath: str,
     sheet: Optional[str],
@@ -117,6 +120,8 @@ def load_requirements(
         raise FileNotFoundError(f"Source file not found: {filepath}")
 
     log.info("Loading '%s' from %s (sheet: %s)", label, filepath, sheet or "-")
+    if path.suffix.lower() == ".pdf":
+        raise ValueError(f"{path.name} is a PDF; trace reads normalized files: {_RUN_PIPELINE}")
 
     is_excel = path.suffix.lower() in EXCEL_EXTS
     if is_excel:
@@ -156,7 +161,8 @@ def _entries_from_df(df: pd.DataFrame, label: str, source_name: str) -> List[Dic
     """Shared: validate, normalise and convert a DataFrame to requirement dicts."""
     missing = [col for col in ("RequirementID", "ParentID") if col not in df.columns]
     if missing:
-        log.warning("'%s' missing critical columns: %s — skipping", source_name, missing)
+        log.warning("'%s' missing critical columns: %s — skipping (a raw document? %s)",
+                    source_name, missing, _RUN_PIPELINE)
         return []
 
     # Ensure all 18 schema columns exist

@@ -109,7 +109,8 @@
           <div class="alert alert-warning py-2 small mb-3">
             Re-running the import updates <strong>{{ req_count }}</strong> existing requirement(s) in
             <strong>{{ remap_document.label }}</strong> from the file. Field changes are recorded in the change log,
-            and manual edits the file overwrites are reported afterwards.
+            and manual edits the file overwrites are reported afterwards. A field the new mapping no longer
+            fills from the file is emptied, unless it was edited by hand.
             <br>
             Changing which column becomes <span class="mono">RequirementID</span> (or the ID template) renames every
             requirement instead: the current {{ req_count }} are marked deleted and new ones created, and their trace
@@ -137,7 +138,7 @@
           <table class="table table-sm w-auto">
             <tbody>
               {% for src in inspection.unmapped %}
-              {% set chosen = inspection.defaults.get(src, 'skip') %}
+              {% set chosen = (saved_mapping or {}).get(src) or inspection.defaults.get(src, 'skip') %}
               <tr>
                 <td class="mono pe-3">
                   {{ src }}
@@ -161,6 +162,13 @@
           </table>
           {% elif inspection.auto_mapping %}
           <p class="text-success">All columns mapped automatically.</p>
+          {% endif %}
+          {% if meta.doc_mode != 'new' %}
+          <div class="alert alert-info py-2 small mb-0">
+            This updates an existing document. A field its earlier import filled and this mapping
+            no longer fills from the file is emptied (a column the new file drops, or one set to skip),
+            unless it was edited by hand. The import summary lists both.
+          </div>
           {% endif %}
           {% endif %}{# remap_document #}
           {% endif %}{# no columns #}

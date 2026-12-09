@@ -164,21 +164,28 @@ def _auto_target(lib, column: str) -> str:
     return exact.get(_squashed(column)) or lib.COLUMN_MAPPING.get(column, "")
 
 
-def recipe_column(document: Document, target: str) -> str:
-    """The header of the stored file's column that the document's import
-    recipe sends to ``target`` (an RM column), by the import's own rule: the
-    stored mapping, else RM's automatic one. "" if none or unreadable."""
+def _recipe(document: Document) -> dict:
+    """The stored file's headers and the RM column the document's import recipe
+    sends each to, by the import's own rule: the stored mapping, else RM's
+    automatic one ("skip" or "" for none). Empty if nothing is stored or the
+    file is unreadable."""
+    lib, mapping = rm(), document.mapping_dict()
     try:
         path = validate_stored_path(document.stored_path)
-        headers = rm().read_table(path, document.sheet_name or None, nrows=0).columns
+        if detect_kind(path) == "pdf":  # raw column names, as inspect_pdf names them
+            columns = lib.pdf_extract.extract(path, json.loads(document.pdf_settings or "{}"))[0]
+            return {c: mapping.get(c) or _auto_target(lib, c) for c in columns}
+        headers = lib.read_table(path, document.sheet_name or None, nrows=0).columns
     except (ValueError, OSError):
-        return ""
-    lib, mapping = rm(), document.mapping_dict()
-    for header in headers:
-        column = str(header).strip().lower().replace('"', "")  # as inspect_file names it
-        if (mapping.get(column) or _auto_target(lib, column)) == target:
-            return str(header)
-    return ""
+        return {}
+    standard = {str(h): str(h).strip().lower().replace('"', "") for h in headers}  # as inspect_file names them
+    return {h: mapping.get(c) or _auto_target(lib, c) for h, c in standard.items()}
+
+
+def recipe_column(document: Document, target: str) -> str:
+    """The header of the stored file's column that the document's import
+    recipe sends to ``target`` (an RM column). "" if none or unreadable."""
+    return next((h for h, t in _recipe(document).items() if t == target), "")
 
 
 def _squashed(column: str) -> str:
@@ -325,6 +332,8 @@ class ImportSummary:
     links_ignored: int = 0  # ParentID content that is not an identifier at all
     cleaned_values: list = field(default_factory=list)  # (req_key, column, raw) subsystem lists flattened
     overwritten_edits: list = field(default_factory=list)  # (req_key, column, manual, imported)
+    emptied: list = field(default_factory=list)  # (req_key, column, old): the mapping no longer fills it
+    kept_edits: list = field(default_factory=list)  # (req_key, column, manual): same, but edited by hand
     applicability_forced: list = field(default_factory=list)  # req_keys whose Compliance became "-"
     links_same_level: int = 0  # parent references that resolve to a sibling, not an ancestor
     deleted_in_source: int = 0  # rows the file itself marks deleted (see is_marked_deleted)
@@ -363,6 +372,9 @@ def run_import(
     confirm_removals: bool = False,
 ) -> ImportSummary:
     kind = detect_kind(path)
+    # What the recipe that produced the stored rows filled from its file; read
+    # before this import replaces the recipe (see "dropped" below).
+    previously_carried = {t for t in _recipe(document).values() if t and t != "skip"}
 
     if kind == "pdf":
         # The core's PDF reader with the scheme, crop and labels chosen on
@@ -378,11 +390,9 @@ def run_import(
         # choose, so an auto-mapped column (shown as a read-only badge) has to
         # be re-derived here or it silently contributes nothing.
         chosen = column_mappings or {}
-        mapping = {}
-        for column in columns:
-            target = chosen.get(column) or _auto_target(lib, column)
-            if target and target != "skip":
-                mapping[column] = target
+        applied = {c: chosen.get(c) or _auto_target(lib, c) for c in columns}
+        applied = {c: t for c, t in applied.items() if t}
+        mapping = {c: t for c, t in applied.items() if t != "skip"}
 
         _refuse_collisions(mapping)
         rows = [
@@ -418,6 +428,7 @@ def run_import(
             df = processor.requirements_to_dataframe(requirements)
             df = processor.normalize_dataframe(df)
         rows = df.to_dict(orient="records")
+        applied = overrides
         carried = set(overrides.values()) - {"skip"}
     # The RM columns this file actually supplies. RM hands back all eighteen
     # whatever the file held, so a column the file never had arrives as blanks —
@@ -426,6 +437,10 @@ def run_import(
     # so every re-import would wipe the verdicts recorded for it). A column the
     # file does not carry makes no claim about the requirement, and is left alone.
     carried.add("RequirementID")
+    # A column the previous recipe filled from its file and this one does not
+    # (a re-map moved it, or the update skips it): its stored values came from
+    # the file and go with it — unless edited by hand since, then they stay.
+    dropped = previously_carried - carried
 
     summary = ImportSummary(total_rows=len(rows))
 
@@ -438,13 +453,13 @@ def run_import(
             summary.skipped_no_id += 1
             continue
         for key in keys:
-            # A key seen twice collapses into one requirement (last row wins).
-            # Synthesized ids in particular can collide when the template's
-            # columns are not unique per row, so report it instead of dropping
-            # the row silently.
+            # A key seen twice collapses into one requirement: the first row,
+            # as the CLI tracer keeps it. Synthesized ids in particular can
+            # collide when the template's columns are not unique per row, so
+            # report it instead of dropping the row silently.
             if key in incoming and key not in summary.duplicate_keys:
                 summary.duplicate_keys.append(key)
-            incoming[key] = row
+            incoming.setdefault(key, row)
 
     existing_in_doc = {
         r.req_key: r
@@ -487,7 +502,9 @@ def run_import(
         change records on every run.
 
         For an existing requirement, columns the file does not carry keep their
-        stored value (see ``carried`` above).
+        stored value (see ``carried`` above), except those the previous recipe
+        filled from its file (``dropped``): emptied, or kept and listed when
+        edited by hand since.
         """
         from .rules import applicable_compliance
 
@@ -497,6 +514,12 @@ def run_import(
                 continue
             if existing is not None and col not in carried:
                 values[col] = getattr(existing, attr) or ""
+                if col in dropped and values[col]:
+                    if (existing.id, col) in manual_fields:
+                        summary.kept_edits.append((req_key, col, values[col]))
+                    else:
+                        summary.emptied.append((req_key, col, values[col]))
+                        values[col] = ""
                 continue
             value = _clean(row.get(col))
             if col in SHORT_VALUE_COLUMNS and col not in FLAGGED_VALUE_COLUMNS:
@@ -568,6 +591,14 @@ def run_import(
     document.original_filename = original_filename or path.name
     document.stored_path = str(path)
     document.imported_at = utcnow()
+    # The recipe goes with the rows it produced, so it can be corrected later
+    # against the stored file instead of being reconstructed from memory: the
+    # mapping applied (automatic columns and skips too), not only what was posted.
+    document.sheet_name = sheet_name or ""
+    document.id_template = id_template or ""
+    document.column_mappings = json.dumps(applied)
+    if pdf_settings:
+        document.pdf_settings = pdf_settings
 
     db.flush()
     counts = rebuild_links(db, project)
