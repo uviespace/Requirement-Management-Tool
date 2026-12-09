@@ -56,17 +56,6 @@ def get_project_or_404(db: Session, project_slug: str) -> Project:
     return project
 
 
-def project_row(db: Session, model, row_id, project: Project):
-    """The ``model`` row with this id if it belongs to ``project``, else None.
-    The id may come straight from a URL or a form: text that is not a number
-    ("²" passes isdigit) or a number too large for SQLite finds nothing."""
-    try:
-        row = db.get(model, int(row_id))
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return row if row is not None and row.project_id == project.id else None
-
-
 def redirect(url: str, msg: str = "", err: str = "") -> RedirectResponse:
     if msg:
         url += ("&" if "?" in url else "?") + "msg=" + quote(msg)

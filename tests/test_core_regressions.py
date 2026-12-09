@@ -114,7 +114,7 @@ def test_1_5_later_alias_does_not_overwrite_an_earlier_column(tmp_path, monkeypa
     src = _csv(tmp_path / "dup.csv", "Parent ID;Source;ID\nP-1;DOC-7;A\n")
     asked = []
 
-    def answer(prompt, debug_key=None):
+    def answer(prompt):
         asked.append(prompt)
         return "Notes"
 
@@ -637,6 +637,14 @@ def test_5_cli_hands_leading_options_to_the_command(tmp_path):
     import requirements_cli
 
     assert requirements_cli.main(["trace", "-c", str(tmp_path / "missing.cfg")]) == 1
+
+
+def test_6b_an_unknown_command_is_named_in_the_error(capsys):
+    import requirements_cli
+
+    assert requirements_cli.main(["frobnicate", "-c", "x.cfg"]) == 2
+    assert "Unknown command 'frobnicate'" in capsys.readouterr().err
+    assert requirements_cli.main(["--help"]) == 0
 
 
 @pytest.mark.parametrize("script, command", [

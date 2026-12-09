@@ -10,6 +10,7 @@ from ..models import (
     ParentKeyDecision,
     Requirement,
     RequirementLink,
+    project_row,
 )
 from ..services.changes import record_change, write_fields
 from ..services.rules import enforce_applicability
@@ -31,7 +32,7 @@ from ..services.tracing import (
     same_level_parent_refs,
     special_char_values,
 )
-from ..web import get_project_or_404, project_row, redirect, templates, wants_json
+from ..web import get_project_or_404, redirect, templates, wants_json
 
 router = APIRouter()
 
@@ -274,13 +275,14 @@ async def requirement_create(project_slug: str, request: Request, db: Session = 
         return redirect(f"/projects/{project.slug}/requirements/new", err="Please select a document")
 
     req = Requirement(project_id=project.id, document_id=document.id, req_key=req_key)
-    for col, attr in RM_COLUMN_TO_ATTR.items():
-        if col == "RequirementID":
-            continue
-        value = str(form.get(attr, ""))
-        setattr(req, attr, clean_short_value(value) if col in SHORT_VALUE_COLUMNS else value.strip())
     db.add(req)
     db.flush()
+    values = {}
+    for col, attr in RM_COLUMN_TO_ATTR.items():
+        if col != "RequirementID":
+            value = str(form.get(attr, ""))
+            values[col] = clean_short_value(value) if col in SHORT_VALUE_COLUMNS else value.strip()
+    write_fields(db, req, values, source="manual", note="created")
     enforce_applicability(db, req)
     rebuild_links(db, project)
     db.commit()

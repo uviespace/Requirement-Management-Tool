@@ -22,9 +22,8 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..models import ChangeRecord, Document, Glossary, Project, Requirement, RequirementLink
+from ..models import ChangeRecord, Document, Glossary, Project, Requirement, RequirementLink, project_row
 from ..rm_bridge import rm
-from ..web import project_row
 
 from . import exporter
 from .render_profiles import RFC4180

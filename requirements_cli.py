@@ -87,8 +87,11 @@ def main(argv=None) -> int:
     # included (argparse.REMAINDER would refuse a leading "-c").
     argv = sys.argv[1:] if argv is None else list(argv)
     if not argv or argv[0] not in COMMANDS:
+        status = 0 if not argv or argv[0] in ("-h", "--help") else 2
+        if status:
+            print(f"Unknown command '{argv[0]}'. Choose one of: {', '.join(COMMANDS)}.", file=sys.stderr)
         print(__doc__)
-        return 0 if not argv or argv[0] in ("-h", "--help") else 2
+        return status
     return COMMANDS[argv[0]](argv[1:]) or 0
 
 

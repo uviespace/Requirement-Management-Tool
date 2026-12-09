@@ -15,11 +15,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Document, Requirement
+from ..models import Document, Requirement, project_row
 from ..rm_bridge import InteractiveInputRequired, rm
 from ..services import importer, supersession, tracing
 from ..services.tracing import ordered_documents
-from ..web import get_project_or_404, project_row, redirect, templates
+from ..web import get_project_or_404, redirect, templates
 
 router = APIRouter()
 
