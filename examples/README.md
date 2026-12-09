@@ -95,7 +95,7 @@ consistency rules. Everywhere else both tools give the same answer.
 | 13 | ASW | all | csvsimple file, RequirementID from `SW-{Area}-{Num}`, leading zeros kept (SW-TM-001) | `[transforms]` template | template field; Area/Num skipped |
 | 14 | ASW | SW-TM-005 | `;` inside braces | braces group the field; row kept, text without braces | same |
 | 15 | ASW | SW-TC-003 | braced field without `;` | braces removed | same |
-| 16 | FEE | all | keyword-line PDF with running header/footer | PDF processor reads every block | keyword-line scheme |
+| 16 | FEE | all | keyword-line PDF with running header/footer | PDF processor reads every block; it trims nothing, so the page-2 header and footer follow FEE-003's end label and land in its ComplianceNotes | keyword-line scheme, header and footer trimmed |
 | 17 | FEE | FEE-001, FEE-004 | first block on a page | read (no header guess cuts it) | read |
 | 18 | FEE | FEE-005 | "APID : 0x1A3" inside the text | ID stays FEE-005, text intact | same |
 | 19 | PSU | all | ruled table, two pages, header row repeated, wrapped cells | not in cfg (differs: the CLI's PDF reader knows the keyword layout only; the GUI's table scheme needs the page and column choices made on screen) | table scheme; ID/Parent/Text mapped by hand |

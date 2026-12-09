@@ -216,6 +216,21 @@ def test_6b_pdf_end_label_mentioned_in_a_line_does_not_end_the_block(tmp_path):
     assert req.definition == "See the Compliance Comment : field for the rest of this text."
 
 
+def test_final_pdf_lines_after_the_end_label_stay_in_its_field(tmp_path):
+    """A multi-line Compliance Comment is kept whole, up to the next ID, even
+    when a line looks like a label: over-capture shows, a silent drop does not."""
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\nThe software shall do one.\nCompliance : C\n"
+        "Compliance Comment : Compliant by design,\nsee analysis AN-12 section 4.\nCompliance : PC\n"
+        "ID : APP-002\nObject Type : Requirement\nThe software shall do two.\n"
+        "Compliance Comment : none"
+    ])
+    reqs = PDFProcessor(cache=None).extract_requirements(pdf)
+    assert [(r.requirement_id, r.compliance) for r in reqs] == [("APP-001", "C"), ("APP-002", "")]
+    assert reqs[0].compliance_notes == "Compliant by design, see analysis AN-12 section 4. Compliance : PC"
+    assert reqs[1].compliance_notes == "none"
+
+
 def test_1_10_filter_redundant_covers_deleted_and_same_level_parents():
     tracer = RequirementsTracer()
     tracer.add_source(

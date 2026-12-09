@@ -472,9 +472,12 @@ footer, and choose a *readout scheme*:
 - `FEE-003`'s parent is `DPU-0004`, a document at the same level that is not
   imported yet: a yellow badge for now (case 33).
 
-If a block lacks its end label, it is kept anyway and ends at the next start
-label; the terminal running the GUI logs a WARNING "PDF block … ends without
-the end label …".
+A block runs from its start label to the next start label. The lines after
+its end label stay in the end label's field (ComplianceNotes): a comment over
+several lines is kept whole, and anything else between two blocks, such as an
+untrimmed running header or a section heading, shows up there. If a block
+lacks its end label, it is kept anyway; the terminal running the GUI logs a
+WARNING "PDF block … ends without the end label …".
 
 <details><summary>Check: the preview shows "Nothing extracted yet — check the page range, trim and scheme above." What do you try first?</summary>
 
