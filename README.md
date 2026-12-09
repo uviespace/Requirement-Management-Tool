@@ -194,7 +194,7 @@ How normalization behaves:
 
 ### `trace`
 
-Tracing only. Use this when your requirement sources are already in the 18-column form, such as the files a `pipeline` run normalized (its generated config lists them). On raw documents use `pipeline`: `trace` does not normalize, so it skips a source without the `RequirementID`/`ParentID` columns (WARNING) and stops at a PDF source (ERROR); both messages say to run `pipeline`.
+Tracing only. Use this when your requirement sources are already in the 18-column form, such as the files a `pipeline` run normalized (its generated config lists them). On raw documents use `pipeline`: `trace` does not normalize, so it stops (ERROR, exit 1) at a source without the `RequirementID`/`ParentID` columns and at a PDF source; both messages say to run `pipeline`.
 
 Examples:
 

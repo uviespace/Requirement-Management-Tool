@@ -56,7 +56,7 @@ does exactly this; run it from `gui/` with `python -m pytest tests/test_examples
 | 1 | MRD (0) | MRD xlsx | — |
 | 2 | INS (1) | INS rev A | `rationale` → Remarks |
 | 3 | ICU (2) | ICU csv | — |
-| 4 | PSU (2) | PSU pdf | scheme table, header 60 pt, footer 40 pt; `ID` → RequirementID, `Parent` → ParentID, `Text` → Definition |
+| 4 | PSU (2) | PSU pdf | scheme table, header 60 pt, footer 40 pt; `ID`, `Parent`, `Text` map automatically |
 | 5 | DET (2) | DET pdf | scheme keyword line, header 60 pt, footer 40 pt |
 | 6 | THM (2) | THM csv | — |
 | 7 | ASW (3) | ASW rev A | ID template `SW-{Area}-{Num}`; `area`, `num` → skip |
