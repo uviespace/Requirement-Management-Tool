@@ -9,9 +9,6 @@ review: the user). A ``review`` record is a decision kept over the file's
 value; its note holds the rejected value, so the same value later is kept
 silently and a different one is a conflict again.
 """
-import html
-import re
-
 import pytest
 
 from rm_sprint.models import ChangeRecord, Document, Project, Requirement
@@ -351,20 +348,6 @@ def _update(project, doc, text, **extra):
     return {"stored_path": str(_upload(project, text)), "doc_mode": str(doc.id), **extra}
 
 
-def _resubmit(page, decisions=(), untick=()):
-    """The review page submitted as a browser would: its hidden fields, the
-    boxes still ticked, and a radio button per decision (``decisions``: item
-    attribute dicts {"req_key", "field", "choice"} are matched by name)."""
-    data = {}
-    for name, value in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', page):
-        data.setdefault(html.unescape(name), []).append(html.unescape(value))
-    ticked = [html.unescape(v) for v in re.findall(r'type="checkbox" name="take" value="([^"]+)" checked', page)]
-    data["take"] = [t for t in ticked if t not in untick]
-    for key, field, choice in decisions:
-        data[importer.decision_name(key, field)] = choice
-    return data
-
-
 def test_phase_one_shows_the_review_page_and_writes_nothing(client, db, base):
     project, doc = base
     _edit(db, "R-1", Title="by hand")
@@ -387,12 +370,12 @@ def test_apply_without_decisions_is_refused_and_writes_nothing(client, db, base)
     assert _written(db) == before
 
 
-def test_the_decisions_and_unticks_are_applied(client, db, base):
+def test_the_decisions_and_unticks_are_applied(review_form, client, db, base):
     project, doc = base
     _edit(db, "R-1", Title="by hand")
     page = _post(client, project, _update(project, doc, BASE.replace("one", "ONE").replace("two", "TWO"))).text
     untick = importer.untick_token("R-2", "Title", "TWO")
-    done = _post(client, project, _resubmit(page, [("R-1", "Title", "keep")], {untick}))
+    done = _post(client, project, review_form(page, [("R-1", "Title", "keep")], {untick}))
     assert "Imported into document" in done.text
     assert "kept" in done.text and "unticked" in done.text.lower()
     assert (_req(db, "R-1").title, _req(db, "R-2").title) == ("by hand", "two")
@@ -401,18 +384,35 @@ def test_the_decisions_and_unticks_are_applied(client, db, base):
     assert "Imported into document" in again.text and "kept by an earlier decision" in again.text
 
 
-def test_a_stale_review_is_shown_again(client, db, base):
+def test_a_stale_review_is_shown_again(review_form, client, db, base):
     project, doc = base
     _edit(db, "R-1", Title="by hand")
     page = _post(client, project, _update(project, doc, BASE.replace("one", "ONE"))).text
     _edit(db, "R-2", Title="also by hand")  # meanwhile, in another tab
-    data = _resubmit(page, [("R-1", "Title", "take")])
-    data["stored_path"] = [str(_upload(project, BASE.replace("one", "ONE").replace("two", "TWO")))]
     before = _written(db)
-    again = _post(client, project, data)
+    again = _post(client, project, review_form(page, [("R-1", "Title", "take")]))
     assert "The document changed since the review — decide the highlighted items." in again.text
     db.expire_all()
     assert _written(db) == before
+
+
+def test_a_change_the_review_page_did_not_list_is_not_applied(review_form, client, db, base):
+    """A plain change applies only if the page listed it: one that came up
+    since (here five deletions, a mass deletion) is shown first."""
+    project, doc = base
+    page = _post(client, project, _update(project, doc, BASE.replace("two", "TWO"))).text
+    # meanwhile, in another tab, an update adds five requirements this file lacks
+    more = BASE + "".join(f"R-{n};t{n};n{n}\n" for n in range(5, 10))
+    importer.run_import(db, project, doc, _upload(project, more, name="other.csv"))
+    db.commit()
+    before = _written(db)
+    again = _post(client, project, review_form(page))
+    assert "The document changed since the review — decide the highlighted items." in again.text
+    assert "mark 5 of 9 requirements deleted" in again.text and again.text.count("table-danger") == 5
+    db.expire_all()
+    assert _written(db) == before
+    done = _post(client, project, review_form(again.text))
+    assert "Imported into document" in done.text and _req(db, "R-9").status == "deleted"
 
 
 def test_an_empty_plan_goes_straight_to_the_summary(client, db, base):
@@ -429,14 +429,14 @@ def test_a_new_document_without_conflicts_is_created_at_once(client, db, base):
 
 
 @pytest.mark.parametrize("choice, owner", [("skip", "OTHER"), ("move", "NEW")])
-def test_a_new_document_with_an_id_another_owns_is_reviewed(client, db, owned, choice, owner):
+def test_a_new_document_with_an_id_another_owns_is_reviewed(review_form, client, db, owned, choice, owner):
     project, _doc, _other, _text = owned
     form = {"stored_path": str(_upload(project, "RequirementID;Title\nR-9;new\nN-1;n\n")),
             "label": "NEW", "hierarchy_level": "2"}
     page = _post(client, project, form)
     assert "Review the update" in page.text and "R-9" in page.text
     assert db.query(Document).filter_by(label="NEW").count() == 0
-    done = _post(client, project, _resubmit(page.text, [("R-9", "Document", choice)]))
+    done = _post(client, project, review_form(page.text, [("R-9", "Document", choice)]))
     assert "Imported into document" in done.text
     new = db.query(Document).filter_by(label="NEW").one()
     assert new.hierarchy_level == 2
@@ -451,7 +451,7 @@ def test_the_mass_deletion_warning_is_on_the_review_page(client, db, base):
             "and RequirementID column?") in page.text
 
 
-def test_a_remap_goes_through_the_review(client, db, base):
+def test_a_remap_goes_through_the_review(review_form, client, db, base):
     project, doc = base
     data = {"stored_path": doc.stored_path, "doc_mode": str(doc.id), "orig_id_source": "requirementid",
             "orig_id_template": "", "src_cols": ["requirementid", "title", "notes"],
@@ -462,12 +462,12 @@ def test_a_remap_goes_through_the_review(client, db, base):
     db.expire_all()
     assert _written(db) == before
     decisions = [(f"R-{n}", "Notes", "empty") for n in range(1, 5)]
-    done = _post(client, project, _resubmit(page.text, decisions))
+    done = _post(client, project, review_form(page.text, decisions))
     assert "Imported into document" in done.text and "emptied" in done.text
     assert _req(db, "R-1").notes == ""
 
 
-def test_a_pdf_update_goes_through_the_review(client, db, tmp_path):
+def test_a_pdf_update_goes_through_the_review(review_form, client, db, tmp_path):
     import json
 
     import pymupdf
@@ -488,11 +488,11 @@ def test_a_pdf_update_goes_through_the_review(client, db, tmp_path):
     stored = pdf(["ID : P-1", "Compliance Comment : FIRST", "ID : P-2", "Compliance Comment : second"])
     page = _post(client, project, {"stored_path": str(stored), "doc_mode": str(doc.id), "pdf_settings": settings})
     assert "Review the update" in page.text and "FIRST" in page.text
-    done = _post(client, project, _resubmit(page.text))
+    done = _post(client, project, review_form(page.text))
     assert "Imported into document" in done.text and _req(db, "P-1").compliance_notes == "FIRST"
 
 
-def test_a_review_of_many_items_fits_in_one_post(client, db):
+def test_a_review_of_many_items_fits_in_one_post(review_form, client, db):
     """Starlette stops a form at 1000 fields by default; a revision of a large
     document has more changes than that."""
     project, doc = _project_doc(db, code="BIG")
@@ -500,6 +500,6 @@ def test_a_review_of_many_items_fits_in_one_post(client, db):
     importer.run_import(db, project, doc, _upload(project, "RequirementID;Title\n" + rows))
     db.commit()
     page = _post(client, project, _update(project, doc, "RequirementID;Title\n" + rows.replace(";t", ";T")))
-    done = _post(client, project, _resubmit(page.text))
+    done = _post(client, project, review_form(page.text))
     assert done.status_code == 200 and "Imported into document" in done.text
     assert _req(db, "B-7").title == "T7"

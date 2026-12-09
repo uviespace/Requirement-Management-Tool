@@ -371,10 +371,12 @@ def import_run(
         decisions = {(c.req_key, c.field): form.get(c.decision_name) for c in plan.conflicts}
         unticked = set(offered) - set(take)
         undecided = plan.undecided(decisions) if reviewed == "1" else []
+        # a change the page did not list (it came up since) is not applied unseen
+        unseen = {c.token for c in plan.changes} - set(offered) if reviewed == "1" else set()
         # A new document is created at once unless an ID it holds belongs to
         # another document; an update is reviewed unless it changes nothing.
         first_look = reviewed != "1" and (plan.conflicts if new else plan.conflicts or plan.changes)
-        if undecided or first_look:
+        if undecided or unseen or first_look:
             resend = [
                 ("stored_path", stored_path), ("original_filename", original_filename),
                 ("sheet_name", sheet_name), ("doc_mode", doc_mode), ("label", label), ("title", title),
@@ -391,8 +393,8 @@ def import_run(
                 context={
                     "project": project, "document": document, "plan": plan, "resend": resend,
                     "original_filename": original_filename or path.name,
-                    "message": STALE_REVIEW if undecided else "",
-                    "chosen": decisions, "unticked": unticked,
+                    "message": STALE_REVIEW if undecided or unseen else "",
+                    "chosen": decisions, "unticked": unticked, "unseen": unseen,
                     "undecided": {c.decision_name for c in undecided},
                 },
             )

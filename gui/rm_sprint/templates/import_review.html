@@ -85,7 +85,7 @@
         {% for key, items in plan.changes|groupby('req_key') %}
         <tbody>
           {% for item in items %}
-          <tr>
+          <tr{% if item.token in unseen %} class="table-danger"{% endif %}>
             <td><input type="hidden" name="offered" value="{{ item.token }}">
               <input class="form-check-input" type="checkbox" name="take" value="{{ item.token }}"{% if item.token not in unticked %} checked{% endif %} aria-label="Apply this change"></td>
             <td class="mono text-nowrap">{% if loop.first %}{{ key }}{% endif %}</td>
