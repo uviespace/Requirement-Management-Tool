@@ -30,7 +30,7 @@ def list_projects(request: Request, db: Session = Depends(get_db)):
 def create_project(
     db: Session = Depends(get_db),
     code: str = Form(...),
-    name: str = Form(...),
+    name: str = Form(""),  # optional: an empty field arrives as missing, and the code stands in
     description: str = Form(""),
 ):
     code = code.strip()

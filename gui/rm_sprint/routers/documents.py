@@ -414,9 +414,13 @@ def document_refreshed_source(
             id_column=None if document.id_template else importer.recipe_column(document, "RequirementID") or None,
         )
     except (ValueError, OSError) as exc:
+        # the core names the stored, timestamped copy; the user knows the upload
+        message, stored = str(exc), Path(document.stored_path).name
+        if stored and document.original_filename:
+            message = message.replace(stored, document.original_filename)
         return redirect(
             f"/projects/{project.slug}/documents/{document.id}/settings",
-            err=f"Cannot write the source back: {exc}",
+            err=f"Cannot write the source back: {message}",
         )
     name = Path(document.original_filename or path.name)
     filename = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{name.stem}_refreshed{name.suffix}")
