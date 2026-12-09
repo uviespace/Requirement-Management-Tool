@@ -130,6 +130,11 @@ class RequirementsTracer:
                     filtered[self.file_hierarchy[label]][req_id] = level_dict
         return filtered
 
+    def ancestors(self, req_id: str) -> Set[str]:
+        """Every ancestor of a loaded requirement, as bare IDs (call after trace())."""
+        deleted = bool(self.all_requirements[req_id]["deleted"])
+        return {a.replace(" [DELETED]", "") for a in self._trace_ancestors(req_id, deleted)}
+
     def verify_coverage(self, ancestry: Dict, stage: str = "") -> Dict:
         """Check that every loaded requirement appears in the ancestry output.
 

@@ -23,12 +23,13 @@ def sniff_delimiter(filepath) -> str:
     return best if counts[best] else ","
 
 
-def csvsimple_rows(text: str, sep: str = ";") -> list:
+def csvsimple_rows(text: str, sep: str = ";", raw: bool = False) -> list:
     """The rows of a LaTeX csvsimple file (``.csv_SEMICOLON``).
 
     A field holding the separator is wrapped in braces; double quotes are
     ordinary text. Read the RFC 4180 way, the braces stay in the values and a
-    row with a separator inside braces has too many fields.
+    row with a separator inside braces has too many fields. ``raw`` keeps a
+    field's grouping braces (the field as written, for writing a file back).
     """
     rows = []
     for line in text.splitlines():
@@ -38,7 +39,7 @@ def csvsimple_rows(text: str, sep: str = ";") -> list:
         for char in line:
             if char == "{":
                 depth += 1
-                if depth == 1 and not chars:
+                if depth == 1 and not chars and not raw:
                     grouped = True  # opening brace of a grouped field: not content
                     continue
             elif char == "}":

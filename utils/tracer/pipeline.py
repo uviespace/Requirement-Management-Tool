@@ -93,6 +93,8 @@ def _build_generated_config(
         extra_links=generated_extra_links,
         export_xlsx=config.export_xlsx,
         debug=config.debug if debug is None else debug,
+        # the fill writes back the original source file, not its normalized copy
+        reference_fill=config.reference_fill,
     )
 
 
@@ -126,6 +128,8 @@ def write_generated_trace_config(output_path: Path, config: TracerConfig) -> Non
     parser["export"] = {
         "ancestry_xlsx": config.export_xlsx
     }
+    # ponytail: [reference_fill] is not written here; this file reproduces the
+    # trace, the fill runs from the original cfg. Add a file key if a rerun needs it.
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as file_handle:
