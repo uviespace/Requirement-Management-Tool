@@ -800,3 +800,11 @@ def test_final_columns_named_after_a_field_map_without_a_question(tmp_path, monk
     [req] = ExcelProcessor(FileCache(cache_dir=tmp_path / "cache")).extract_requirements(src)
     assert (req.sub_type, req.compliance_notes, req.verification_notes,
             req.reference_document, req.updates_made) == ("a", "b", "c", "d", "e")
+
+
+def test_final_a_source_missing_from_the_hierarchy_is_warned(tmp_path, caplog):
+    cfg = _csv(tmp_path / "t.cfg", "[sources]\nA = a.csv\nB = b.csv\n[hierarchy]\norder = A\n")
+    with caplog.at_level(logging.WARNING):
+        load_config(str(cfg))
+    [warning] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "'B'" in warning and "[hierarchy]" in warning

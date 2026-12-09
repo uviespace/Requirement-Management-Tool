@@ -139,6 +139,10 @@ def _validate_config(config: TracerConfig) -> None:
         raise ValueError("No [sources] defined in config file.")
     if not config.hierarchy:
         raise ValueError("No [hierarchy] order defined in config file.")
+    for entry in config.sources:
+        if entry.label not in config.hierarchy:
+            log.warning("[sources] label '%s' is missing from [hierarchy] order: its requirements are "
+                        "not traced, and appear only as Level -1 (External) ancestors", entry.label)
     # Per-source files (normalized, compliance) are named after the label slug
     seen: Dict[str, str] = {}
     for entry in config.sources + config.extra_links:
