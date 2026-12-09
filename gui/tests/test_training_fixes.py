@@ -132,3 +132,43 @@ def test_an_update_preselects_the_stored_mapping(client, db, mapped):
     html = client.post(f"/projects/{project.slug}/import/inspect",
                        data={"stored_path": str(stored), "doc_mode": str(doc.id)}).text
     assert '<option value="Remarks" selected>' in html
+
+
+# ------------------------- 3, 4: trace headers name levels; page = download
+
+@pytest.fixture
+def same_level(db, make_requirement, make_link):
+    """TOP at level 0, then A and B both at level 2; in A, A-2 derives from A-1."""
+    project, top = _project_doc(db, code="TR", label="TOP", level=0)
+    docs = {"TOP": top}
+    for label in ("A", "B"):
+        docs[label] = Document(project_id=project.id, label=label, hierarchy_level=2)
+        db.add(docs[label])
+    db.flush()
+    t1 = make_requirement(top, "T-1")
+    a1, a2 = make_requirement(docs["A"], "A-1"), make_requirement(docs["A"], "A-2")
+    b1 = make_requirement(docs["B"], "B-1")
+    make_link(t1, a1)
+    make_link(a1, a2)
+    make_link(t1, b1)
+    db.commit()
+    return project
+
+
+def test_trace_headers_show_the_hierarchy_level_on_page_and_download(client, same_level):
+    base = f"/projects/{same_level.slug}"
+    page = client.get(f"{base}/trace").text
+    assert [h for h in ("L0 · TOP", "L2 · A", "L2 · B", "L1 · A") if h in page] == ["L0 · TOP", "L2 · A", "L2 · B"]
+    header = client.get(f"{base}/export/table/trace.csv").content.decode("utf-8-sig").splitlines()[0]
+    assert "Level 0 (TOP);Level 2 (A);Level 2 (B)" in header
+
+
+def test_the_trace_page_shows_ancestors_in_the_leafs_own_document(client, same_level):
+    """The page put the leaf itself in its document's column and hid A-1 there;
+    the download lists A-1."""
+    import re
+
+    page = client.get(f"/projects/{same_level.slug}/trace").text
+    row = next(r for r in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S) if "/requirements/" in r and ">A-2<" in r)
+    a_cell = re.findall(r"<td>(.*?)</td>", row, re.S)[2]  # External, TOP, A
+    assert "A-1" in a_cell and "<strong" in a_cell and "A-2" in a_cell
