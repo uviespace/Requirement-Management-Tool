@@ -232,7 +232,11 @@ requirements stay in the trace, marked `[DELETED]` or struck through.
 
 **Revision, supersession, lost parent** (GUI only). Importing a new revision
 of a document compares it field by field with the stored one; requirements
-that vanished are marked deleted, never dropped. A document replaced by
+that vanished are marked deleted, never dropped. Nothing is written before
+you have seen the *review page*: what you have a stake in (a field you edited
+by hand, a field the mapping no longer fills, a requirement you touched that
+the file deletes or restores, an ID another document owns) is a *conflict*
+you decide; the other changes are listed ticked. A document replaced by
 another one with new IDs is *superseded*: its requirements are *withdrawn*. A
 requirement that still names a withdrawn or deleted parent has a *lost
 parent*; the GUI's tables mark it with a yellow `orphaned` badge.
@@ -473,6 +477,8 @@ footer, and choose a *readout scheme*:
    label fills which column (`"Source": "ParentID"` and so on). The defaults fit
    this document; leave them.
 4. Wait for the preview, **Continue to column mapping →**, **Run import**.
+5. A review page opens instead of the summary. In the row `INS-0005` choose
+   **skip**, then click **Apply**.
 
 **Expected result – DET**
 
@@ -480,9 +486,15 @@ footer, and choose a *readout scheme*:
   `Definition`, `ParentID`, `Verification`, `Compliance`, `Responsibility`,
   `Notes`, `ComplianceNotes` (case 16).
 - The mapping page says "All columns mapped automatically."
-- Summary: **5 created**, and the warning "1 requirement ID(s) skipped — they
-  already belong to another document in this project: INS-0005" (case 38: the
-  DET PDF contains a block `INS-0005`, an ID INS already owns).
+- Step 5: "Review the update of DET … 1 conflict(s) to decide; changes from
+  the file: 5 new requirement(s) …" (case 38: the DET PDF contains a block
+  `INS-0005`, an ID INS already owns). The conflict reads *Document*, now
+  `INS`, in the file `DET`, with the fields a move would change side by side
+  (*Type*, *Responsibility*, *Verification*). **Apply** stays grey until you
+  choose. **move here** would give `INS-0005` to DET with the PDF's values; the
+  question is not remembered, so the next import of this file asks again.
+- Summary: **5 created**, and under "Your decisions on the review page":
+  `INS-0005 Document skipped`.
 - `DET-001` and `DET-004`, the first blocks on their pages, are there
   (case 17). `DET-005`'s Definition contains "APID : 0x1A3" and its ID stays
   `DET-005` (case 18: a "label : value" look-alike inside the text).
@@ -590,14 +602,27 @@ Cases 3, 4, 5, 6, 7, 34, 40, 52.
    taken over).
 3. **Analyze file →**. The mapping screen starts from the document's stored
    mapping: `rationale` → **Remarks** is preselected; leave it. A blue note
-   says that a field the earlier import filled and this mapping no longer
-   fills from the file is emptied, unless it was edited by hand. (Set to
-   **skip**, the update would empty the Remarks that came from revision A;
-   Lesson 19 shows that rule.)
-4. **Run import**.
+   says that a review page lists what the file changes before anything is
+   written, and that a field this mapping no longer fills is a conflict there.
+   (Set to **skip**, the update would ask whether to keep or empty the Remarks
+   that came from revision A; Lesson 19 shows that.)
+4. **Run import**. The page "Review the update of INS" opens. Read it, leave
+   every box ticked, and click **Apply**.
 
 **Expected result**
 
+- The review page: "Nothing has been written yet. 0 conflict(s) to decide;
+  changes from the file: 1 new requirement(s), 4 changed field(s), 2 to mark
+  deleted, 0 to restore." One line per change, grouped by requirement, the
+  current value next to the file's:
+  - `INS-0001` and `INS-0014` *Definition*;
+  - `INS-0007` *ParentID* `1005` → `1006`;
+  - `INS-0009` *Notes* empty → `deleted`, and *Status* active → deleted,
+    "marked deleted in source document";
+  - `INS-0013`, new requirement;
+  - `INS-0018` *Status* active → deleted, "absent from re-imported document".
+
+  No conflict: nobody has edited INS by hand yet.
 - Summary: **1 created**, **4 updated**, **12 unchanged**, **1 marked
   deleted**, 0 restored.
   - created: `INS-0013` (case 5);
@@ -620,21 +645,34 @@ Cases 3, 4, 5, 6, 7, 34, 40, 52.
 - `INS-0012 → SW-TM-003` is a parent at a lower level (case 34); Lesson 12
   shows where it is listed.
 
+**Ticking.** Every change from the file is ticked; **Tick all** and **Untick
+all** switch the whole list. An unticked change keeps the current state, and
+the choice is remembered: the next update that brings the same value keeps it
+without asking ("kept by an earlier decision"); a different value is a
+conflict, because the field is now yours. A new requirement left unticked is
+not created, and nothing is remembered about it. **Cancel** leaves the page
+(to the import form, or after a re-map to the document's Settings); nothing
+has been written.
+
 If an update would mark more than half of a document's active requirements
-deleted, the GUI stops and asks first; Lesson 19 shows it.
+deleted, the review page opens with a red warning at the top; Lesson 19 shows
+it.
 
 A new revision that drops a column works the same way as a column set to
-skip: had revision B no `rationale` column, the update would empty the Remarks
-revision A filled from it. The summary lists them under "Fields emptied", the
-change log keeps the old values, and Remarks you edited by hand stay. The
-document mirrors its file; to keep such values, map a column of the new file
-to the field.
+skip: had revision B no `rationale` column, the review page would list each
+non-empty Remarks that revision A filled from it as a conflict, **keep** or
+**empty**. Kept, the value stays and the question does not come back (the
+mapping no longer fills Remarks); emptied, the change log keeps the old value.
+To keep such values coming from the file, map a column of the new file to the
+field.
 
 <details><summary>Check: a requirement vanished from the new revision. Is it gone from the database?</summary>
 
 No. It is marked deleted (`INS-0018`), keeps its history in the change log, and
 stays in the flowdown trace, struck through (Lesson 14). Should it come back in a later
-revision, the import restores it (counted under "restored").
+revision, the review page lists the restore and the import restores it
+(counted under "restored"). Had you deleted it by hand, its return would be a
+conflict: **keep deleted** or **restore**.
 </details>
 
 ## Lesson 11: A renamed document (DPU replaces ICU)
@@ -654,7 +692,8 @@ ID prefix. Its `UpdatesMade` column says "was ICU-…".
    *Target document* **update existing: ASW (rev A)**, *Revision* `B`.
    Choosing the target fills *RequirementID template* under **Advanced** with
    `SW-{Area}-{Num}` by itself; check it is there. **Analyze file →**,
-   `area` and `num` → **skip**, **Run import**.
+   `area` and `num` → **skip**, **Run import**. Read the review page, then
+   **Apply**.
 3. On **Overview**, click **Settings** in the ICU row. *Superseded by*: **DPU**.
    **Save settings**.
 
@@ -666,9 +705,10 @@ ID prefix. Its `UpdatesMade` column says "was ICU-…".
   second row's `Compression (copy)`; the command line keeps the first row
   too. "Rows the source marks deleted … newly marked: 1 (DPU-0010)":
   its Definition starts with "Deleted:" (case 51).
-- Step 2: **2 created** (`SW-HK-004`, `SW-MM-002`), **8 updated**,
-  **5 unchanged**, 0 marked deleted. The updates are the ParentID cells that
-  moved from ICU to DPU IDs.
+- Step 2: the review page has no conflict and lists "2 new requirement(s),
+  8 changed field(s)": the new `SW-HK-004` and `SW-MM-002`, and eight
+  *ParentID* cells that moved from ICU to DPU IDs. After **Apply**:
+  **2 created**, **8 updated**, **5 unchanged**, 0 marked deleted.
   - `SW-TM-002` names `DPU-0002 ICU-0002` and `SW-HK-001`
     `DPU-0006 SW-HK-002`: space-separated (case 24); `SW-TM-002` carries the
     old ID next to the new one (case 12).
@@ -694,7 +734,7 @@ successor (Lesson 12).
 
 ## Lesson 12: Resolve
 
-**Goal:** the review page for everything the trace could not close by itself.
+**Goal:** the Resolve page, for everything the trace could not close by itself.
 Cases 9, 10, 11, 12, 25, 30, 31, 32, 33, 34, 35, 36, 41, 46, 48, 49,
 51.
 
@@ -759,7 +799,8 @@ then you re-import it.
 
 In the source of ASW: change the Parent of `SW-MM-001` to `DPU-0007` (after
 reading both texts) and re-import ASW. You can also edit the ParentID in the
-GUI (Lesson 16), but the next import of the old file would overwrite it.
+GUI (Lesson 16), but the next import of the old file brings the old value
+back, as a conflict on the review page (Lesson 19).
 </details>
 
 ## Lesson 13: The Superseded tab
@@ -920,7 +961,15 @@ cannot be stored next to `N`.
 - The **Status** field of the edit form marks a requirement deleted by hand;
   that is recorded too.
 
-<details><summary>Check: where do you find the value a field had before an import overwrote it?</summary>
+A field you edit by hand is yours from then on. When a later file brings a
+different value, the update does not overwrite it: the review page shows a
+conflict, your value next to the file's, and you choose **keep current** or
+**take the file's**. Lesson 19 does this for the `INS-0014` edits of Lessons 15
+and 16. A requirement you touched in any way (a field, its status, its
+resolution in Resolve) is protected the same way: when a later file drops it,
+you choose **keep active** or **mark deleted**.
+
+<details><summary>Check: where do you find the value a field had before an import changed it?</summary>
 
 In the change log (tab, or the History panel of the requirement): every change
 keeps its old value, new value, source, time and note.
@@ -1030,7 +1079,8 @@ and re-import, or with the edit form).
 
 ## Lesson 19: Correcting an import
 
-**Goal:** fix a column mapping after the fact, and see the safety stops.
+**Goal:** fix a column mapping after the fact, decide the conflicts it
+raises, and see the safety stops.
 
 **Steps – re-map**
 
@@ -1039,30 +1089,45 @@ and re-import, or with the edit form).
    `rationale → Remarks`. Click **Re-map columns**.
 2. Every column is listed, prefilled with the stored mapping. Set `rationale`
    to **ComplianceNotes**. Leave the tick box unticked. Click **Re-run import
-   with this mapping**.
-3. Open **Settings** → **Re-map columns** again, set `rationale` back to
-   **Remarks**, re-run.
+   with this mapping**. The review page opens.
+3. Decide the seven conflicts: **empty** for the four *Remarks*, **keep
+   current** for the three fields of `INS-0014`. **Apply** turns active once
+   every conflict has a choice; click it.
+4. Open **Settings** → **Re-map columns** again, set `rationale` back to
+   **Remarks**, re-run. Choose **empty** for the four *ComplianceNotes* that
+   hold the rationale and **keep** for `INS-0014`'s, then **Apply**.
 
 **Expected result – re-map**
 
-- Step 2: **0 created, 5 updated, 12 unchanged**. *Compliance Notes* of
-  `INS-0001`, `INS-0002`, `INS-0005`, `INS-0013` now hold the rationale.
-- Their *Remarks*, which the old mapping filled from `rationale`, are emptied:
-  the summary line "Fields emptied: the column mapping no longer fills them
-  from the file 4" names `INS-0001 Remarks` … `INS-0013 Remarks`. The change
-  log keeps the old values.
-- A yellow box: "3 manual edit(s) were overwritten by this import", listing
-  `INS-0014` Notes, Compliance (`PC` → `C`) and ComplianceNotes, your edits
-  from Lessons 15 and 16. A re-import always takes the file's values for the
-  columns the file fills; the change log keeps yours.
-- Step 3: **0 created, 4 updated, 13 unchanged**. *Remarks* hold the rationale
-  again, and "Fields emptied … 4" now names the four *Compliance Notes*.
-- A field the new mapping no longer fills but that you edited by hand since
-  the last import is not emptied: a blue box "N manual edit(s) kept" lists it.
+- Step 2: "7 conflict(s) to decide; changes from the file: 0 new
+  requirement(s), 4 changed field(s), 0 to mark deleted, 0 to restore."
+  - Four conflicts "the column mapping no longer fills this field": the
+    *Remarks* of `INS-0001`, `INS-0002`, `INS-0005`, `INS-0013`, which the old
+    mapping filled from `rationale`. **keep** leaves the value (the new mapping
+    no longer fills Remarks, so the question does not come back); **empty**
+    clears it.
+  - Three conflicts "edited by hand, the file says otherwise", your edits from
+    Lessons 15 and 16: `INS-0014` *Notes* (`Checked against the thermal
+    analysis.`, the file: empty), *Compliance* (`PC`, the file: `C`) and
+    *ComplianceNotes* (`Margin under review`, the file: empty, since
+    `INS-0014` has no rationale).
+  - Ticked: the *ComplianceNotes* of the four requirements, now the rationale.
+- Step 3: **0 created, 4 updated, 13 unchanged**. "Your decisions on the review
+  page" lists the four Remarks "emptied" and the three `INS-0014` fields
+  "kept". The change log keeps the emptied values; each kept field has an entry
+  with source `review` whose note names the file's value you rejected.
+- Step 4: the review page has five conflicts, the four *ComplianceNotes* and
+  `INS-0014`'s (the mapping no longer fills the field); the four *Remarks*
+  come back as ticked changes; and "2 value(s) kept by an earlier decision":
+  `INS-0014` *Notes* and *Compliance*. The file still says what you rejected
+  in step 3, so it does not ask again; a different value would. After
+  **Apply**: **0 created, 4 updated, 13 unchanged**; *Remarks* hold the
+  rationale again, and `INS-0014` keeps your three values.
 - Changing which column becomes the RequirementID (or the ID template) is a
   different thing: it replaces every requirement of the document. The form
   refuses it until you tick "I am changing the identifier mapping and accept
-  that … requirement(s) will be replaced".
+  that … requirement(s) will be replaced"; then the review page lists the
+  replacement.
 - A document imported from a PDF cannot be re-mapped: "'PSU' was imported from
   a PDF — re-mapping it here isn't supported yet." Import it again as a new
   document.
@@ -1072,14 +1137,17 @@ and re-import, or with the edit form).
 1. **Import file** `examples/documents/L2_THM_thermal_requirements.csv`,
    *Target document* **update existing: MRD**. **Analyze file →**, **Run
    import**.
-2. Read the message, then click **Cancel**.
+2. Read the review page, then click **Cancel**.
 
 **Expected result – the wrong file**
 
-"This update would mark 9 of 9 requirements of MRD deleted. Nothing has been
-changed yet. A wrong file, sheet or RequirementID column looks like this; apply
-it only if the document really lost them." After **Cancel**, MRD still has
-Active 9. **Apply the update** would go ahead.
+The review page opens with a red warning at the top: "This update would mark 9
+of 9 requirements deleted — is this the right file, sheet and RequirementID
+column?". Below it, "6 conflict(s) to decide … 8 to mark deleted": `1010`,
+which you touched in Lesson 12 (its resolution), with **keep active** or
+**mark deleted**, and the five THM IDs, which belong to the document THM, with
+**skip** or **move here**. Nothing has been written; after **Cancel**, MRD
+still has Active 9.
 
 **Steps – two columns for one field**
 
@@ -1114,11 +1182,12 @@ the document and reused by **Re-map columns**.
 
 <details><summary>Check: you re-imported a document and your Compliance annotations are gone. Are they lost?</summary>
 
-No. The summary listed them as overwritten manual edits, and the change log
-holds the old values. A file that has no Compliance column at all leaves the
-stored Compliance alone; only columns the file carries are written. The
-exception: values an earlier import took from a column the new mapping no
-longer reads are emptied ("Fields emptied"), except those you edited by hand.
+No. A Compliance you entered changes only by your choice: the file's value is
+a conflict on the review page, and only **take the file's** writes it. If you
+chose that, the change log holds the old value. A file that has no Compliance
+column at all leaves the stored Compliance alone; only columns the file
+carries are written. A column an earlier import filled and the new mapping no
+longer reads is a conflict as well: **keep** or **empty**.
 </details>
 
 ---
@@ -1678,7 +1747,7 @@ Every message below was seen while writing this course.
 | WARNING `PDF block 'ID : X' ends without the end label 'Y'; kept, ended by the next 'ID' label…` | end label wrong or missing in the PDF | check *Block ends at label*; the block is kept |
 | WARNING `Duplicate RequirementID X in 'A' ignored; keeping the one from 'B'` (CLI) | same ID twice | fix the source; the CLI keeps the first |
 | GUI: `… occurred on more than one source row — only the first row of each was imported` | same ID twice in one file, or an ID template whose columns are not unique | fix the source or the template |
-| GUI: `… requirement ID(s) skipped — they already belong to another document in this project` | an ID owned by another document | fix the source; IDs are unique per project |
+| Review page: conflict "this ID belongs to another document" | an ID of the file is owned by another document of the project | **skip** leaves it there (asked again on every import), **move here** moves it with the file's values; better, fix the source: IDs are unique per project |
 | WARNING `ParentID of X holds text that is not an identifier, nothing is traced: '…'` / Resolve "text that is not an identifier" | prose in ParentID | fix the source; identifiers in the same cell are still traced |
 | WARNING `ParentID of X names itself; it traces nowhere`, `ParentID of X names Y, a parent reference that doesn't point upward (…); the link is kept` or `ParentID cycle through X, Y: …` (CLI) / Resolve "Parent references that don't point upward" | a requirement naming itself, a parent in the same document or at a lower level, or two requirements naming each other | nothing, if it is the document's own flowdown; otherwise fix the source |
 | WARNING `Compliance of X holds a line break or control character, kept as written` / Resolve list | a line break inside a short value | fix the source, or edit the value in the GUI (an edit cleans it) |
@@ -1687,14 +1756,17 @@ Every message below was seen while writing this course.
 | GUI: `Cannot write the source back: … has no column 'Y' (its columns: …)` | same, in Settings → Reference column | type the header as the file has it |
 | `Document 'X' already exists — pick it under 'update existing' instead` | a new import with a used label | choose **update existing: X**, or another label |
 | `Uploaded file is empty` | 0-byte file | check the file |
-| `This update would mark N of M requirements of X deleted. Nothing has been changed yet.` | an update that removes more than half: often the wrong file, sheet or ID column | **Cancel**; **Apply the update** only if the document really lost them |
+| Review page: `This update would mark N of M requirements deleted — is this the right file, sheet and RequirementID column?` | an update that removes more than half: often the wrong file, sheet or ID column | **Cancel**; **Apply** only if the document really lost them |
 | `No row of FILE yields a RequirementID — check the ID template and the RequirementID column. Nothing was changed.` | update without the ID template (or with a wrong ID column) | open **Advanced**, enter the template |
 | `This changes the RequirementID mapping, which replaces the document's requirements — tick the acknowledgement to confirm.` | re-map moved the RequirementID | tick it if you mean it; otherwise restore the ID column |
 | `'X' was imported from a PDF — re-mapping it here isn't supported yet.` | re-map of a PDF document | import the PDF again as a new document |
 | `Several source columns want the same target — only one can fill it.` | two columns map to one field | choose for each column; the one named after the field is preselected |
-| Re-import: `Fields emptied: the column mapping no longer fills them from the file` | a field the previous import filled from its file is no longer filled: a re-map moved the column, an update left it on skip, or the new revision has no such column (Lesson 10) | intended, the document mirrors its file: the change log keeps the values; to keep them, map a column to the field |
-| Re-import: `N manual edit(s) kept` | same, for fields you edited by hand since the last import | nothing; they stay as you wrote them |
-| Re-import: `N manual edit(s) were overwritten by this import` | the file's values replace hand edits | the change log has your values; re-enter them or change the source |
+| Review page: conflict "the column mapping no longer fills this field" | a field the previous import filled from its file is no longer filled: a re-map moved the column, an update left it on skip, or the new revision has no such column (Lessons 10, 19) | **keep** (the question does not come back) or **empty** (the change log keeps the value); to fill it from the file, map a column to the field |
+| Review page: conflict "edited by hand, the file says otherwise" | a field you edited, or kept on an earlier review, that the file changes (Lesson 19) | **keep current** or **take the file's**; the change log keeps both |
+| Review page: conflict "touched by hand; absent from re-imported document" (or "marked deleted in source document"), or "deleted by hand, back in the file" | the file deletes a requirement you touched, or brings back one you deleted | **keep active** / **mark deleted**, **keep deleted** / **restore**; a kept state is not asked again while the file says the same |
+| Review page: **Apply** stays grey | a conflict has no choice yet | choose in every highlighted row |
+| `The document changed since the review — decide the highlighted items.` | the review was applied without a choice for every conflict, or with a change the page did not list: the document changed after the page was shown, or the post came from a script | decide the rows shown in red, check the changes shown in red, **Apply** again; nothing was written |
+| Review page: "N value(s) kept by an earlier decision" | the file still says what you rejected before (kept current, or unticked) | nothing; a different file value would be a conflict |
 | `X was saved elsewhere since (now vN) — reload it; nothing was saved` | the requirement changed since the page was loaded | reload the page and edit again |
 | Export redirects with `X / ParentID cannot be written as csvsimple: a line break ends the row` | the value cannot be written in that format | export per document, or remove the line break |
 | Export redirects with `Unknown export profile 'x' — one of rfc4180, csvsimple` | a hand-edited `?profile=` in the CSV export's address | use the buttons on the **Export** tab, or `profile=csvsimple` |
@@ -1756,6 +1828,19 @@ levels need not be consecutive, and an existing document's level can be changed
 under **Settings** (the links are rechecked). CLI: add the label in
 `[hierarchy] order` at its place, most abstract first.
 
+**A new revision of a document you annotated.** Update it as in Lesson 10.
+Every field you edited, or kept on an earlier review, that the new file
+changes is a conflict; decide each. Untick a change you do not want yet: the
+current value stays, and the same value in a later revision is kept without
+asking. To hand a field back to the file, choose **take the file's**.
+
+**An ID that moved to another document.** The review page asks per ID
+(**skip** or **move here**). A move takes the file's values and records the
+document change in the change log. When the move also restores or deletes the
+requirement (deleted in the other document, or marked deleted in this file),
+the conflict shows that as a *Status* row and the summary counts it. The question comes back on every import
+while two files claim the ID, so correct the source that should not have it.
+
 **A new revision with a changed ID column.** Use **update existing** with the
 mapping that yields the same IDs. If the IDs really changed, treat it as a
 renamed document instead; the GUI refuses to replace all IDs silently.
@@ -1785,8 +1870,9 @@ and what you saw. A new case for `examples/` is the best report.
 - The GUI binds to localhost and checks Origin against Host; that does not
   stop a DNS-rebinding attack. Do not expose it on a network (`--host
   0.0.0.0` or a port forward).
-- Re-importing a document overwrites hand-edited fields that the file carries.
-  The summary lists them, the change log keeps the old values.
+- A conflict about an ID another document owns is asked on every import
+  while it lasts; the other review choices are remembered per field and file
+  value (the change log's `review` entries).
 - A requirement ID exists once per project.
 - A PDF document cannot be re-mapped.
 - The lost-parent successor candidates ("same text", "similar text") are a
@@ -1831,6 +1917,7 @@ and what you saw. A new case for `examples/` is the best report.
 | Column mapping | Which file column fills which schema column. |
 | Compliance | How far a requirement is met: `C`, `PC`, `NC`, `-`; anything else is unassessed. |
 | Compliance matrix | One file per source document with the annotated values (`matrix`). |
+| Conflict | GUI: a difference between a document and its new file that the review page asks you to decide: a field you edited that the file changes, a field the mapping no longer fills, a requirement you touched that the file deletes or restores, an ID another document owns. |
 | Consistency rule | GUI: Applicability `N` forces Compliance `-`. |
 | `Created` | ParentID value meaning "no parent by design". |
 | csvsimple, `.csv_SEMICOLON` | `;`-separated file whose fields may be wrapped in braces; LaTeX's csvsimple reads it. |
@@ -1850,11 +1937,13 @@ and what you saw. A new case for `examples/` is the best report.
 | Output settings | GUI: rollup on/off, vocabulary and replacements for all exports. |
 | ParentID | The IDs a requirement derives from. |
 | Pipeline | CLI: normalize every cfg source, then trace. |
+| Plain change | GUI: a change from the file nobody has a stake in (a field only the file wrote, a new requirement, the deletion or restore of an untouched one); listed ticked on the review page. |
 | Project | GUI: one database scope with its documents, decisions and settings. |
 | Readout scheme | How a PDF is read: Table or Keyword-line. |
 | Reference fill | A source file written back with one column refreshed from the trace. |
 | RequirementID | A requirement's unique identifier. |
 | Resolve | GUI page for unresolved references and requirements without flowdown. |
+| Review page | GUI: what an update of an existing document would change, shown before anything is written: conflicts first, then the plain changes. |
 | Rollup (↑) | GUI: Applicability/Compliance combined from the implementers. |
 | Same-level reference | A parent that is not above its child (same document or level). |
 | Superseded / withdrawn | GUI: a document replaced by a successor; its requirements are withdrawn (deleted). |

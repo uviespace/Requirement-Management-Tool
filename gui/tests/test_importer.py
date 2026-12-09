@@ -127,10 +127,10 @@ def test_re_import_is_idempotent(db, imported):
     assert db.query(ChangeRecord).count() == before
 
 
-def test_re_import_reports_the_manual_edits_it_overwrites(db, imported):
-    """Losing a hand-typed value to a re-import is acceptable; losing it
-    silently is not. Provenance comes from the change log — the most recent
-    change to a field decides whether it counted as manual."""
+def test_a_re_import_asks_before_it_overwrites_a_manual_edit(db, imported):
+    """Losing a hand-typed value to a re-import is acceptable when the user
+    chose it; losing it silently is not. Provenance comes from the change log —
+    the most recent change to a field decides whether it counts as manual."""
     from rm_sprint.services.changes import record_change
 
     req = _by_key(db, imported["project"])["M-002"]
@@ -138,11 +138,14 @@ def test_re_import_reports_the_manual_edits_it_overwrites(db, imported):
     req.title = "Edited by hand"
     db.commit()
 
+    with pytest.raises(importer.ReviewRequired):
+        importer.run_import(db, imported["project"], imported["doc"], imported["path"])
+    db.rollback()
     summary = importer.run_import(
-        db, imported["project"], imported["doc"], imported["path"]
+        db, imported["project"], imported["doc"], imported["path"], decisions={("M-002", "Title"): "take"}
     )
     db.commit()
-    assert [(k, c) for k, c, _, _ in summary.overwritten_edits] == [("M-002", "Title")]
+    assert summary.decided == [("M-002", "Title", "taken from file")]
     assert _by_key(db, imported["project"])["M-002"].title == "Second"
 
 

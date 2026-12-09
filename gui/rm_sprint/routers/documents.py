@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -246,7 +247,33 @@ def import_pdf_confirm(
     )
 
 
-@router.post("/projects/{project_slug}/import/run")
+class _RoomyRequest(Request):
+    def form(self, *, max_files=1000, max_fields=100_000, max_part_size=1024 * 1024):
+        return super().form(max_files=max_files, max_fields=max_fields, max_part_size=max_part_size)
+
+
+class _ReviewRoute(APIRoute):
+    """The review page posts a field per conflict and per change. Starlette
+    stops a form at 1000 fields, fewer than a revision of a large document has."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def route(request: Request):
+            return await handler(_RoomyRequest(request.scope, request.receive))
+
+        return route
+
+
+async def _posted(request: Request):
+    """The form as FastAPI parsed it: the review's decisions are posted under
+    names that depend on the plan (Item.decision_name)."""
+    return await request.form()
+
+
+STALE_REVIEW = "The document changed since the review — decide the highlighted items."
+
+
 def import_run(
     project_slug: str,
     request: Request,
@@ -268,8 +295,14 @@ def import_run(
     orig_id_template: str = Form(""),
     id_change_ack: str = Form(""),
     pdf_settings: str = Form(""),
-    confirm_removals: str = Form(""),
+    reviewed: str = Form(""),
+    offered: list[str] = Form([]),  # every plain change the review page listed
+    take: list[str] = Form([]),  # those still ticked
+    form=Depends(_posted),
 ):
+    """Phase 1 plans the import and, for an update, shows the review page;
+    nothing is written. Phase 2 (``reviewed``) plans again and applies it with
+    the posted decisions, or shows the review again if one is missing."""
     project = get_project_or_404(db, project_slug)
     try:
         path = importer.validate_stored_path(stored_path)
@@ -277,13 +310,15 @@ def import_run(
         return redirect(f"/projects/{project.slug}/import", err=str(exc))
 
     # Resolve target document
-    if doc_mode == "new":
+    new = doc_mode == "new"
+    if new:
         label = label.strip() or Path(original_filename or path.name).stem
         if db.query(Document).filter_by(project_id=project.id, label=label).first():
             return redirect(
                 f"/projects/{project.slug}/import",
                 err=f"Document '{label}' already exists — pick it under 'update existing' instead",
             )
+        # added to the session only when the import is applied
         document = Document(
             project_id=project.id,
             label=label,
@@ -293,14 +328,10 @@ def import_run(
             hierarchy_level=hierarchy_level,
             source_kind=source_kind,
         )
-        db.add(document)
-        db.flush()
     else:
         document = project_row(db, Document, doc_mode, project)
         if document is None:
             return redirect(f"/projects/{project.slug}/import", err="Unknown document selected")
-        if revision.strip():
-            document.revision = revision.strip()
 
     column_mappings = {
         src: (target or "skip") for src, target in zip(src_cols, target_cols)
@@ -311,7 +342,6 @@ def import_run(
     # matching, is marked deleted, and its links and annotations are orphaned.
     # The form states the count and asks for an acknowledgement; enforcing it
     # here rather than in a dialog means a stale or scripted post can't skip it.
-    identity_changed = False
     if orig_id_source or orig_id_template:
         new_id_source = next(
             (src for src, tgt in zip(src_cols, target_cols) if tgt == "RequirementID"), ""
@@ -327,7 +357,7 @@ def import_run(
             )
 
     try:
-        summary = importer.run_import(
+        plan = importer.plan_import(
             db,
             project,
             document,
@@ -337,25 +367,43 @@ def import_run(
             id_template=id_template.strip() or None,
             original_filename=original_filename,
             pdf_settings=pdf_settings or None,
-            # acknowledging a changed ID mapping already accepts replacing them all;
-            # the tick alone, with the mapping unchanged, accepts nothing
-            confirm_removals=confirm_removals == "1" or (identity_changed and id_change_ack == "1"),
         )
-    except importer.RemovalsNeedConfirmation as exc:
-        db.rollback()  # nothing changes until the user confirms
-        resend = [
-            ("stored_path", stored_path), ("original_filename", original_filename),
-            ("sheet_name", sheet_name), ("doc_mode", doc_mode), ("revision", revision),
-            ("id_template", id_template), ("orig_id_source", orig_id_source),
-            ("orig_id_template", orig_id_template), ("id_change_ack", id_change_ack),
-            ("pdf_settings", pdf_settings),
-            *[("src_cols", src) for src in src_cols], *[("target_cols", tgt) for tgt in target_cols],
-        ]
-        return templates.TemplateResponse(
-            request=request,
-            name="import_summary.html",
-            context={"project": project, "document": document, "confirm": exc, "resend": resend},
-        )
+        decisions = {(c.req_key, c.field): form.get(c.decision_name) for c in plan.conflicts}
+        unticked = set(offered) - set(take)
+        undecided = plan.undecided(decisions) if reviewed == "1" else []
+        # a change the page did not list (it came up since) is not applied unseen
+        unseen = {c.token for c in plan.changes} - set(offered) if reviewed == "1" else set()
+        # A new document is created at once unless an ID it holds belongs to
+        # another document; an update is reviewed unless it changes nothing.
+        first_look = reviewed != "1" and (plan.conflicts if new else plan.conflicts or plan.changes)
+        if undecided or unseen or first_look:
+            resend = [
+                ("stored_path", stored_path), ("original_filename", original_filename),
+                ("sheet_name", sheet_name), ("doc_mode", doc_mode), ("label", label), ("title", title),
+                ("doc_code", doc_code), ("revision", revision),
+                ("hierarchy_level", "" if hierarchy_level is None else hierarchy_level),
+                ("source_kind", source_kind), ("id_template", id_template),
+                ("orig_id_source", orig_id_source), ("orig_id_template", orig_id_template),
+                ("id_change_ack", id_change_ack), ("pdf_settings", pdf_settings),
+                *[("src_cols", src) for src in src_cols], *[("target_cols", tgt) for tgt in target_cols],
+            ]
+            return templates.TemplateResponse(
+                request=request,
+                name="import_review.html",
+                context={
+                    "project": project, "document": document, "plan": plan, "resend": resend,
+                    "original_filename": original_filename or path.name,
+                    "message": STALE_REVIEW if undecided or unseen else "",
+                    "chosen": decisions, "unticked": unticked, "unseen": unseen,
+                    # a re-map started on the document's Settings page
+                    "cancel": f"/projects/{project.slug}/documents/{document.id}/settings"
+                    if orig_id_source or orig_id_template else f"/projects/{project.slug}/import",
+                    "undecided": {c.decision_name for c in undecided},
+                },
+            )
+        if not new and revision.strip():
+            document.revision = revision.strip()
+        summary = importer.apply_plan(db, project, plan, decisions, unticked)
     except InteractiveInputRequired:
         db.rollback()  # never the library's terminal prompt: it means nothing here
         return redirect(
@@ -372,6 +420,11 @@ def import_run(
         name="import_summary.html",
         context={"project": project, "document": document, "summary": summary},
     )
+
+
+router.add_api_route(
+    "/projects/{project_slug}/import/run", import_run, methods=["POST"], route_class_override=_ReviewRoute
+)
 
 
 @router.get("/projects/{project_slug}/documents/{document_id}/settings")

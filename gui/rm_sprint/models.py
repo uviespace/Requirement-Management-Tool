@@ -266,7 +266,7 @@ class ChangeRecord(Base):
     field: Mapped[str] = mapped_column(String(64))
     old_value: Mapped[str] = mapped_column(Text, default="")
     new_value: Mapped[str] = mapped_column(Text, default="")
-    source: Mapped[str] = mapped_column(String(16), default="manual")  # import | manual
+    source: Mapped[str] = mapped_column(String(16), default="manual")  # import | manual | review
     note: Mapped[str] = mapped_column(Text, default="")
     changed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

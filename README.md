@@ -469,6 +469,7 @@ Options:
 `gui/` contains RM-SPRINT, a web application that uses this repository as a library. It adds a per-project database and a browser interface on top of the normalization engine:
 
 - import of xlsx / csv / pdf documents with sheet selection and column mapping in the browser
+- a review page before every update of a document: conflicts with your own edits are highlighted and decided by you, the other changes are listed ticked
 - per-document requirement tables with inline Applicability and Compliance annotation
 - flowdown trace across the document hierarchy, with Applicability and Compliance traced up and down
 - review pages for unresolved parent references and superseded documents

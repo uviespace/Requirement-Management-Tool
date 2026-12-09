@@ -580,3 +580,12 @@ body.crop-dragging * {
    added words on the light blue tint — the two CI hues, no third colour. */
 .diff-del { text-decoration: line-through; color: var(--bs-secondary-color); }
 .diff-ins { background: var(--bs-primary-bg-subtle); text-decoration: none; border-radius: 2px; }
+
+/* Import review: the current and the file's value side by side, line breaks
+   kept, and the same column widths in every requirement's card. */
+.review-table { table-layout: fixed; }
+.review-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-table .review-narrow { width: 5rem; }
+.review-table .review-key { width: 10rem; }
+.review-table .review-field { width: 22%; }
+.review-table .review-choice { width: 11rem; }

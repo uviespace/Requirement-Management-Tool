@@ -31,7 +31,7 @@ DOC_COLUMNS = ["MRD", "INS", "ICU", "DPU", "PSU", "DET", "THM", "ASW", "OPS"]
 
 PDF_MARGINS = {"header_pt": 60, "footer_pt": 40}
 # (step, document label, hierarchy level, file, run_import keyword arguments):
-# the choices a user makes on the import and mapping screens.
+# the choices a user makes on the import, mapping and review screens.
 STEPS = [
     ("01 MRD", "MRD", 0, "L0_MRD_mission_requirements.xlsx", {}),
     ("02 INS rev A", "INS", 1, "L1_INS_instrument_requirements_revA.xlsx",
@@ -40,7 +40,9 @@ STEPS = [
     ("04 PSU", "PSU", 2, "L2_PSU_power_requirements.pdf",
      {"pdf_settings": json.dumps({"scheme": "table", **PDF_MARGINS})}),  # ID, Parent, Text: aliases
     ("05 DET", "DET", 2, "L2_DET_detector_readout_requirements.pdf",
-     {"pdf_settings": json.dumps({"scheme": "keyword_line", **PDF_MARGINS})}),
+     {"pdf_settings": json.dumps({"scheme": "keyword_line", **PDF_MARGINS}),
+      # the review page's choice for an ID INS already owns (Lesson 7): leave it there
+      "decisions": {("INS-0005", "Document"): "skip"}}),
     ("06 THM", "THM", 2, "L2_THM_thermal_requirements.csv", {}),
     ("07 ASW rev A", "ASW", 3, "L3_ASW_software_requirements_revA.csv_SEMICOLON",
      {"id_template": "SW-{Area}-{Num}", "column_mappings": {"area": "skip", "num": "skip"}}),
@@ -101,7 +103,7 @@ def test_import_step(world, step):
     assert step not in world["errors"], f"import failed: {world['errors'][step]!r}"
     summary = world["summaries"][step]
     got = {field: getattr(summary, field) for field in EXPECTED["imports"][step]}
-    got = {f: [list(v) for v in vals] if f == "cleaned_values" else vals for f, vals in got.items()}
+    got = {f: [list(v) for v in vals] if f in ("cleaned_values", "decided") else vals for f, vals in got.items()}
     assert got == EXPECTED["imports"][step]
 
 

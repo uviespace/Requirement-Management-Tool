@@ -176,3 +176,41 @@ def chain(db):
     _link(db, mid, leaf)
     db.commit()
     return {"project": project, "docs": docs, "top": top, "mid": mid, "leaf": leaf}
+
+
+@pytest.fixture
+def review_form():
+    """The import review page (Task 9) submitted as a browser would: its hidden
+    fields, the boxes still ticked (less ``untick``), and a radio button per
+    decision (``decisions``: (requirement, field, choice))."""
+    import html
+    import re
+
+    from rm_sprint.services.importer import decision_name
+
+    def submit(page, decisions=(), untick=()):
+        data = {}
+        for name, value in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)">', page):
+            data.setdefault(html.unescape(name), []).append(html.unescape(value))
+        ticked = re.findall(r'type="checkbox" name="take" value="([^"]+)" checked', page)
+        data["take"] = [html.unescape(t) for t in ticked if html.unescape(t) not in untick]
+        for key, field, choice in decisions:
+            data[decision_name(key, field)] = choice
+        return data
+
+    return submit
+
+
+@pytest.fixture
+def import_through_review(client, review_form):
+    """The import form posted and, when the review page comes up, applied with
+    every change as ticked and ``decisions`` ((requirement, field) -> choice)."""
+
+    def run(project, data, decisions=None):
+        url = f"/projects/{project.slug}/import/run"
+        page = client.post(url, data=data)
+        if 'name="reviewed" value="1"' not in page.text:
+            return page
+        return client.post(url, data=review_form(page.text, [(*k, c) for k, c in (decisions or {}).items()]))
+
+    return run

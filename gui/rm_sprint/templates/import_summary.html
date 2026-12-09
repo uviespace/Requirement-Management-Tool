@@ -5,19 +5,6 @@
 
 <div class="row justify-content-center">
   <div class="col-lg-8">
-    {% if confirm %}
-    <div class="alert alert-warning">
-      This update would mark <strong>{{ confirm.count }} of {{ confirm.total }}</strong> requirements of
-      <strong>{{ document.label }}</strong> deleted. Nothing has been changed yet. A wrong file, sheet or
-      RequirementID column looks like this; apply it only if the document really lost them.
-    </div>
-    <form method="post" action="/projects/{{ project.slug }}/import/run" class="d-flex gap-2">
-      {% for name, value in resend %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-      <input type="hidden" name="confirm_removals" value="1">
-      <button class="btn btn-danger">Apply the update</button>
-      <a class="btn btn-outline-secondary" href="/projects/{{ project.slug }}/import">Cancel</a>
-    </form>
-    {% else %}
     <div class="alert alert-success">
       Imported into document <strong>{{ document.label }}</strong>
       ({{ summary.total_rows }} source rows processed).
@@ -84,16 +71,6 @@
         <strong>{{ summary.applicability_forced|length }}</strong>
       </li>
       {% endif %}
-      {% if summary.emptied %}
-      <li class="list-group-item">
-        <div class="d-flex justify-content-between">
-          <span>Fields emptied: the column mapping no longer fills them from the file</span>
-          <strong>{{ summary.emptied|length }}</strong>
-        </div>
-        <div class="small text-muted">{% for req_key, column, old in summary.emptied[:12] %}{{ req_key }} {{ column }}{{ ", " if not loop.last }}{% endfor %}{% if summary.emptied|length > 12 %}, …{% endif %}
-          — the old values are in the <a href="/projects/{{ project.slug }}/changes">change log</a></div>
-      </li>
-      {% endif %}
       {% if summary.skipped_no_id %}
       <li class="list-group-item list-group-item-warning d-flex justify-content-between">
         <span>Rows skipped (no RequirementID)</span><strong>{{ summary.skipped_no_id }}</strong>
@@ -101,53 +78,31 @@
       {% endif %}
     </ul>
 
-    {% if summary.overwritten_edits %}
-    <div class="alert alert-warning">
-      <strong>{{ summary.overwritten_edits|length }} manual edit(s) were overwritten by this import.</strong>
-      These fields were last changed by hand, and the imported file has now replaced them.
-      The previous values are in the <a href="/projects/{{ project.slug }}/changes">change log</a>.
-      <div class="table-responsive mt-2">
+    {% if summary.decided or summary.unticked %}
+    <div class="card mb-4">
+      <div class="card-header">Your decisions on the review page</div>
+      <div class="table-responsive">
         <table class="table table-sm mb-0">
-          <thead><tr><th>Requirement</th><th>Column</th><th>Was (manual)</th><th>Now (imported)</th></tr></thead>
+          <thead><tr><th>Requirement</th><th>Field</th><th>Done</th></tr></thead>
           <tbody>
-            {% for req_key, column, manual, imported in summary.overwritten_edits[:50] %}
-            <tr>
-              <td class="mono text-nowrap">{{ req_key }}</td>
-              <td class="text-muted small">{{ column }}</td>
-              <td class="cell-truncate text-danger">{{ manual }}</td>
-              <td class="cell-truncate text-success">{{ imported }}</td>
-            </tr>
+            {% for req_key, column, done in summary.decided %}
+            <tr><td class="mono text-nowrap">{{ req_key }}</td><td class="small">{{ column }}</td><td>{{ done }}</td></tr>
+            {% endfor %}
+            {% for req_key, column, value in summary.unticked %}
+            <tr><td class="mono text-nowrap">{{ req_key }}</td><td class="small">{{ column or 'new requirement' }}</td>
+              <td>unticked, not applied <span class="text-muted cell-truncate d-inline-block align-bottom">{{ value }}</span></td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
-      {% if summary.overwritten_edits|length > 50 %}
-      <div class="small mt-1">+{{ summary.overwritten_edits|length - 50 }} more — see the change log.</div>
-      {% endif %}
     </div>
     {% endif %}
 
-    {% if summary.kept_edits %}
+    {% if summary.kept %}
     <div class="alert alert-info">
-      <strong>{{ summary.kept_edits|length }} manual edit(s) kept.</strong>
-      The column mapping no longer fills these fields from the file; they were last changed by hand, so they stay.
-      <div class="table-responsive mt-2">
-        <table class="table table-sm mb-0">
-          <thead><tr><th>Requirement</th><th>Column</th><th>Kept (manual)</th></tr></thead>
-          <tbody>
-            {% for req_key, column, manual in summary.kept_edits[:50] %}
-            <tr>
-              <td class="mono text-nowrap">{{ req_key }}</td>
-              <td class="text-muted small">{{ column }}</td>
-              <td class="cell-truncate">{{ manual }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% if summary.kept_edits|length > 50 %}
-      <div class="small mt-1">+{{ summary.kept_edits|length - 50 }} more.</div>
-      {% endif %}
+      <strong>{{ summary.kept|length }} value(s) kept by an earlier decision</strong> — the file still says what
+      you rejected before:
+      {% for req_key, column, value in summary.kept[:12] %}<span class="mono">{{ req_key }}</span> {{ column }}{{ ", " if not loop.last }}{% endfor %}{% if summary.kept|length > 12 %}, …{% endif %}
     </div>
     {% endif %}
 
@@ -168,20 +123,11 @@
     </div>
     {% endif %}
 
-    {% if summary.conflicts %}
-    <div class="alert alert-warning">
-      <strong>{{ summary.conflicts|length }} requirement ID(s) skipped</strong> — they already belong to another
-      document in this project:
-      <span class="mono">{{ summary.conflicts|join(', ') }}</span>
-    </div>
-    {% endif %}
-
     <div class="d-flex gap-2">
       <a class="btn btn-primary" href="/projects/{{ project.slug }}/documents/{{ document.id }}/requirements">View requirements</a>
       <a class="btn btn-outline-primary" href="/projects/{{ project.slug }}/trace">Flowdown trace</a>
       <a class="btn btn-outline-secondary" href="/projects/{{ project.slug }}">Back to project</a>
     </div>
-    {% endif %}{# confirm #}
   </div>
 </div>
 {% endblock %}
