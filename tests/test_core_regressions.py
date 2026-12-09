@@ -523,14 +523,14 @@ def test_4b_6_the_pipeline_keeps_and_reports_control_characters_in_verdicts(
 
 
 @pytest.mark.parametrize("token", ["1001", "2001", "L1-SYS-001", "S1-REQ-1", "R-XYZ-1.0/A",
-                                   "R_FGS_0100", "RGNC00002", "SYS:12", "5.2"])
+                                   "R_XYZ_0100", "RABC00002", "SYS:12", "5.2"])
 def test_4b_id_shape_is_a_digit_and_id_characters(token):
     from utils.tracer.loader import looks_like_id
 
     assert looks_like_id(token)
 
 
-@pytest.mark.parametrize("token", ["TBD", "R-GNC-", "Figure", "EID-A", "(see", "1)", "N/A", "see"])
+@pytest.mark.parametrize("token", ["TBD", "R-ABC-", "Figure", "EID-A", "(see", "1)", "N/A", "see"])
 def test_4b_a_token_without_a_digit_or_with_other_characters_is_prose(token):
     from utils.tracer.loader import looks_like_id
 

@@ -52,7 +52,7 @@ def _form_fields(req: Requirement | None):
                 "value": value,
                 # A single-line <input> silently deletes line breaks on submit,
                 # so a multi-line value opened in one comes back welded together
-                # ("R-PRD-0101\nR-PRD-0102" -> "R-PRD-0101R-PRD-0102", two parent
+                # ("R-ABC-0101\nR-ABC-0102" -> "R-ABC-0101R-ABC-0102", two parent
                 # references fused into a key that resolves to nothing). Any
                 # value that actually holds a line break therefore gets a
                 # textarea, whatever the field normally uses.
