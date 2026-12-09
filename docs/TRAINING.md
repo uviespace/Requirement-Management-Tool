@@ -20,7 +20,7 @@ what Parts 2 and 3 teach.
   - [Lesson 4: Import a spreadsheet with standard headers (MRD)](#lesson-4-import-a-spreadsheet-with-standard-headers-mrd)
   - [Lesson 5: Map columns the tool does not know (INS revision A)](#lesson-5-map-columns-the-tool-does-not-know-ins-revision-a)
   - [Lesson 6: CSV files, delimiters and encodings (ICU, THM)](#lesson-6-csv-files-delimiters-and-encodings-icu-thm)
-  - [Lesson 7: PDF documents (PSU table, FEE keyword lines)](#lesson-7-pdf-documents-psu-table-fee-keyword-lines)
+  - [Lesson 7: PDF documents (PSU table, DET keyword lines)](#lesson-7-pdf-documents-psu-table-det-keyword-lines)
   - [Lesson 8: A csvsimple file and an ID template (ASW revision A)](#lesson-8-a-csvsimple-file-and-an-id-template-asw-revision-a)
   - [Lesson 9: A document that links across levels (OPS)](#lesson-9-a-document-that-links-across-levels-ops)
   - [Lesson 10: A new revision of a document (INS revision B)](#lesson-10-a-new-revision-of-a-document-ins-revision-b)
@@ -410,7 +410,7 @@ with more fields than the header stops the import with an error; see
 loaded requirement), listed in Resolve under unresolved parent references.
 </details>
 
-## Lesson 7: PDF documents (PSU table, FEE keyword lines)
+## Lesson 7: PDF documents (PSU table, DET keyword lines)
 
 **Goal:** the PDF setup step and its two readout schemes. Cases 16, 17, 18,
 19, 22, 33, 38.
@@ -445,10 +445,10 @@ footer, and choose a *readout scheme*:
 - Summary: **5 created** (`PSU-01` … `PSU-05`). `PSU-04` has two parents,
   `INS-0003` and `INS-0005` (case 22).
 
-**Steps – FEE, keyword lines**
+**Steps – DET, keyword lines**
 
-1. **Import file** `examples/documents/L2_FEE_front_end_requirements.pdf`,
-   *Label* `FEE`, *Hierarchy level* `2`. **Analyze file →**.
+1. **Import file** `examples/documents/L2_DET_detector_readout_requirements.pdf`,
+   *Label* `DET`, *Hierarchy level* `2`. **Analyze file →**.
 2. *Header trim* `60`, *Footer trim* `40`.
 3. *Readout scheme*: **Keyword-line**. More fields appear: *Block starts at
    label* `ID`, *Block ends at label* `Compliance Comment`, *Label / value
@@ -457,7 +457,7 @@ footer, and choose a *readout scheme*:
    this document; leave them.
 4. Wait for the preview, **Continue to column mapping →**, **Run import**.
 
-**Expected result – FEE**
+**Expected result – DET**
 
 - The preview reads "6 row(s)" with columns `RequirementID`, `Type`,
   `Definition`, `ParentID`, `Verification`, `Compliance`, `Responsibility`,
@@ -465,11 +465,11 @@ footer, and choose a *readout scheme*:
 - The mapping page says "All columns mapped automatically."
 - Summary: **5 created**, and the warning "1 requirement ID(s) skipped — they
   already belong to another document in this project: INS-0005" (case 38: the
-  FEE PDF contains a block `INS-0005`, an ID INS already owns).
-- `FEE-001` and `FEE-004`, the first blocks on their pages, are there
-  (case 17). `FEE-005`'s Definition contains "APID : 0x1A3" and its ID stays
-  `FEE-005` (case 18: a "label : value" look-alike inside the text).
-- `FEE-003`'s parent is `DPU-0004`, a document at the same level that is not
+  DET PDF contains a block `INS-0005`, an ID INS already owns).
+- `DET-001` and `DET-004`, the first blocks on their pages, are there
+  (case 17). `DET-005`'s Definition contains "APID : 0x1A3" and its ID stays
+  `DET-005` (case 18: a "label : value" look-alike inside the text).
+- `DET-003`'s parent is `DPU-0004`, a document at the same level that is not
   imported yet: a yellow badge for now (case 33).
 
 A block runs from its start label to the next start label. The lines after
@@ -705,8 +705,8 @@ Cases 9, 10, 11, 12, 25, 30, 31, 32, 33, 34, 35, 36, 41, 46, 48, 49,
   - "1 Compliance / Applicability value(s) hold line breaks or control
     characters": Compliance, reads as `C C`, `INS-0011` (case 41).
 - **Parent references that don't point upward** (check only), 6 rows:
-  `DPU-0008 → DPU-0008` same document (case 35), `FEE-003 → DPU-0004` same
-  level (case 33), `INS-0011 → INS-0010` same document (case 32),
+  `DET-003 → DPU-0004` same level (case 33), `DPU-0008 → DPU-0008` same
+  document (case 35), `INS-0011 → INS-0010` same document (case 32),
   `INS-0012 → SW-TM-003` (case 34), `SW-HK-001 ↔ SW-HK-002` (case 36).
 - **Parent references lost to a withdrawn requirement** (check only), 5 rows:
 
@@ -785,12 +785,12 @@ under Settings: the requirements are restored.
 **Expected result**
 
 - "44 leaf requirement(s)". Columns: *External*, one column per document
-  (`L0 · MRD`, `L1 · INS`, `L2 · ICU`, `L2 · THM`, `L2 · PSU`, `L2 · FEE`,
+  (`L0 · MRD`, `L1 · INS`, `L2 · ICU`, `L2 · THM`, `L2 · PSU`, `L2 · DET`,
   `L2 · DPU`, `L3 · ASW`, `L4 · OPS`), then *Leaf*, *Title*, *Definition*,
   *Applicability*, *Compliance*, *Compliance Notes*.
 
   The number after **L** is the document's hierarchy level: ICU, THM, PSU,
-  FEE and DPU are all level 2. Documents of one level appear in the order you
+  DET and DPU are all level 2. Documents of one level appear in the order you
   created them.
 - `INS-0018` and `INS-0009` are leaf rows, struck through and shaded red
   (cases 6, 7).
@@ -911,21 +911,21 @@ keeps its old value, new value, source, time and note.
    ```text
    acronym,definition
    DPU,Data Processing Unit
-   FEE,Front-End Electronics
+   DET,Detector readout
    PSU,Power Supply Unit
    INS,Instrument
    ```
 
 2. **Glossary** tab → *File* `output/demo_glossary.csv`, keep **Replace
    existing acronyms** ticked, **Import**.
-3. Open the FEE table and hold the mouse over "FEE" in a Definition.
+3. Open the DET table and hold the mouse over "DET" in a Definition.
 
 **Expected result**
 
 - "Imported 4 acronym(s) from demo_glossary.csv (replaced the previous
   glossary)". The list shows the four entries.
-- In the table, the acronyms are underlined; the tooltip reads "Front-End
-  Electronics".
+- In the table, the acronyms are underlined; the tooltip reads "Detector
+  readout".
 - A LaTeX glossary works as well (`\newacronym{ASW}{ASW}{Application
   Software}`); untick **Replace existing acronyms** to add to the list.
 
@@ -1140,7 +1140,7 @@ python requirements_cli.py manage --clear-cache
   (`.csv` or `.xlsx`).
 - Step 3: "Template generated: output/requirements_template.xlsx", an empty
   sheet with the 18 headers.
-- Step 4: "Found 2 file(s) to process". The FEE PDF: "Extracted 6
+- Step 4: "Found 2 file(s) to process". The DET PDF: "Extracted 6
   requirements". The PSU PDF: "Extracted 0 requirements". The command line
   reads keyword-line PDFs only; a table PDF needs the GUI's table scheme
   (case 19, "differs").
@@ -1171,12 +1171,12 @@ debug = false
 MRD = documents/L0_MRD_mission_requirements.xlsx
 INS = documents/L1_INS_instrument_requirements_revB.xlsx
 DPU = documents/L2_DPU_subsystem_requirements.csv
-FEE = documents/L2_FEE_front_end_requirements.pdf
+DET = documents/L2_DET_detector_readout_requirements.pdf
 THM = documents/L2_THM_thermal_requirements.csv
 ASW = documents/L3_ASW_software_requirements_revB.csv_SEMICOLON
 
 [hierarchy]
-order = MRD, INS, DPU, FEE, THM, ASW   # most abstract first
+order = MRD, INS, DPU, DET, THM, ASW   # most abstract first
 
 [transforms]                        # ID templates
 ASW = SW-{Area}-{Num}
@@ -1293,11 +1293,11 @@ leaf, these included.
 | `DPU-0008` | Level 1 `INS-0007` and Level 0 its parent `1006`, but not `DPU-0008`: its cell `INS-0007 DPU-0008` names itself too, and a requirement is not its own ancestor | 24, 35 |
 | `OPS-004` | Level 5 `SW-TC-002`; Level 2 `DPU-0006`, which `SW-TC-002` writes as ` DPU-0006 ` (spaces around it); Level 0 `1004`, `1006`, INS-0004's parents, written on two lines of one cell | 23, 27 |
 | `SW-HK-004` | Level 2 `DPU-0003`, written `dpu-0003` | 28 |
-| `FEE-003` | Level 2 `DPU-0004`, a parent at the same level | 33 |
+| `DET-003` | Level 2 `DPU-0004`, a parent at the same level | 33 |
 | `INS-0012` | Level 5 `SW-TM-003`, a parent at a lower level (`SW-TM-003` has no row of its own); Level 1 `INS-0002` and Level 0 its parents `1002`, `1004`, written `1002; 1004`: numeric IDs stay `1002`, never `1002.0` | 21, 26, 34 |
 | `THM-04` | Level 1 `INS-0006`, written `EID-A INS 0006` | 49 |
 | `SW-HK-003` | Level 4 `THM-and-05` and `THM-or-02` | 29, 50 |
-| `INS-0016`, `DPU-0009`, `FEE-002`, `THM-01`, `THM-04`, `SW-TM-004` | Definitions with `10⁻⁶`, `Ω ±`, `µs`, `°C ±`, `ß`, `≤ 10 µs`, as written | 42 |
+| `INS-0016`, `DPU-0009`, `DET-002`, `THM-01`, `THM-04`, `SW-TM-004` | Definitions with `10⁻⁶`, `Ω ±`, `µs`, `°C ±`, `ß`, `≤ 10 µs`, as written | 42 |
 | `OPS-005` | Level 5 `SW-TC-001`, Level 1 `INS-0004`; `SW-TC-001` has no row of its own | 20, 22 |
 | `INS-0015/16/17` | Compliance `N/A`, `NA`, `None`, as written | 39 |
 

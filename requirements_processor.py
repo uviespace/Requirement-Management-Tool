@@ -253,7 +253,7 @@ def main(argv: Optional[Sequence[str]] = None):
         epilog="""
 Examples:
   # Process a single PDF file
-  %(prog)s examples/documents/L2_FEE_front_end_requirements.pdf
+  %(prog)s examples/documents/L2_DET_detector_readout_requirements.pdf
 
   # Process all sources from a config file
   %(prog)s -c examples/demo.cfg

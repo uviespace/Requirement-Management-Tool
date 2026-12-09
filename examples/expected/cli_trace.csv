@@ -1,4 +1,4 @@
-RequirementID;Level -1 (External);Level 0 (MRD);Level 1 (INS);Level 2 (DPU);Level 3 (FEE);Level 4 (THM);Level 5 (ASW);Level 6 (OPS);Definition;Applicability;Compliance
+RequirementID;Level -1 (External);Level 0 (MRD);Level 1 (INS);Level 2 (DPU);Level 3 (DET);Level 4 (THM);Level 5 (ASW);Level 6 (OPS);Definition;Applicability;Compliance
 1010;;;;;;;;;The DEMO payload mass shall not exceed 25 kg.;;
 INS-0008;;1009 [DELETED];;;;;;;The INS shall provide a lamp for in-flight flat-field calibration.;Y;NC
 INS-0009;;1008;;;;;;;The INS shall report heater currents in housekeeping.;Y;C
@@ -13,11 +13,11 @@ INS-0017;;;;;;;;;The INS shall accept observation plans of up to 500 commands.;Y
 DPU-0007;;1006;INS-0007;;;;;;The DPU shall protect the mass memory with an error detection and correction code.;;
 DPU-0008;;1006;INS-0007;;;;;;The DPU shall scrub the mass memory at least once per hour.;;
 DPU-0009;;1002, 1004;INS-0002;;;;;;The DPU shall terminate each data link with 100 Ω ± 10 % differential impedance.;;
-FEE-001;;1001;INS-0001;;;;;;The FEE shall digitise each detector pixel with a resolution of 16 bit.;;C
-FEE-002;;1005, 1008;INS-0003;;;;;;The FEE shall time-stamp each detector frame with a resolution of 10 µs.;;C
-FEE-003;;1004, 1006;INS-0004;DPU-0004;;;;;The FEE shall execute configuration commands received from the DPU.;;C
-FEE-004;;1007;INS-0005;;;;;;The FEE shall consume less than 6 W in all operating modes.;;PC
-FEE-005;;1001;INS-0001;;;;;;The FEE shall report its status in housekeeping packets with APID : 0x1A3 at a rate of 1 Hz.;;C
+DET-001;;1001;INS-0001;;;;;;The DET shall digitise each detector pixel with a resolution of 16 bit.;;C
+DET-002;;1005, 1008;INS-0003;;;;;;The DET shall time-stamp each detector frame with a resolution of 10 µs.;;C
+DET-003;;1004, 1006;INS-0004;DPU-0004;;;;;The DET shall execute configuration commands received from the DPU.;;C
+DET-004;;1007;INS-0005;;;;;;The DET shall consume less than 6 W in all operating modes.;;PC
+DET-005;;1001;INS-0001;;;;;;The DET shall report its status in housekeeping packets with APID : 0x1A3 at a rate of 1 Hz.;;C
 THM-01;;1003;INS-0006;;;;;;The THM shall keep the detector at -40 °C ± 0.5 °C during science operations.;;
 THM-03;;1007;INS-0005;;;;;;The THM heater power shall not exceed 4 W.;;
 THM-04;;1003;INS-0006;;;;;;The THM shall measure the detector temperature with an accuracy of 0.1 °C (Maßtoleranz).;;

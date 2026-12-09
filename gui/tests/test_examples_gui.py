@@ -27,7 +27,7 @@ DOCS = EXAMPLES / "documents"
 EXPECTED = json.loads((EXAMPLES / "expected" / "gui_findings.json").read_text(encoding="utf-8"))
 with (EXAMPLES / "expected" / "gui_trace.csv").open(encoding="utf-8", newline="") as _fh:
     EXPECTED_TRACE = {row["RequirementID"]: row for row in csv.DictReader(_fh, delimiter=";")}
-DOC_COLUMNS = ["MRD", "INS", "ICU", "DPU", "PSU", "FEE", "THM", "ASW", "OPS"]
+DOC_COLUMNS = ["MRD", "INS", "ICU", "DPU", "PSU", "DET", "THM", "ASW", "OPS"]
 
 PDF_MARGINS = {"header_pt": 60, "footer_pt": 40}
 # (step, document label, hierarchy level, file, run_import keyword arguments):
@@ -39,7 +39,7 @@ STEPS = [
     ("03 ICU", "ICU", 2, "L2_ICU_subsystem_requirements.csv", {}),
     ("04 PSU", "PSU", 2, "L2_PSU_power_requirements.pdf",
      {"pdf_settings": json.dumps({"scheme": "table", **PDF_MARGINS})}),  # ID, Parent, Text: aliases
-    ("05 FEE", "FEE", 2, "L2_FEE_front_end_requirements.pdf",
+    ("05 DET", "DET", 2, "L2_DET_detector_readout_requirements.pdf",
      {"pdf_settings": json.dumps({"scheme": "keyword_line", **PDF_MARGINS})}),
     ("06 THM", "THM", 2, "L2_THM_thermal_requirements.csv", {}),
     ("07 ASW rev A", "ASW", 3, "L3_ASW_software_requirements_revA.csv_SEMICOLON",
