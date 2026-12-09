@@ -52,7 +52,10 @@ def load_config(cfg_path: str) -> TracerConfig:
     # No interpolation: '%' is literal (a path may contain '%20')
     parser = configparser.ConfigParser(interpolation=None)
     parser.optionxform = str  # preserve key case
-    parser.read(cfg_path)
+    try:
+        parser.read(cfg_path)
+    except configparser.Error as exc:  # one line: the messages span several
+        raise ValueError(f"{cfg_path.name} is not a valid config file: {' '.join(str(exc).split())}") from exc
 
     config = TracerConfig()
     base_dir = cfg_path.parent

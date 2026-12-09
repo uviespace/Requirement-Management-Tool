@@ -243,7 +243,7 @@ def run(
         _write(rows, dest, fmt)
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="requirements_cli.py matrix",
         description="Dissect annotated ancestry back into per-source compliance matrices."
@@ -277,7 +277,12 @@ def main(argv=None) -> None:
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(message)s",
     )
-    run(args.config, args.ancestry, args.output_dir, args.normalized_dir, args.fmt)
+    try:
+        run(args.config, args.ancestry, args.output_dir, args.normalized_dir, args.fmt)
+    except (FileNotFoundError, ValueError) as exc:  # a config error
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

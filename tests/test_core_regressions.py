@@ -808,3 +808,38 @@ def test_final_a_source_missing_from_the_hierarchy_is_warned(tmp_path, caplog):
         load_config(str(cfg))
     [warning] = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert "'B'" in warning and "[hierarchy]" in warning
+
+
+def test_final_manage_batch_fails_when_a_file_fails_and_reads_csvsimple(tmp_path, monkeypatch, capsys):
+    import requirements_cli
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    _csv(docs / "a.csv", "RequirementID;ParentID\nA-1;\n")
+    _csv(docs / "b.csv_SEMICOLON", "RequirementID;ParentID\nB-1;\n")
+    monkeypatch.chdir(tmp_path)  # outputs go to output/, the cache to .cache/
+    assert requirements_cli.main(["manage", "--batch", str(docs)]) == 0
+    assert (tmp_path / "output" / "b_normalized.csv").exists()
+    _csv(docs / "c.csv", MALFORMED)
+    assert requirements_cli.main(["manage", "--batch", str(docs)]) == 1
+    assert "BATCH COMPLETE: 2/3" in capsys.readouterr().out
+
+
+def test_final_a_file_with_no_requirements_is_warned(tmp_path, monkeypatch, capsys):
+    import requirements_cli
+
+    src = _csv(tmp_path / "empty.csv", "RequirementID;ParentID\n")
+    monkeypatch.chdir(tmp_path)
+    requirements_cli.main(["manage", str(src)])
+    assert "WARNING: empty.csv yielded 0 requirements" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["matrix", "manage"])
+def test_final_a_bad_cfg_is_one_error_line_not_a_traceback(tmp_path, capsys, command):
+    import requirements_cli
+
+    cfg = _csv(tmp_path / "bad.cfg", "output_dir = out\n")  # no section header
+    assert requirements_cli.main([command, "-c", str(cfg)]) == 1
+    out = capsys.readouterr()
+    [line] = [l for l in (out.out + out.err).splitlines() if "Error" in l]
+    assert "bad.cfg" in line and "Traceback" not in out.err
