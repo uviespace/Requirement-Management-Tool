@@ -83,13 +83,9 @@ You need Python 3.10 or newer and git.
 1. Clone the repository and open a terminal in its folder:
 
    ```bash
-   git clone <repository address>
+   git clone https://github.com/ChristopherGra/Requirement-Management-Tool.git
    cd Requirement-Management-Tool
    ```
-
-   The address is the first command under *Installation* in
-   [README.md](../README.md), or behind the green **Code** button on the
-   repository's web page.
 2. Create the core environment and install its packages:
 
    ```bash
