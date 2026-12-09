@@ -514,6 +514,13 @@ def test_4b_C_self_reference_and_cycle_members_stay_leaves():
     assert set(tracer.filter_redundant(ancestry)[1]) == {"DPU-8", "A", "B"}
 
 
+
+def test_final_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf():
+    """D names A, A and B name each other: only D is a leaf (the GUI agrees,
+    gui/tests/test_fixes.py, same shape)."""
+    tracer = _tracer({"L0": [("A-1", "B-1"), ("B-1", "A-1"), ("D-1", "A-1")]})
+    assert list(tracer.filter_redundant(tracer.trace())[0]) == ["D-1"]
+
 def test_4b_1_prose_in_parent_id_is_reported_not_traced(caplog):
     tracer = _tracer({"L0": [("1001", "")], "L1": [("R-1", "See operations concept 1001 SRD-7")]})
     with caplog.at_level(logging.WARNING):

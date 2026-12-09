@@ -337,6 +337,19 @@ def test_a_parent_cycle_keeps_both_in_the_trace(db, seed_project, make_requireme
     assert (traced.up_count, traced.down_compliance) == (1, "C")  # B only, never A itself
 
 
+
+def test_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf(db, seed_project, make_requirement):
+    """D names A, A and B name each other: D derives from both, so only D is a
+    leaf, as in the CLI (tests/test_core_regressions.py, same shape)."""
+    from rm_sprint.services.tracing import build_flowdown
+
+    project, doc = seed_project()
+    make_requirement(doc, "A-1", parent_refs="B-1")
+    make_requirement(doc, "B-1", parent_refs="A-1")
+    make_requirement(doc, "D-1", parent_refs="A-1")
+    importer.rebuild_links(db, project)
+    db.commit()
+    assert [row.leaf.req_key for row in build_flowdown(db, project).rows] == ["D-1"]
 # ------------------------------------- 2.8 hierarchy level change, stale flags
 
 def test_changing_a_level_rebuilds_the_same_level_flags(client, db, seed_project, make_requirement):

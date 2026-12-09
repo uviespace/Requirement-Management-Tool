@@ -643,13 +643,25 @@ def build_flowdown(db: Session, project: Project) -> TraceResult:
     # Leaves: requirements nobody derives from (RM default filter) — or only
     # their own ancestors do: a ParentID cycle (A names B, B names A) would
     # otherwise leave none of its members as a leaf and drop it from the trace.
-    # A superseded document's requirements appear only where something still
-    # names them.
+    # Every descendant counts, as in the CLI: with D naming A and A, B naming
+    # each other, D is the only leaf. A superseded document's requirements
+    # appear only where something still names them.
+    def is_leaf(req_id: int) -> bool:
+        ancestors = _ancestor_ids(links_of_child, req_id)
+        seen, stack = set(), [req_id]
+        while stack:
+            for child in children_of.get(stack.pop(), ()):
+                if child not in ancestors:
+                    return False
+                if child not in seen:
+                    seen.add(child)
+                    stack.append(child)
+        return True
+
     superseded = {d.id for d in docs if d.superseded_by_id is not None}
     leaves = [
         r for r in reqs
-        if r.document_id not in superseded
-        and (r.id not in children_of or children_of[r.id] <= _ancestor_ids(links_of_child, r.id))
+        if r.document_id not in superseded and (r.id not in children_of or is_leaf(r.id))
     ]
 
     result = TraceResult(
