@@ -57,13 +57,13 @@ does exactly this; run it from `gui/` with `python -m pytest tests/test_examples
 | 2 | INS (1) | INS rev A | `rationale` → Remarks |
 | 3 | ICU (2) | ICU csv | — |
 | 4 | PSU (2) | PSU pdf | scheme table, header 60 pt, footer 40 pt; `ID`, `Parent`, `Text` map automatically |
-| 5 | DET (2) | DET pdf | scheme keyword line, header 60 pt, footer 40 pt |
+| 5 | DET (2) | DET pdf | scheme keyword line, header 60 pt, footer 40 pt; review page: `INS-0005` → skip (case 38) |
 | 6 | THM (2) | THM csv | — |
 | 7 | ASW (3) | ASW rev A | ID template `SW-{Area}-{Num}`; `area`, `num` → skip |
 | 8 | OPS (4) | OPS xlsx | `1` → skip |
-| 9 | INS, update | INS rev B | as step 2 |
+| 9 | INS, update | INS rev B | as step 2; review page: every change as ticked |
 | 10 | DPU (2) | DPU csv | — |
-| 11 | ASW, update | ASW rev B | as step 7 |
+| 11 | ASW, update | ASW rev B | as step 7; review page: every change as ticked |
 | 12 | ICU settings | — | superseded by DPU (by hand: ASW still names ICU identifiers) |
 
 To change the data, edit `build_examples.py`, run `python examples/build_examples.py`,
@@ -117,7 +117,7 @@ consistency rules. Everywhere else both tools give the same answer.
 | 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor; a warning names DPU-0008 (names itself) | same; Resolve: same level (it names itself), not as text that is not an identifier |
 | 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed); a cycle warning names both, and each gets a same-document warning | same (assumed); Resolve: same level |
 | 37 | DPU | DPU-0005 | duplicate ID within a document | one requirement, the first row (Title `Compression`); a duplicate warning names it | same; import reports duplicate key |
-| 38 | DET | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | conflict reported, row skipped |
+| 38 | DET | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | a conflict on the review page: **skip** leaves INS-0005 in INS (the course's choice, Lesson 7), **move here** takes it to DET |
 | 39 | INS | INS-0015/16/17 | Compliance `N/A`, `NA`, `None` | kept as written | same |
 | 40 | INS rev B | INS-0013 | Applicability N with Compliance C | kept as C (differs: the CLI passes values through, it has no rules) | Compliance forced to `-` (the project database's consistency rule; the import summary lists it) |
 | 41 | INS | INS-0011 | line break in Compliance (`C⏎C`) | kept as written (no silent rewrite); a warning names INS-0011 | kept as written; Resolve: line breaks/control characters lists it |
