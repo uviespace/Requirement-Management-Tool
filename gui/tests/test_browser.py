@@ -333,3 +333,51 @@ def test_choosing_a_document_keeps_a_typed_id_template(page, server, db, seed_pr
     page.fill("input[name=id_template]", "MY-{N}")
     page.select_option("select[name=doc_mode]", str(doc.id))
     assert page.input_value("input[name=id_template]") == "MY-{N}"
+
+
+def test_apply_waits_until_every_conflict_is_decided(page, server, db, tmp_path):
+    """The review page before an update (Task 9): no conflict has a default,
+    so Apply stays disabled until each one has a choice."""
+    from rm_sprint.models import Document, Project, Requirement
+    from rm_sprint.services import importer
+    from rm_sprint.services.changes import write_fields
+
+    project = Project(code="REV", name="Review")
+    db.add(project)
+    db.flush()
+    doc = Document(project_id=project.id, label="D", hierarchy_level=0)
+    db.add(doc)
+    db.flush()
+    importer.run_import(db, project, doc, importer.save_upload(project, "d.csv", b"RequirementID;Title\nR-1;one\nR-2;two\n"))
+    for req in db.query(Requirement).filter_by(document_id=doc.id):
+        write_fields(db, req, {"Title": req.title + " by hand"}, source="manual")
+    db.commit()
+    update = tmp_path / "d.csv"
+    update.write_text("RequirementID;Title\nR-1;ONE\nR-2;TWO\nR-3;three\n", encoding="utf-8")
+
+    page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
+    page.set_input_files("#import-file", str(update))
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    page.click("button:has-text('Analyze file')")
+    page.wait_for_load_state("networkidle")
+    page.click("button:has-text('Run import')")
+    page.wait_for_load_state("networkidle")
+
+    apply = page.locator("button[data-apply]")
+    conflicts = page.locator("tr[data-conflict]")
+    assert conflicts.count() == 2 and apply.is_disabled()
+    conflicts.nth(0).locator("input[value=keep]").check()
+    assert apply.is_disabled()
+    conflicts.nth(1).locator("input[value=take]").check()
+    assert apply.is_enabled()
+
+    page.click("button[data-tick-all='0']")
+    assert page.locator("input[name=take]:checked").count() == 0
+    page.click("button[data-tick-all='1']")
+    assert page.locator("input[name=take]:checked").count() == 1
+    apply.click()
+    page.wait_for_load_state("networkidle")
+    assert "Imported into document" in page.content()
+    db.expire_all()
+    titles = {r.req_key: r.title for r in db.query(Requirement).filter_by(project_id=project.id)}
+    assert titles == {"R-1": "one by hand", "R-2": "TWO", "R-3": "three"}
