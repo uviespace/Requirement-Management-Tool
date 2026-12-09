@@ -1,9 +1,8 @@
-# Requirements Management Tool - Core Dependencies
-# Updated: November 18, 2025
+# Requirements Management Tool - what the core imports
 
-# Data Processing
-pandas>=2.2.0,<3.0.0      # DataFrame operations, Excel/CSV processing
-openpyxl>=3.1.0,<4.0.0    # Excel file support (.xlsx, .xlsm)
+pandas>=2.2.0,<3.0.0      # every table: Excel/CSV reading and writing
+openpyxl>=3.1.0,<4.0.0    # the .xlsx engine pandas reads and writes with
+PyMuPDF>=1.24.0,<2.0.0    # PDF reading (imported as fitz)
 
-# PDF Processing
-PyMuPDF>=1.24.0,<2.0.0    # PDF text extraction and parsing
+# Tests (tests/)
+pytest>=8.0

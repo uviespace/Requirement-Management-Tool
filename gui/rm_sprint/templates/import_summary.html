@@ -71,15 +71,6 @@
         <strong>{{ summary.links_same_level }}</strong>
       </li>
       {% endif %}
-      {% if summary.findings %}
-      <li class="list-group-item d-flex justify-content-between">
-        <span>Requirements whose verdict needs a human
-          <span class="text-muted small">
-            {% for reason, count in summary.reasons|dictsort %}{{ reason|replace('_', ' ') }} {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}
-          </span></span>
-        <strong>{{ summary.findings }}</strong>
-      </li>
-      {% endif %}
       {% if summary.cleaned_values %}
       <li class="list-group-item d-flex justify-content-between">
         <span>Subsystem lists flattened onto one line

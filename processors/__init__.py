@@ -4,7 +4,7 @@ Excel/CSV and PDF requirement extraction.
 """
 
 from .excel_processor import ExcelProcessor
-from .pdf_processor import PDFProcessor
+from .pdf_extract import PDFProcessor
 
 __all__ = [
     'ExcelProcessor',

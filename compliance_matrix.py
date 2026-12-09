@@ -13,11 +13,11 @@ Workflow:
      placed in <output_dir>/compliance/
 
 Usage:
-  python compliance_matrix.py -c examples/demo.cfg
-  python compliance_matrix.py -c examples/demo.cfg --ancestry output/ancestry_trace_new.xlsx
-  python compliance_matrix.py -c examples/demo.cfg --output-dir output/compliance/
-  python compliance_matrix.py -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
-  python compliance_matrix.py -c examples/demo.cfg --fmt xlsx
+  python requirements_cli.py matrix -c examples/demo.cfg
+  python requirements_cli.py matrix -c examples/demo.cfg --ancestry output/ancestry_trace_new.xlsx
+  python requirements_cli.py matrix -c examples/demo.cfg --output-dir output/compliance/
+  python requirements_cli.py matrix -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
+  python requirements_cli.py matrix -c examples/demo.cfg --fmt xlsx
 """
 
 import argparse
@@ -29,14 +29,10 @@ import pandas as pd
 
 from utils.constants import COLUMNS
 from utils.io_helpers import read_table, write_xlsx
-from utils.tracer.config import load_config, TracerConfig, SourceEntry, slugify_label
+from utils.tracer.config import load_config, SourceEntry, slugify_label
 from utils.tracer.loader import requirement_ids
 
 log = logging.getLogger(__name__)
-
-# All DOORS columns we want in the output (standard 18-col schema)
-OUTPUT_COLS = list(COLUMNS)
-
 
 def _load_df(path: Path, sheet: str | None = None) -> pd.DataFrame:
     suffix = path.suffix.lower()
@@ -115,7 +111,7 @@ def _extract_rows(
                lets us find and include it anyway.
     """
     rows = ancestry[ancestry["RequirementID"].str.strip().isin(req_ids)].copy()
-    missing = [c for c in OUTPUT_COLS if c not in ancestry.columns]
+    missing = [c for c in COLUMNS if c not in ancestry.columns]
     for m in missing:
         rows[m] = ""
         log.warning("Column %r missing from ancestry — blanked in output", m)
@@ -155,7 +151,7 @@ def _extract_rows(
                 extra = source_df[
                     source_df["RequirementID"].str.strip().isin(found_in_level)
                 ].copy()
-                for m in [c for c in OUTPUT_COLS if c not in extra.columns]:
+                for m in [c for c in COLUMNS if c not in extra.columns]:
                     extra[m] = ""
                 extra = extra[
                     ~(
@@ -163,12 +159,12 @@ def _extract_rows(
                         & (extra["ParentID"].str.strip() == "")
                     )
                 ]
-                rows = pd.concat([rows, extra[OUTPUT_COLS]], ignore_index=True)
+                rows = pd.concat([rows, extra[COLUMNS]], ignore_index=True)
                 log.debug(
                     "Added %d ancestor-only rows via %s", len(extra), level_col
                 )
 
-    return rows[OUTPUT_COLS].reset_index(drop=True)
+    return rows[COLUMNS].reset_index(drop=True)
 
 
 def _write(df: pd.DataFrame, path: Path, fmt: str) -> None:
@@ -247,8 +243,9 @@ def run(
         _write(rows, dest, fmt)
 
 
-def main() -> None:
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(
+        prog="requirements_cli.py matrix",
         description="Dissect annotated ancestry back into per-source compliance matrices."
     )
     parser.add_argument("-c", "--config", required=True, help="Path to .cfg file")
@@ -274,7 +271,7 @@ def main() -> None:
         help="Output format (default: csv)",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
@@ -284,5 +281,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
-
+    raise SystemExit("compliance_matrix.py was merged into the single command line: run `python requirements_cli.py matrix -c <cfg>`")

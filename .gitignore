@@ -22,7 +22,7 @@ INTERNAL_DOCS*
 /processors/*
 !processors/__init__.py
 !processors/excel_processor.py
-!processors/pdf_processor.py
+!processors/pdf_extract.py
 
 # Data Directories
 /archive/

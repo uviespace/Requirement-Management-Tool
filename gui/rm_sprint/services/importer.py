@@ -31,16 +31,13 @@ from ..models import (
     utcnow,
 )
 from ..rm_bridge import corrected_column_mapping, non_interactive, rm, source_text_kept
-from .changes import record_change
-
-# ParentID / RequirementID cells may hold several identifiers
-ID_SPLIT_RE = re.compile(r"[\s,;]+")
+from .changes import record_change, write_fields
 
 # Compliance / Applicability values are single tokens by convention, but source
 # documents deliver them with line breaks from wrapped spreadsheet cells. The
 # vocabulary itself is left alone — a project using "Y"/"-"/"???" instead of
-# C/PC/NC is not an error and aggregate_compliance concatenates it as-is (see
-# CONTEXT.md). Manual edits clean these columns (clean_short_value).
+# C/PC/NC is not an error and aggregate_compliance concatenates it as-is.
+# Manual edits clean these columns (clean_short_value).
 SHORT_VALUE_COLUMNS = ("Compliance", "Applicability", "SubSysApplicability")
 # Of those, the ones whose special characters indicate a defect worth listing.
 # An import keeps them as written and Resolve lists them (tracing.special_char_values):
@@ -62,8 +59,10 @@ def is_marked_deleted(values: dict) -> bool:
 
 
 def has_special_chars(value: str) -> bool:
-    """Would ``clean_short_value`` change this value?"""
-    return bool(value) and clean_short_value(value) != value
+    """Does a Compliance/Applicability value hold a line break, control or
+    zero-width character? The core's rule (utils/tracer/loader.has_special_chars),
+    the one the CLI warns by."""
+    return rm().has_special_chars(value)
 
 
 def clean_short_value(value: str) -> str:
@@ -74,19 +73,9 @@ def clean_short_value(value: str) -> str:
     return _WHITESPACE_RUN_RE.sub(" ", _CONTROL_RE.sub("", value)).strip()
 
 
-def _has_content(token: str) -> bool:
-    """Tokens without any alphanumeric content ("-", "---") are table-separator
-    artifacts from the source document, not identifiers."""
-    return bool(re.search(r"[A-Za-z0-9]", token))
-
-
-def split_ids(cell: str) -> list:
-    return [token for token in ID_SPLIT_RE.split(cell or "") if token and _has_content(token)]
-
-
 # A ParentID cell that says "Created" is not naming a parent: it states that
 # the requirement originates in the document it sits in. There is nothing to
-# trace up and nothing to review — see CONTEXT.md, "Origin Marker".
+# trace up and nothing to review.
 ORIGIN_MARKERS = {"created"}
 
 
@@ -95,7 +84,7 @@ def is_origin_marker(token: str) -> bool:
 
 
 def has_origin_marker(cell: str) -> bool:
-    return any(is_origin_marker(token) for token in split_ids(cell))
+    return any(is_origin_marker(token) for token in rm().parent_ids(cell or ""))
 
 
 def looks_like_id(token: str) -> bool:
@@ -168,15 +157,9 @@ class Inspection:
 
 
 def _auto_target(lib, column: str) -> str:
-    """The RM column a source column maps to, exact name first.
-
-    RM's COLUMN_MAPPING sends "applicability" to *SubSysApplicability* and
-    offers no route to Applicability at all, so a file carrying both columns —
-    the real sheets do — loses one of them: the Y/N lands in the subsystem
-    field and the subsystem abbreviations (OBC, PDU, "GNC/ASW") are dropped.
-    An exact name match therefore wins over the alias table; the aliases still
-    handle everything that isn't already named after its target.
-    """
+    """The RM column a source column maps to: a column named after an RM
+    column ("Parent ID", "sub_type") is that column, whatever the alias table
+    says; the aliases handle everything else."""
     exact = {c.lower(): c for c in lib.COLUMNS}
     return exact.get(_squashed(column)) or lib.COLUMN_MAPPING.get(column, "")
 
@@ -237,9 +220,9 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
             sheets = [str(s) for s in xls.sheet_names]
             selected = sheet_name if sheet_name in sheets else sheets[0]
             df = pd.read_excel(xls, sheet_name=selected, nrows=0)
-    else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces)
+    else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces), header only
         sheets, selected = [], None
-        df = lib.read_table(path)
+        df = lib.read_table(path, nrows=0)
 
     # mirror RM's _standardize_columns
     columns = [str(c).strip().lower().replace('"', "") for c in df.columns]
@@ -261,13 +244,11 @@ def inspect_pdf(path: Path, pdf_settings: dict) -> Inspection:
     Mirrors inspect_file's excel/csv path so a PDF, once its page range/crop/scheme
     are confirmed, reaches the same column-mapping screen the same way.
     """
-    from .pdf_extract import extract as pdf_extract_rows
-
     lib = rm()
-    columns, rows = pdf_extract_rows(path, pdf_settings)
+    columns, rows = lib.pdf_extract.extract(path, pdf_settings)
 
     # A PDF's raw column "name" is really just whatever the table's cell
-    # detector split off — see services/pdf_extract.py's _join_wrapped for one
+    # detector split off — see processors/pdf_extract.py's _join_wrapped for one
     # way a header can come out cosmetically mangled ("n Justification") while
     # every actual value in the column is fine. The mapping screen can't ask
     # someone to trust a label like that, so it gets a few real values instead.
@@ -332,11 +313,6 @@ class ImportSummary:
     deleted_in_source: int = 0  # rows the file itself marks deleted (see is_marked_deleted)
     marked_deleted: list = field(default_factory=list)  # req_keys newly marked deleted by this import
     superseded: list = field(default_factory=list)  # labels of documents this import took over completely
-    # Never populated while the verdict engine is archived (archive/verdict-engine/) —
-    # left declared at their defaults so import_summary.html's guard on
-    # `summary.findings` keeps working unchanged either way.
-    findings: int = 0
-    reasons: dict = field(default_factory=dict)
 
 
 class RemovalsNeedConfirmation(Exception):
@@ -372,15 +348,12 @@ def run_import(
     kind = detect_kind(path)
 
     if kind == "pdf":
-        # Native extraction (services/pdf_extract.py), not RM's PDFProcessor —
-        # that scanner only recognizes one exact layout none of the real source
-        # PDFs use. The chosen column mapping is applied by hand here since
+        # The core's PDF reader with the scheme, crop and labels chosen on
+        # screen. The chosen column mapping is applied by hand here since
         # nothing downstream of this (normalize_dataframe etc.) runs for PDFs.
-        from .pdf_extract import extract as pdf_extract_rows
-
         lib = rm()
         settings_dict = json.loads(pdf_settings) if pdf_settings else {}
-        columns, extracted = pdf_extract_rows(path, settings_dict)
+        columns, extracted = lib.pdf_extract.extract(path, settings_dict)
 
         # Mirrors the non-pdf branch below: an explicit choice wins, otherwise
         # fall back to RM's alias table — import_mapping.html only emits a
@@ -439,10 +412,11 @@ def run_import(
 
     summary = ImportSummary(total_rows=len(rows))
 
-    # Split multi-ID cells: "ID1 ID2" becomes two logical requirements (RM tracer behavior)
+    # A multi-ID cell ("ID1 ID2") is several requirements, split as the CLI
+    # tracer splits it (the core's requirement_ids: "EID-A IRD 2001" is one ID)
     incoming: dict[str, dict] = {}
     for row in rows:
-        keys = split_ids(_clean(row.get("RequirementID")))
+        keys = lib.requirement_ids(_clean(row.get("RequirementID")))
         if not keys:
             summary.skipped_no_id += 1
             continue
@@ -532,18 +506,9 @@ def run_import(
         marked = in_source or document.superseded_by_id is not None
         if key in existing_in_doc:
             req = existing_in_doc[key]
-            changed = False
-            for col, attr in RM_COLUMN_TO_ATTR.items():
-                if col == "RequirementID":
-                    continue
-                new_value = values[col]
-                old_value = getattr(req, attr) or ""
-                if new_value != old_value:
-                    if (req.id, col) in manual_fields:
-                        summary.overwritten_edits.append((key, col, old_value, new_value))
-                    record_change(db, req, col, old_value, new_value, source="import")
-                    setattr(req, attr, new_value)
-                    changed = True
+            written = write_fields(db, req, values, source="import")
+            summary.overwritten_edits += [(key, *w) for w in written if (req.id, w[0]) in manual_fields]
+            changed = bool(written)
             if marked and req.status == "active":
                 record_change(db, req, "Status", "active", "deleted", source="import",
                               note="marked deleted in source document")
@@ -565,11 +530,8 @@ def run_import(
         elif key in existing_elsewhere:
             summary.conflicts.append(key)
         else:
-            req = Requirement(project_id=project.id, document_id=document.id, req_key=key)
-            for col, attr in RM_COLUMN_TO_ATTR.items():
-                if col == "RequirementID":
-                    continue
-                setattr(req, attr, values[col])
+            req = Requirement(project_id=project.id, document_id=document.id, req_key=key,
+                              **{RM_COLUMN_TO_ATTR[col]: value for col, value in values.items()})
             if marked:
                 req.status = "deleted"
                 if in_source:
@@ -666,8 +628,10 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
                 continue
             parent = by_key.get(parent_key) or by_norm.get(lib.norm_id(parent_key))
             if parent is req:
-                # Naming itself traces nowhere: no edge. Resolve lists it with
-                # the same-level references (tracing.same_level_parent_refs).
+                # Naming itself resolves, to the same document, but traces
+                # nowhere: no edge. Counted like any same-level reference;
+                # Resolve lists it with them (tracing.same_level_parent_refs).
+                counts.resolved += 1
                 counts.same_level += 1
                 continue
             if parent is None and not looks_like_id(parent_key):

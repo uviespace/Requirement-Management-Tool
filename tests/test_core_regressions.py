@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from processors.excel_processor import ExcelProcessor
-from processors.pdf_processor import PDFProcessor
+from processors.pdf_extract import PDFProcessor
 from utils.base_processor import Requirement
 from utils.cache import FileCache
 from utils.text_processing import clean_cell_value
@@ -150,29 +150,33 @@ def test_1_7_eof_or_ctrl_c_at_a_prompt_aborts_and_is_not_cached(tmp_path, monkey
     assert "column_mappings" not in cache.get_choices(str(src))
 
 
-def test_1_8_pdf_page_start_is_not_cut(tmp_path):
+def _keyword_pdf(path, pages):
+    """A PDF in the keyword-line layout, one page per text."""
     pymupdf = pytest.importorskip("pymupdf")
-    pdf = tmp_path / "spec.pdf"
     doc = pymupdf.open()
-    for n in (1, 2):
-        doc.new_page().insert_text(
-            (72, 72),
-            f"ID : APP-00{n}\nObject Type : Requirement\n"
-            f"The software shall do thing {n}.\nCompliance Comment : none",
-        )
-    doc.save(pdf)
+    for text in pages:
+        doc.new_page().insert_text((72, 72), text)
+    doc.save(path)
     doc.close()
+    return path
+
+
+def test_1_8_pdf_page_start_is_not_cut(tmp_path):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        f"ID : APP-00{n}\nObject Type : Requirement\n"
+        f"The software shall do thing {n}.\nCompliance Comment : none"
+        for n in (1, 2)
+    ])
     reqs = PDFProcessor(cache=None).extract_requirements(pdf)
     assert [r.requirement_id for r in reqs] == ["APP-001", "APP-002"]
 
 
-def test_1_9_pdf_keyword_inside_a_line_is_not_a_field():
-    req = PDFProcessor(cache=None)._parse_requirement_block([
-        "ID : APP-001",
-        "Object Type : Requirement",
-        "The APID : 0x1A3 shall be used.",
-        "Compliance Comment : none",
+def test_1_9_pdf_keyword_inside_a_line_is_not_a_field(tmp_path):
+    pdf = _keyword_pdf(tmp_path / "spec.pdf", [
+        "ID : APP-001\nObject Type : Requirement\n"
+        "The APID : 0x1A3 shall be used.\nCompliance Comment : none"
     ])
+    [req] = PDFProcessor(cache=None).extract_requirements(pdf)
     assert req.requirement_id == "APP-001"
     assert req.definition == "The APID : 0x1A3 shall be used."
 
@@ -558,3 +562,63 @@ def test_4b_only_an_id_shaped_trailing_identifier_strips_the_prefix():
     assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
     assert parent_ids("EID-A Section 5") == ["EID-A", "Section", "5"]
     assert requirement_ids("EID-A IRD 2001") == ["IRD-2001"]
+
+
+# ── Task 5 ───────────────────────────────────────────────────────────────────
+
+def test_5_cli_hands_leading_options_to_the_command(tmp_path):
+    """'requirements_cli.py trace -c x.cfg' failed in argparse ("unrecognized
+    arguments: -c"): REMAINDER does not take a leading option."""
+    import requirements_cli
+
+    assert requirements_cli.main(["trace", "-c", str(tmp_path / "missing.cfg")]) == 1
+
+
+@pytest.mark.parametrize("script, command", [
+    ("requirements_tracer.py", "trace"),
+    ("requirements_processor.py", "manage"),
+    ("compliance_matrix.py", "matrix"),
+])
+def test_5_an_old_script_points_to_the_command_line(script, command):
+    """Run as before, a merged script must not exit 0 having done nothing: an
+    older trace left in output/ would pass for a current one."""
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([sys.executable, script, "-c", "x.cfg"], cwd=root, capture_output=True, text=True)
+    assert run.returncode != 0
+    assert f"python requirements_cli.py {command}" in run.stderr
+
+
+def test_5_id_template_with_a_numeric_header(tmp_path, skip_prompts):
+    """The normalizer's copy of the ID template called .lower() on every header
+    and crashed on a numeric one (the loader's copy did not); one function now."""
+    src = tmp_path / "num.xlsx"
+    pd.DataFrame({"Cat": ["GEN"], "N": ["1"], 1: ["x"], "ParentID": [""]}).to_excel(src, index=False)
+    reqs = ExcelProcessor(FileCache(cache_dir=tmp_path / "cache")).extract_requirements(
+        src, id_template="R-{Cat}-{N}"
+    )
+    assert [r.requirement_id for r in reqs] == ["R-GEN-1"]
+
+
+def test_5_prefixed_reference_takes_an_id_shaped_identifier():
+    """As before the 4b narrowing: a trailing identifier such as 2001-A, and a
+    sentence's closing period that is not part of it. Prose stays prose."""
+    from utils.tracer.loader import parent_ids
+
+    assert parent_ids("EID-A IRD 2001-A") == ["IRD-2001-A"]
+    assert parent_ids("see EID-A IRD 2001.") == ["see", "IRD-2001"]
+    assert parent_ids("EID-A IRD 2001.5, SRD-1") == ["IRD-2001.5", "SRD-1"]
+    assert parent_ids("EID-A section 5.2") == ["EID-A", "section", "5.2"]
+
+
+def test_5_id_shape_needs_an_ascii_digit():
+    from utils.tracer.loader import looks_like_id
+
+    assert not looks_like_id("m²")
+    assert looks_like_id("R-2")
+
+
+def test_5_prose_only_cell_says_nothing_is_traced(caplog):
+    with caplog.at_level(logging.WARNING):
+        _tracer({"L1": [("R-1", "See operations concept")]}).trace()
+    [record] = [r for r in caplog.records if "R-1" in r.getMessage()]
+    assert "nothing is traced" in record.getMessage()

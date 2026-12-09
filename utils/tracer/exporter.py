@@ -37,7 +37,7 @@ def build_ancestry_dataframe(tracer, ancestry: Dict) -> pd.DataFrame:
             via_pid: Optional[str] = None
             if " [via " in req_id:
                 via_pid = req_id.split(" [via ")[1].rstrip("]")
-            base_req_id = req_id.split(" [via ")[0].split(" [path ")[0]
+            base_req_id = req_id.split(" [via ")[0]
             grouped[(level_key, base_req_id)].append((via_pid, path))
 
     for (level_key, base_req_id), entries in grouped.items():

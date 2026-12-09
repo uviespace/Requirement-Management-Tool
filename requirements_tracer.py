@@ -1,15 +1,6 @@
-#!/usr/bin/env python3
 """
-Requirements Tracer - Unified CLI Tool
-=======================================
-
-Traces parent-child relationships across requirement files (DOORS 18-column schema).
-
-Usage:
-    python requirements_tracer.py -c examples/demo.cfg
-    python requirements_tracer.py -c examples/demo.cfg -o output/custom/
-    python requirements_tracer.py -c examples/demo.cfg --debug
-    python requirements_tracer.py -c examples/demo.cfg --no-filter -v
+Requirements Tracer: traces parent-child relationships across requirement files
+(DOORS 18-column schema). Run as ``python requirements_cli.py trace``.
 
 Author: Christopher Granabetter Ifa - UVIE
 Date: April 2026
@@ -94,7 +85,7 @@ def run_trace(
 def main(argv=None) -> int:
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
-        prog="reqtracer",
+        prog="requirements_cli.py trace",
         description=(
             "Trace parent-child relationships across requirement files "
             "(DOORS 18-column schema)."
@@ -172,4 +163,4 @@ Examples:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit("requirements_tracer.py was merged into the single command line: run `python requirements_cli.py trace -c <cfg>`")

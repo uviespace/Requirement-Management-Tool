@@ -14,9 +14,9 @@
   <td class="wrap-cell">{{ r.title }}</td>
   <td class="wrap-cell">{{ r.definition }}</td>
   <td>
-    <span class="badge text-bg-warning" data-badge="open">to review</span>
-    <span class="badge text-bg-primary" data-badge="implement">needs implementation</span>
-    <span class="badge text-bg-success" data-badge="not_applicable">not applicable</span>
+    <span class="badge text-bg-warning" data-badge="open">{{ RESOLUTION_LABELS[''] }}</span>
+    <span class="badge text-bg-primary" data-badge="implement">{{ RESOLUTION_LABELS.implement }}</span>
+    <span class="badge text-bg-success" data-badge="not_applicable">{{ RESOLUTION_LABELS.not_applicable }}</span>
   </td>
   <td style="min-width: 12rem;">
     <input class="form-control form-control-sm" name="note" form="res-{{ r.id }}"
@@ -58,9 +58,9 @@
     {% endif %}
   </td>
   <td>
-    <span class="badge text-bg-warning" data-badge="open">to review</span>
-    <span class="badge text-bg-primary" data-badge="missing_doc">document missing</span>
-    <span class="badge text-bg-success" data-badge="external">legit external</span>
+    <span class="badge text-bg-warning" data-badge="open">{{ DECISION_LABELS[''] }}</span>
+    <span class="badge text-bg-primary" data-badge="missing_doc">{{ DECISION_LABELS.missing_doc }}</span>
+    <span class="badge text-bg-success" data-badge="external">{{ DECISION_LABELS.external }}</span>
   </td>
   <td style="min-width: 11rem;">
     <input class="form-control form-control-sm" name="note" form="pk-{{ ref.parent_key }}"
@@ -107,9 +107,9 @@
   <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
     <span>Unresolved parent references <span class="text-muted small">(trace up)</span></span>
     <span class="small text-muted">
-      <span data-count-state="open">{{ parents.unreviewed|length }}</span> to review ·
-      <span data-count-state="missing_doc">{{ parents.missing_doc|length }}</span> document missing ·
-      <span data-count-state="external">{{ parents.external|length }}</span> legit external
+      <span data-count-state="open">{{ parents.unreviewed|length }}</span> {{ DECISION_LABELS[''] }} ·
+      <span data-count-state="missing_doc">{{ parents.missing_doc|length }}</span> {{ DECISION_LABELS.missing_doc }} ·
+      <span data-count-state="external">{{ parents.external|length }}</span> {{ DECISION_LABELS.external }}
     </span>
     {% with export_table="resolve-parents" %}{% include "_export_links.html" %}{% endwith %}
   </div>
@@ -142,8 +142,8 @@
     <details>
       <summary class="text-muted small">
         {{ parents.unparsed|map(attribute='children')|map('length')|sum }} requirement(s) whose ParentID cell holds
-        text that is not an identifier ({{ parents.unparsed|length }} distinct) — not traced,
-        listed so the source document can be corrected.
+        text that is not an identifier ({{ parents.unparsed|length }} distinct) — the text is not traced,
+        only the identifiers in the cell are; listed so the source document can be corrected.
       </summary>
       <div class="mt-2">{% with export_table="resolve-unparsed" %}{% include "_export_links.html" %}{% endwith %}</div>
       <table class="table table-sm mt-2 mb-0">
@@ -348,8 +348,8 @@
               <a class="mono" href="/projects/{{ project.slug }}/requirements/{{ s.requirement.id }}">{% if s.requirement.status == 'deleted' %}<s>{{ s.requirement.req_key }}</s>{% else %}{{ s.requirement.req_key }}{% endif %}</a>
               {% if s.basis == 'named' and s.requirement.status == 'deleted' %}<span class="badge text-bg-secondary">named, but deleted too</span>
               {% elif s.basis == 'named' %}<span class="badge text-bg-primary">named</span>
-              {% elif s.score >= 0.9 %}<span class="badge text-bg-primary">same text {{ '%.2f'|format(s.score) }}</span>
-              {% else %}<span class="badge text-bg-light border">similar text {{ '%.2f'|format(s.score) }}</span>{% endif %}
+              {% elif s.score >= SAME_TEXT %}<span class="badge text-bg-primary">{{ text_match(s.score) }}</span>
+              {% else %}<span class="badge text-bg-light border">{{ text_match(s.score) }}</span>{% endif %}
               {{ s.requirement.definition }}
             </div>
             {% else %}

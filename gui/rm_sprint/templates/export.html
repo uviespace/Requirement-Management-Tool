@@ -9,7 +9,9 @@
   <strong>{{ "rolled up" if project.output_rollup else "as entered" }}</strong>,
   vocabulary <strong>{{ presets[vocabulary.preset].label }}</strong>{% if vocabulary.custom.applicability or vocabulary.custom.compliance %} with own replacements{% endif %}
   — see Output settings. Deleted requirements are not exported (the flowdown trace keeps them, marked).
-  The table downloads write what the pages show: stored values, with the traced ↑/↓ columns.
+  The table downloads (the flowdown trace among them) write what the pages show: stored values,
+  with the traced ↑/↓ columns. Their CSV cells are written as they are, so a spreadsheet program
+  may read one starting with =, +, - or @ as a formula; the XLSX files keep such cells as text.
 </p>
 
 <div class="row g-4">
@@ -22,8 +24,6 @@
            title="UVIE convention: \print macros over pnptable, to be \input into a master document">All requirements (LaTeX snippet)</a>
         <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/tex?standalone=1"
            title="Same macros wrapped in a compilable document for preview">LaTeX standalone preview</a>
-        <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/table/trace.csv">Flowdown trace (CSV)</a>
-        <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/table/trace.xlsx">Flowdown trace (XLSX)</a>
       </div>
     </div>
 

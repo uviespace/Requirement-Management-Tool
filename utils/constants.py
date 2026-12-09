@@ -114,27 +114,6 @@ COMPLIANCE_MAP = {
     "pc": "PC"
 }
 
-# PDF keyword mapping (from read_pdf.py)
-PDF_KEYWORDS = {
-    "ID :": "requirement_id",
-    "Object Type :": "type",
-    "Source :": "source",
-    "Verification Method :": "verification",
-    "Compliance :": "compliance",
-    "Subsystem Allocation :": "allocation",
-    "Justification & Comments :": "comments",
-    "Compliance Comment :": "compliance_comment",
-    # Add truncated safeguards
-    "ompliance Comment :": "compliance_comment",
-}
-
-# Debug mode configuration
-DEBUG_MODE = False  # Set to True to enable automatic responses
-DEBUG_RESPONSES = {
-    "sheet_selection": "1",      # Always select first sheet
-    "column_mapping": "skip",    # Always skip unmapped columns
-}
-
 # Cache configuration
 CACHE_DIR = ".cache"
 CACHE_FILE = "file_processing_cache.json"

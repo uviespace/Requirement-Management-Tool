@@ -1,7 +1,6 @@
 """Rollup and output vocabulary — services/vocabulary.py.
 
-The rollup is the existing quality report's rule (gen_compliance_matrices.py,
-fold_compliance), adopted so RM-SPRINT can produce the report's values itself.
+The rollup is the existing quality report's rule (fold_compliance), adopted so RM-SPRINT can produce the report's values itself.
 Where it differs from a worst-case aggregate is exactly where these tests look.
 """
 from itertools import count

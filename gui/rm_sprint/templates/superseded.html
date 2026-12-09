@@ -71,8 +71,8 @@
               {% if r.basis == 'named' %}<span class="badge text-bg-primary" title="its own history gives the old identifier">named</span>
               {% elif r.basis == 're-bound' %}<span class="badge text-bg-primary" title="a re-bind record moved a requirement from the old one to it">re-bound</span>
               <span class="text-muted">by {{ r.by|map(attribute='req_key')|join(', ') }}</span>
-              {% elif r.score >= 0.9 %}<span class="badge text-bg-primary" title="nothing records the link; the texts are nearly the same">same text {{ '%.2f'|format(r.score) }}</span>
-              {% else %}<span class="badge text-bg-light border" title="nothing records the link; read both before relying on it">similar text {{ '%.2f'|format(r.score) }}</span>{% endif %}
+              {% elif r.score >= SAME_TEXT %}<span class="badge text-bg-primary" title="nothing records the link; the texts are nearly the same">{{ text_match(r.score) }}</span>
+              {% else %}<span class="badge text-bg-light border" title="nothing records the link; read both before relying on it">{{ text_match(r.score) }}</span>{% endif %}
               {% if r.requirement.status == 'deleted' %}<span class="badge text-bg-secondary">deleted too</span>{% endif %}
               <div class="mt-1">{{ diff(r.diff) }}</div>
             </div>

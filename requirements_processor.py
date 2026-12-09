@@ -1,21 +1,11 @@
-#!/usr/bin/env python3
 """
-Requirements Processor - Unified CLI Tool
-==========================================
+Requirements Processor: normalizes requirements from Excel/CSV/PDF into the
+DOORS-ready 18-column format. Run as ``python requirements_cli.py manage``.
 
-Normalizes requirements from Excel/CSV/PDF into DOORS-ready format.
-
-Usage:
-    python requirements_processor_new.py input.xlsx -o output.csv
-    python requirements_processor_new.py --batch archive/ --type pdf
-    python requirements_processor_new.py --template templates/requirements_template.xlsx
-    python requirements_processor_new.py --clear-cache
-    
 Author: Christopher Granabetter Ifa - UVIE
 Date: November 2025
 """
 
-import sys
 import argparse
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -24,7 +14,7 @@ import pandas as pd
 
 from utils import FileCache, detect_file_type, get_output_path, generate_template
 from processors import ExcelProcessor, PDFProcessor
-from utils.tracer.config import load_config, slugify_label
+from utils.tracer.config import SourceEntry, load_config, slugify_label
 
 
 def get_processor(file_path: Path, cache: FileCache):
@@ -193,6 +183,23 @@ def process_batch(
     print(f"BATCH COMPLETE: {success_count}/{len(files)} files processed")
 
 
+def normalize_source(entry: SourceEntry, output_dir: Path, cache: FileCache) -> Optional[Path]:
+    """Normalize one configured source (its sheet and ID template applied) into
+    ``<output_dir>/<label slug>_normalized.xlsx``; the path, or None if its
+    file type is unsupported. Label slugs are unique (load_config checks), so
+    two sources sharing a file get a file each. Used by ``manage -c`` and the
+    pipeline alike."""
+    output_path = Path(output_dir) / f"{slugify_label(entry.label)}_normalized.xlsx"
+    ok = process_single_file(
+        Path(entry.filepath),
+        output_path=output_path,
+        cache=cache,
+        sheet_name=entry.sheet,
+        id_template=entry.id_template,
+    )
+    return output_path if ok else None
+
+
 def process_from_config(
     cfg_path: Path,
     cache: Optional[FileCache] = None,
@@ -219,17 +226,8 @@ def process_from_config(
     print(f"{'-'*60}\n")
 
     for entry in entries:
-        # Label slugs are unique (load_config checks)
-        output_path = resolved_output_dir / f"{slugify_label(entry.label)}_normalized.xlsx"
-
         try:
-            if process_single_file(
-                Path(entry.filepath),
-                output_path=output_path,
-                cache=cache,
-                sheet_name=entry.sheet,
-                id_template=entry.id_template,
-            ):
+            if normalize_source(entry, resolved_output_dir, cache):
                 success_count += 1
         except Exception as e:
             print(f"Error processing source '{entry.label}': {e}")
@@ -242,6 +240,7 @@ def process_from_config(
 def main(argv: Optional[Sequence[str]] = None):
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
+        prog='requirements_cli.py manage',
         description='Process requirements from Excel/CSV/PDF files',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
@@ -253,7 +252,7 @@ Examples:
   %(prog)s -c examples/demo.cfg
   
   # Process Excel file with custom output
-  %(prog)s archive/requirements.xlsx -o output/normalized.csv
+  %(prog)s examples/documents/L0_MRD_mission_requirements.xlsx -o output/normalized.csv
   
   # Process all files in a directory
   %(prog)s --batch examples/documents/
@@ -319,13 +318,6 @@ Examples:
         help='Clear the file processing cache'
     )
     
-    # Verbose output
-    parser.add_argument(
-        '-v', '--verbose',
-        action='store_true',
-        help='Enable verbose output'
-    )
-    
     args = parser.parse_args(argv)
     
     # Initialize cache
@@ -387,14 +379,5 @@ Examples:
     return 0
 
 
-if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        print("\n\nOperation cancelled by user.")
-        sys.exit(130)
-    except Exception as e:
-        print(f"\nUnexpected error: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+if __name__ == "__main__":
+    raise SystemExit("requirements_processor.py was merged into the single command line: run `python requirements_cli.py manage <file>`")

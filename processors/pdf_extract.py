@@ -1,12 +1,9 @@
 """PDF requirement extraction: page rendering, table and keyword-line readout schemes.
 
-RM's own PDFProcessor (processors/pdf_processor.py) only recognizes one exact
-layout — lines starting "ID :" through "Compliance Comment :", with hardcoded field
-labels and a blind "skip the first 120 characters" header guess — which matches none
-of the real source documents it was tested on (genuine multi-page
-tables with a repeating header row and a running page header/footer). This module
-replaces it natively rather than patching RM's own source, per rm_bridge.py's existing
-convention of overriding RM's behavior from RM_SPRINT's side.
+One reader for the CLI and the GUI. The GUI chooses the scheme, page range,
+header/footer crop and labels on screen (pdf_setup.html) and calls ``extract``
+with them; the CLI's ``PDFProcessor`` reads the keyword-line layout with the
+default labels and no crop (lines outside a block are ignored anyway).
 
 Header/footer trim and page exclusion are expressed once — a per-page clip rect and an
 included-page list — and reused identically by both schemes and by the live preview, so
@@ -17,9 +14,11 @@ from pathlib import Path
 
 import fitz
 
-# Generalizes RM's hardcoded PDF_KEYWORDS (utils/constants.py) into a starting
-# point the user can edit — label text, delimiter and start/end markers are all
-# settings now, not literals baked into the scanner. Validated against the real
+from utils.base_processor import BaseProcessor, Requirement
+
+# The keyword-line layout's labels, as a starting point the user can edit —
+# label text, delimiter and start/end markers are all settings, not literals
+# baked into the scanner. Validated against the real
 # document this scheme was built for (a multi-page TRS table): a
 # label's own line is normally short, and any further unlabeled lines are its
 # multi-line continuation — except "Object Type :", whose own value is a
@@ -157,8 +156,8 @@ def extract_keyword_line(path, settings: dict):
     """Keyword-line scheme: a labeled field starts on a line and continues until the
     next recognized label or the end-of-block marker.
 
-    Generalizes RM's hardcoded scanner: which label starts a block, which ends it, the
-    label/value delimiter, and the label -> target-column map are all settings.
+    Which label starts a block, which ends it, the label/value delimiter, and the
+    label -> target-column map are all settings.
     """
     header_pt = float(settings.get("header_pt", 0) or 0)
     footer_pt = float(settings.get("footer_pt", 0) or 0)
@@ -297,18 +296,10 @@ def parse_page_ranges(spec: str, page_count: int) -> list:
     return sorted(excluded)
 
 
-def format_page_ranges(excluded_pages) -> str:
-    """Inverse of parse_page_ranges, for redisplaying a saved setting."""
-    pages = sorted(set(excluded_pages or []))
-    if not pages:
-        return ""
-    parts = []
-    start = prev = pages[0]
-    for n in pages[1:]:
-        if n == prev + 1:
-            prev = n
-            continue
-        parts.append(f"{start + 1}-{prev + 1}" if prev != start else str(start + 1))
-        start = prev = n
-    parts.append(f"{start + 1}-{prev + 1}" if prev != start else str(start + 1))
-    return ", ".join(parts)
+class PDFProcessor(BaseProcessor):
+    """The CLI's PDF reader: the keyword-line scheme with its default labels
+    ("ID :" ... "Compliance Comment :")."""
+
+    def extract_requirements(self, input_path: Path) -> list:
+        _, rows = extract(input_path, {"scheme": "keyword_line"})
+        return [Requirement.from_row(row) for row in rows]

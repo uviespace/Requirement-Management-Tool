@@ -77,38 +77,6 @@ def clean_column(values, column):
     return values.apply(clean_cell_value, keep_controls=column in VERDICT_COLUMNS)
 
 
-def normalize_whitespace(text):
-    """
-    Normalize whitespace in text (collapse multiple spaces, trim).
-    
-    Args:
-        text: Input text
-        
-    Returns:
-        Text with normalized whitespace
-    """
-    return re.sub(r'\s+', ' ', text.strip())
-
-
-def truncate_keyword(text, keyword_map):
-    """
-    Handle truncated keywords by checking for partial matches.
-    
-    Used in PDF parsing where keywords may be split across lines.
-    Example: "Compliance Comment :" might appear as "ompliance Comment :"
-    
-    Args:
-        text: Line of text to check
-        keyword_map: Dictionary of keywords to field names
-        
-    Returns:
-        Tuple of (matched_keyword, field_name) or (None, None)
-    """
-    for keyword, field in keyword_map.items():
-        if keyword in text:
-            return keyword, field
-    return None, None
-
 def reformat_itemize_in_text(text: str) -> str:
     """Find and reformat all \\begin{itemize}...\\end{itemize} blocks in a text string."""
     blocks = _extract_itemize_blocks(text)

@@ -44,7 +44,6 @@ RM_COLUMN_TO_ATTR = {
     "OriginalESAIdentifier": "original_esa_identifier",
     "UpdatesMade": "updates_made",
 }
-ATTR_TO_RM_COLUMN = {attr: col for col, attr in RM_COLUMN_TO_ATTR.items()}
 
 
 class Project(Base):

@@ -18,7 +18,7 @@ from ..services.vocabulary import (
     format_replacements,
     parse_replacements,
 )
-from ..web import get_project_or_404, redirect, templates
+from ..web import get_project_or_404, project_row, redirect, templates
 
 router = APIRouter()
 
@@ -105,11 +105,13 @@ def export_csv(
             _export_view(project),
             err=f"Unknown export profile '{profile}' — one of {', '.join(PROFILES)}",
         )
-    requirements = _selected_requirements(db, project, document_id)
     scope = "all"
     if document_id:
-        document = db.get(Document, document_id)
-        scope = document.label if document else "document"
+        document = project_row(db, Document, document_id, project)
+        if document is None:
+            return redirect(_export_view(project), err="Unknown document")
+        scope = document.label
+    requirements = _selected_requirements(db, project, document_id)
     filename = _safe(f"{project.code}_{scope}_requirements") + ".csv"
     try:
         # Every selected requirement becomes a row here, so the gate is a

@@ -2,9 +2,8 @@
 
 One writer (``table_response``) turns any ``Table`` into CSV or XLSX; one
 builder per page table fills it. Each builder calls the service function its
-page calls, and the requirements table repeats the page's own filter and sort
-over the page's own column list, so a download cannot disagree with the page
-about which rows or columns exist.
+page calls, so a download cannot disagree with the page about which rows or
+columns exist.
 
 The key in ``TABLES`` is the URL, ``/projects/<slug>/export/table/<name>.csv``
 (or ``.xlsx``), and the page's own query string — search, status, sort, which
@@ -18,25 +17,23 @@ from dataclasses import dataclass, field
 
 from fastapi.responses import Response
 from openpyxl import Workbook
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..models import ChangeRecord, Document, Glossary, Project, Requirement, RequirementLink
+from ..rm_bridge import rm
+from ..web import project_row
 
-# The requirements page's own column list, sortable set and Direct Links
-# helper: a download that reads them cannot drift from the table it came from
-# (tests/test_exports.py compares the two for every filter the page has).
-from ..routers.requirements import _SORTABLE, TABLE_COLUMNS, _direct_links
 from . import exporter
 from .render_profiles import RFC4180
-from .rules import is_not_applicable
-from .supersession import lost_parent_refs, superseded_comparison
+from .requirements_table import TABLE_COLUMNS, document_requirement_rows
+from .supersession import lost_parent_refs, superseded_comparison, text_match
 from .tracing import (
+    DECISION_LABELS,
+    RESOLUTION_LABELS,
     build_flowdown,
-    compute_orphaned,
     compute_traced_values,
     external_parent_review,
     flowdown_resolution,
@@ -71,8 +68,12 @@ def _text(value) -> str:
 
 
 def _csv(table: Table) -> bytes:
+    # The byte order mark makes Excel read the file as UTF-8. Cells are written
+    # as they are: one starting "=", "+", "-" or "@" is often requirement text
+    # ("-40 °C"), so it is not escaped against formula reading (the Export page
+    # says so).
     rows = [table.header] + table.rows
-    return RFC4180.render_rows([[_text(cell) for cell in row] for row in rows]).encode("utf-8")
+    return ("\ufeff" + RFC4180.render_rows([[_text(cell) for cell in row] for row in rows])).encode("utf-8")
 
 
 def _xlsx(table: Table) -> bytes:
@@ -84,8 +85,9 @@ def _xlsx(table: Table) -> bytes:
         for column, value in enumerate(row, start=1):
             if isinstance(value, str):
                 # Control characters are legal in a requirement and illegal in
-                # an XLSX string; and a value starting "=" is text, not a formula.
-                cell = sheet.cell(number, column, ILLEGAL_CHARACTERS_RE.sub("", value))
+                # an XLSX string: written as _xHHHH_, as the CLI writes them;
+                # and a value starting "=" is text, not a formula.
+                cell = sheet.cell(number, column, rm().escape_cell(value))
                 cell.data_type = "s"
             else:
                 cell = sheet.cell(number, column, value)
@@ -114,8 +116,8 @@ def table_response(table: Table, fmt: str, filename_stem: str) -> Response:
 
 
 def _document(db: Session, project: Project, value) -> Document:
-    document = db.get(Document, int(value)) if str(value or "").isdigit() else None
-    if document is None or document.project_id != project.id:
+    document = project_row(db, Document, value, project)
+    if document is None:
         raise TableError("Unknown document")
     return document
 
@@ -162,75 +164,38 @@ _UP_LABEL = {"applicability": "Appl. ↑", "compliance": "Comp. ↑"}
 
 
 def requirements_table(db: Session, project: Project, params) -> Table:
-    """One document's requirements table as the page shows it now: its status
-    filter, search and sort (document_requirements in routers/requirements.py —
-    the query below repeats that one), every column the page can show, and the
+    """One document's requirements table as the page shows it now (the same
+    document_requirement_rows call): every column the page can show, and the
     traced ↑/↓ values."""
     document = _document(db, project, params.get("document_id"))
-    status = params.get("status") or ("all" if document.superseded_by_id else "active")
-    query = db.query(Requirement).filter_by(project_id=project.id, document_id=document.id)
-    if status in ("active", "deleted"):
-        query = query.filter(Requirement.status == status)
-    q = (params.get("q") or "").strip()
-    if q:
-        needle = f"%{q}%"
-        query = query.filter(
-            or_(
-                Requirement.req_key.like(needle),
-                Requirement.title.like(needle),
-                Requirement.definition.like(needle),
-            )
-        )
-    sort = params.get("sort")
-    if sort not in _SORTABLE:
-        sort = "req_key"
-    order = getattr(Requirement, sort)
-    query = query.order_by(order.desc() if params.get("dir") == "desc" else order.asc())
-    if sort != "req_key":
-        query = query.order_by(Requirement.req_key.asc())
-    requirements = query.all()
-
-    grouped = params.get("group") == "applicability"
-    if grouped:
-        not_applicable = {r.id for r in requirements if is_not_applicable(r.applicability)}
-        requirements = [r for r in requirements if r.id not in not_applicable] + [
-            r for r in requirements if r.id in not_applicable
-        ]
-
-    all_reqs = db.query(Requirement).filter_by(project_id=project.id).all()
-    resolved = db.query(RequirementLink).filter_by(project_id=project.id, resolved=True).all()
-    traced = compute_traced_values(db, project, reqs=all_reqs, links=resolved)
-    orphaned = compute_orphaned(db, project, reqs=all_reqs, links=resolved)
-    links = _direct_links(db, project, requirements)
-
+    view = document_requirement_rows(db, project, document, *(
+        params.get(key) or "" for key in ("status", "q", "sort", "dir", "group")))
     columns = [c for c in TABLE_COLUMNS if c.kind != "actions"]
     header = []
     for c in columns:
         header.append(c.label)
         if c.key in _UP_LABEL:
             header.append(_UP_LABEL[c.key])
-    header += ["Status", "Orphaned"] + (["Group"] if grouped else [])
+    header += ["Status", "Orphaned"] + (["Group"] if view.groups else [])
 
     rows = []
-    for r in requirements:
-        t, link = traced.get(r.id), links[r.id]
-        row = []
-        for c in columns:
-            if c.kind == "parents":
-                row.append(" ".join([p.req_key for p in link["parents"]] + link["external_parents"]
-                                    + (["Created"] if link["origin"] else [])))
-            elif c.kind == "children":
-                row.append(_keys(link["children"]))
-            elif c.kind == "traced":  # Column.key names the TracedValues field
-                row.append(getattr(t, c.key) if t else "")
-            else:
-                row.append(getattr(r, c.attr))
-                if c.key in _UP_LABEL:
-                    row.append(getattr(t, "up_" + c.key) if t else "")
-        row += [r.status, "yes" if orphaned.get(r.id) else ""]
-        if grouped:
-            row.append("Not applicable" if r.id in not_applicable else "Applicable")
-        rows.append(row)
+    for group, requirements in view.groups or [("", view.requirements)]:
+        for r in requirements:
+            t, link = view.traced.get(r.id), view.links[r.id]
+            row = []
+            for c in columns:
+                if c.kind == "parents":
+                    row.append(" ".join([p.req_key for p in link["parents"]] + link["external_parents"]
+                                        + (["Created"] if link["origin"] else [])))
+                elif c.kind == "children":
+                    row.append(_keys(link["children"]))
+                elif c.kind == "traced":  # Column.key names the TracedValues field
+                    row.append(getattr(t, c.key) if t else "")
+                else:
+                    row.append(getattr(r, c.attr))
+                    if c.key in _UP_LABEL:
+                        row.append(getattr(t, "up_" + c.key) if t else "")
+            rows.append(row + [r.status, "yes" if view.orphaned.get(r.id) else ""] + ([group] if group else []))
     return Table(f"requirements_{document.label}", header, rows)
 
 
@@ -249,10 +214,6 @@ def _resolve_inputs(db: Session, project: Project):
     return reqs, links
 
 
-_DECISION = {"": "to review", "missing_doc": "document missing", "external": "legit external"}
-_RESOLUTION = {"": "to review", "implement": "needs implementation", "not_applicable": "not applicable"}
-
-
 def resolve_parents_table(db: Session, project: Project, params) -> Table:
     """Resolve: unresolved parent references awaiting or carrying a decision."""
     reqs, links = _resolve_inputs(db, project)
@@ -263,7 +224,7 @@ def resolve_parents_table(db: Session, project: Project, params) -> Table:
         [
             ref.parent_key,
             ref.prefix,
-            _DECISION.get(ref.decision, "to review"),
+            DECISION_LABELS[ref.decision or ""],
             ref.note,
             _keys(ref.children),
             "\n".join(f"{c.req_key}: {_titled(c)}" for c in ref.children),
@@ -319,7 +280,7 @@ def resolve_same_level_table(db: Session, project: Project, params) -> Table:
 def _successor_basis(s) -> str:
     if s.basis == "named":
         return "named, but deleted too" if s.requirement.status == "deleted" else "named"
-    return f"same text {s.score:.2f}" if s.score >= 0.9 else f"similar text {s.score:.2f}"
+    return text_match(s.score)
 
 
 def resolve_lost_table(db: Session, project: Project, params) -> Table:
@@ -344,7 +305,7 @@ def resolve_flowdown_table(db: Session, project: Project, params) -> Table:
     reqs, links = _resolve_inputs(db, project)
     only = _document(db, project, params.get("document_id")) if params.get("document_id") else None
     rows = [
-        [g.document.label, r.req_key, r.title, r.definition, _RESOLUTION.get(r.resolution, "to review"), r.resolution_note]
+        [g.document.label, r.req_key, r.title, r.definition, RESOLUTION_LABELS[r.resolution or ""], r.resolution_note]
         for g in flowdown_resolution(db, project, reqs=reqs, links=links)
         if only is None or g.document.id == only.id
         for r in g.unreviewed + g.implement + g.not_applicable
@@ -369,8 +330,7 @@ def superseded_table(db: Session, project: Project, params) -> Table:
             basis = (
                 "named" if r.basis == "named"
                 else f"re-bound by {', '.join(b.req_key for b in r.by)}" if r.basis == "re-bound"
-                else f"same text {r.score:.2f}" if r.score >= 0.9
-                else f"similar text {r.score:.2f}"
+                else text_match(r.score)
             )
             deleted = ", deleted too" if r.requirement.status == "deleted" else ""
             replaced_by.append(f"{r.requirement.req_key} ({basis}{deleted}): {r.requirement.definition}")
