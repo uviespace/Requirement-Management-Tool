@@ -1,21 +1,11 @@
-#!/usr/bin/env python3
 """
-Requirements Processor - Unified CLI Tool
-==========================================
+Requirements Processor: normalizes requirements from Excel/CSV/PDF into the
+DOORS-ready 18-column format. Run as ``python requirements_cli.py manage``.
 
-Normalizes requirements from Excel/CSV/PDF into DOORS-ready format.
-
-Usage:
-    python requirements_processor_new.py input.xlsx -o output.csv
-    python requirements_processor_new.py --batch archive/ --type pdf
-    python requirements_processor_new.py --template templates/requirements_template.xlsx
-    python requirements_processor_new.py --clear-cache
-    
 Author: Christopher Granabetter Ifa - UVIE
 Date: November 2025
 """
 
-import sys
 import argparse
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -24,7 +14,7 @@ import pandas as pd
 
 from utils import FileCache, detect_file_type, get_output_path, generate_template
 from processors import ExcelProcessor, PDFProcessor
-from utils.tracer.config import load_config, slugify_label
+from utils.tracer.config import SourceEntry, load_config, slugify_label
 
 
 def get_processor(file_path: Path, cache: FileCache):
@@ -84,6 +74,9 @@ def process_single_file(
         return False
     requirements, df, processor = normalized
     print(f"\nExtracted {len(requirements)} requirements")
+    if not requirements:
+        hint = " (the command line reads keyword-line PDFs only)" if input_path.suffix.lower() == ".pdf" else ""
+        print(f"WARNING: {input_path.name} yielded 0 requirements{hint}")
     
     # Determine output path
     if output_path is None:
@@ -108,11 +101,11 @@ def normalize_input_file(
 
     try:
         processor = get_processor(input_path, cache)
-    except ValueError as e:
-        print(f"Error: {e}")
+        requirements = _extract_requirements(processor, input_path, sheet_name, id_template)
+    except ValueError as e:  # unsupported type, unknown sheet, a malformed CSV line
+        print(f"Error: {input_path.name}: {str(e).strip()}")
         return None
 
-    requirements = _extract_requirements(processor, input_path, sheet_name, id_template)
     df = processor.requirements_to_dataframe(requirements)
     df = processor.normalize_dataframe(df)
     return requirements, df, processor
@@ -143,12 +136,15 @@ def process_batch(
     cache: Optional[FileCache] = None
 ):
     """
-    Process all files in a directory.
+    Process all files in a directory, in name order.
     
     Args:
         directory: Directory containing requirements files
-        file_type_filter: 'all', 'pdf', 'excel', or 'csv'
+        file_type_filter: 'all', 'pdf', 'excel', or 'csv' (csv includes .csv_SEMICOLON)
         cache: FileCache instance (created if None)
+
+    Returns:
+        True if every file was processed.
     """
     if cache is None:
         cache = FileCache()
@@ -160,23 +156,23 @@ def process_batch(
     
     # Supported extensions
     extensions = {
-        'all': ['.pdf', '.xlsx', '.xls', '.xlsm', '.csv'],
+        'all': ['.pdf', '.xlsx', '.xls', '.xlsm', '.csv', '.csv_semicolon'],
         'pdf': ['.pdf'],
         'excel': ['.xlsx', '.xls', '.xlsm'],
-        'csv': ['.csv'],
+        'csv': ['.csv', '.csv_semicolon'],
     }
     
     allowed_exts = extensions.get(file_type_filter, extensions['all'])
     
     # Find all matching files
-    files = [
+    files = sorted(
         f for f in directory.iterdir()
         if f.is_file() and f.suffix.lower() in allowed_exts
-    ]
+    )
     
     if not files:
         print(f"No {file_type_filter} files found in {directory}")
-        return
+        return True
     
     print(f"Found {len(files)} file(s) to process\n")
     
@@ -191,6 +187,24 @@ def process_batch(
             continue
     
     print(f"BATCH COMPLETE: {success_count}/{len(files)} files processed")
+    return success_count == len(files)
+
+
+def normalize_source(entry: SourceEntry, output_dir: Path, cache: FileCache) -> Optional[Path]:
+    """Normalize one configured source (its sheet and ID template applied) into
+    ``<output_dir>/<label slug>_normalized.xlsx``; the path, or None if its
+    file type is unsupported. Label slugs are unique (load_config checks), so
+    two sources sharing a file get a file each. Used by ``manage -c`` and the
+    pipeline alike."""
+    output_path = Path(output_dir) / f"{slugify_label(entry.label)}_normalized.xlsx"
+    ok = process_single_file(
+        Path(entry.filepath),
+        output_path=output_path,
+        cache=cache,
+        sheet_name=entry.sheet,
+        id_template=entry.id_template,
+    )
+    return output_path if ok else None
 
 
 def process_from_config(
@@ -204,13 +218,12 @@ def process_from_config(
 
     config = load_config(str(cfg_path))
 
+    # config.output_dir is already resolved against the cfg's folder; an
+    # explicit -o is relative to the working directory, as for the tracer.
     resolved_output_dir = Path(output_dir or config.output_dir)
-    if not resolved_output_dir.is_absolute():
-        resolved_output_dir = (cfg_path.parent / resolved_output_dir).resolve()
     resolved_output_dir.mkdir(parents=True, exist_ok=True)
 
     entries = list(config.sources) + list(config.extra_links)
-    seen_stems = {}
     success_count = 0
 
     print(f"\n{'-'*60}")
@@ -220,18 +233,8 @@ def process_from_config(
     print(f"{'-'*60}\n")
 
     for entry in entries:
-        stem = slugify_label(entry.label)
-        seen_stems[stem] = seen_stems.get(stem, 0) + 1
-        suffix = "" if seen_stems[stem] == 1 else f"_{seen_stems[stem]}"
-        output_path = resolved_output_dir / f"{stem}{suffix}_normalized.xlsx"
-
         try:
-            if process_single_file(
-                Path(entry.filepath),
-                output_path=output_path,
-                cache=cache,
-                sheet_name=entry.sheet,
-            ):
+            if normalize_source(entry, resolved_output_dir, cache):
                 success_count += 1
         except Exception as e:
             print(f"Error processing source '{entry.label}': {e}")
@@ -244,27 +247,28 @@ def process_from_config(
 def main(argv: Optional[Sequence[str]] = None):
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
+        prog='requirements_cli.py manage',
         description='Process requirements from Excel/CSV/PDF files',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
   # Process a single PDF file
-  %(prog)s requirement_documents/sample.pdf
+  %(prog)s examples/documents/L2_DET_detector_readout_requirements.pdf
 
   # Process all sources from a config file
-  %(prog)s -c example.cfg
+  %(prog)s -c examples/demo.cfg
   
   # Process Excel file with custom output
-  %(prog)s archive/requirements.xlsx -o output/normalized.csv
+  %(prog)s examples/documents/L0_MRD_mission_requirements.xlsx -o output/normalized.csv
   
   # Process all files in a directory
-  %(prog)s --batch requirement_documents/
+  %(prog)s --batch examples/documents/
   
   # Process only PDFs in a directory
-  %(prog)s --batch requirement_documents/ --type pdf
+  %(prog)s --batch examples/documents/ --type pdf
   
   # Generate a template file
-  %(prog)s --template templates/requirements_template.xlsx
+  %(prog)s --template requirements_template.xlsx
   
   # Clear the file processing cache
   %(prog)s --clear-cache
@@ -321,13 +325,6 @@ Examples:
         help='Clear the file processing cache'
     )
     
-    # Verbose output
-    parser.add_argument(
-        '-v', '--verbose',
-        action='store_true',
-        help='Enable verbose output'
-    )
-    
     args = parser.parse_args(argv)
     
     # Initialize cache
@@ -360,7 +357,11 @@ Examples:
             print(f"Error: {args.config} is not a .cfg file")
             return 1
 
-        return process_from_config(args.config, cache, args.output)
+        try:
+            return process_from_config(args.config, cache, args.output)
+        except (FileNotFoundError, ValueError) as exc:  # a config error
+            print(f"Error: {exc}")
+            return 1
     
     # Handle batch processing
     if args.batch:
@@ -368,8 +369,7 @@ Examples:
             print(f"Error: {args.batch} is not a directory")
             return 1
         
-        process_batch(args.batch, args.type, cache)
-        return 0
+        return 0 if process_batch(args.batch, args.type, cache) else 1
     
     # Handle single file processing
     if args.input:
@@ -389,14 +389,5 @@ Examples:
     return 0
 
 
-if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        print("\n\nOperation cancelled by user.")
-        sys.exit(130)
-    except Exception as e:
-        print(f"\nUnexpected error: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+if __name__ == "__main__":
+    raise SystemExit("requirements_processor.py was merged into the single command line: run `python requirements_cli.py manage <file>`")

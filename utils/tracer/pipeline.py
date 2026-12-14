@@ -6,10 +6,10 @@ import configparser
 import logging
 import os
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Optional, Tuple
 
-from requirements_processor import process_single_file
-from utils.tracer.config import SourceEntry, TracerConfig, load_config, slugify_label
+from requirements_processor import normalize_source
+from utils.tracer.config import SourceEntry, TracerConfig, load_config
 from requirements_tracer import run_trace
 from utils import FileCache
 
@@ -22,8 +22,11 @@ def run_normalize_and_trace(
     output_dir: Optional[str | Path] = None,
     debug: Optional[bool] = None,
     no_filter: bool = False,
-) -> Tuple[TracerConfig, Path]:
-    """Run the management pipeline first, then trace the normalized outputs."""
+) -> Tuple[TracerConfig, Path, int]:
+    """Run the management pipeline first, then trace the normalized outputs.
+
+    Returns the generated config, its path and run_trace's status (0 = success).
+    """
     cfg_path = Path(cfg_path).resolve()
     config = load_config(str(cfg_path))
 
@@ -46,13 +49,13 @@ def run_normalize_and_trace(
     write_generated_trace_config(generated_config_path, generated_config)
 
     log.info("Running tracer against normalized sources...")
-    run_trace(
+    status = run_trace(
         generated_config,
         output_dir=str(trace_output_dir),
         debug=generated_config.debug,
         no_filter=no_filter,
     )
-    return generated_config, generated_config_path
+    return generated_config, generated_config_path, status
 
 
 def _build_generated_config(
@@ -62,33 +65,23 @@ def _build_generated_config(
     cache: FileCache,
     debug: Optional[bool] = None,
 ) -> TracerConfig:
-    """Normalize all configured inputs and build a trace config for the outputs."""
-    normalized_sources: Dict[Tuple[str, Optional[str]], Path] = {}
+    """Normalize all configured inputs (requirements_processor.normalize_source,
+    one file per label) and build a trace config for the outputs."""
 
     def normalize_entry(entry: SourceEntry) -> SourceEntry:
-        key = (entry.filepath, entry.sheet)
-        if key not in normalized_sources:
-            output_path = normalized_dir / f"{slugify_label(entry.label)}_normalized.xlsx"
-            log.info(
-                "Normalizing source '%s' from %s%s",
-                entry.label,
-                entry.filepath,
-                f" [sheet: {entry.sheet}]" if entry.sheet else "",
-            )
-            success = process_single_file(
-                Path(entry.filepath),
-                output_path=output_path,
-                cache=cache,
-                sheet_name=entry.sheet,
-                id_template=entry.id_template,
-            )
-            if not success:
-                raise ValueError(f"Failed to normalize source '{entry.label}'")
-            normalized_sources[key] = output_path.resolve()
+        log.info(
+            "Normalizing source '%s' from %s%s",
+            entry.label,
+            entry.filepath,
+            f" [sheet: {entry.sheet}]" if entry.sheet else "",
+        )
+        output_path = normalize_source(entry, normalized_dir, cache)
+        if output_path is None:
+            raise ValueError(f"Failed to normalize source '{entry.label}'")
 
         return SourceEntry(
             label=entry.label,
-            filepath=str(normalized_sources[key]),
+            filepath=str(output_path.resolve()),
             sheet=None,
             id_template=None,  # already baked into the normalized file
         )
@@ -103,27 +96,26 @@ def _build_generated_config(
         extra_links=generated_extra_links,
         export_xlsx=config.export_xlsx,
         debug=config.debug if debug is None else debug,
+        # the fill writes back the original source file, not its normalized copy
+        reference_fill=config.reference_fill,
     )
 
 
 def write_generated_trace_config(output_path: Path, config: TracerConfig) -> None:
-    """Persist the generated config so the pipeline remains reproducible.
+    """Persist the generated config so the trace can be repeated on the normalized files.
 
-    Paths are written relative, never absolute, so the file can be committed
-    without leaking the local directory layout: sources relative to the cfg's
-    own folder (load_config resolves them from there), output_dir relative to
-    the working directory (that is how the pipeline reads it).
+    Paths are written relative to the generated file's own folder (load_config
+    resolves them from there), never absolute, so the file can be committed
+    without leaking the local directory layout.
     """
-    # ponytail: output_dir is relative to the cwd the pipeline ran from; run it
-    # from the repo root, or the path walks up out of the repo.
     def rel(path: str) -> str:
         return os.path.relpath(path, output_path.parent)
 
-    parser = configparser.ConfigParser()
+    parser = configparser.ConfigParser(interpolation=None)
     parser.optionxform = str
 
     parser["general"] = {
-        "output_dir": os.path.relpath(config.output_dir),
+        "output_dir": rel(config.output_dir),
         "debug": str(config.debug).lower(),
     }
     parser["sources"] = {
@@ -139,6 +131,8 @@ def write_generated_trace_config(output_path: Path, config: TracerConfig) -> Non
     parser["export"] = {
         "ancestry_xlsx": config.export_xlsx
     }
+    # ponytail: [reference_fill] is not written here; this file reproduces the
+    # trace, the fill runs from the original cfg. Add a file key if a rerun needs it.
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as file_handle:

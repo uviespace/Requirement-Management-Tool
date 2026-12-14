@@ -5,10 +5,13 @@
 {% include "_project_nav.html" %}
 
 <p class="text-muted">
-  Every export writes Applicability/Compliance
-  <strong>{{ "rolled up" if project.output_rollup else "as entered" }}</strong>,
+  The requirement exports and the flowdown trace write Applicability/Compliance
+  as entered (a ↑ value is a suggestion, never exported in its place),
   vocabulary <strong>{{ presets[vocabulary.preset].label }}</strong>{% if vocabulary.custom.applicability or vocabulary.custom.compliance %} with own replacements{% endif %}
   — see Output settings. Deleted requirements are not exported (the flowdown trace keeps them, marked).
+  The table downloads (the flowdown trace among them) write what the pages show: stored values,
+  with the traced ↑/↓ columns. Their CSV cells are written as they are, so a spreadsheet program
+  may read one starting with =, +, - or @ as a formula; the XLSX files keep such cells as text.
 </p>
 
 <div class="row g-4">
@@ -17,11 +20,12 @@
       <div class="card-header">Whole project</div>
       <div class="card-body d-flex gap-2 flex-wrap">
         <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/csv">All requirements (CSV, DOORS)</a>
+        <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/csv?profile=csvsimple"
+           title="Semicolon-separated, fields in braces, for LaTeX's csvsimple package">All requirements (CSV, csvsimple)</a>
         <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/tex"
            title="UVIE convention: \print macros over pnptable, to be \input into a master document">All requirements (LaTeX snippet)</a>
         <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/tex?standalone=1"
            title="Same macros wrapped in a compilable document for preview">LaTeX standalone preview</a>
-        <a class="btn btn-outline-primary btn-sm" href="/projects/{{ project.slug }}/export/trace.csv">Flowdown trace (CSV)</a>
       </div>
     </div>
 
@@ -33,7 +37,7 @@
             <tr>
               <th style="width: 3.5rem">Level</th><th style="width: 7rem">Label</th>
               <th style="min-width: 16rem">Title</th>
-              <th class="text-end" style="width: 5rem">Active</th><th style="width: 9rem"></th>
+              <th class="text-end" style="width: 5rem">Active</th><th style="width: 13rem"></th>
             </tr>
           </thead>
           <tbody>
@@ -45,7 +49,10 @@
               <td class="text-end">{{ active_counts.get(d.id, 0) }}</td>
               <td class="text-end text-nowrap">
                 <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/csv?document_id={{ d.id }}">CSV</a>
+                <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/csv?document_id={{ d.id }}&amp;profile=csvsimple"
+                   title="for LaTeX's csvsimple package">csvsimple</a>
                 <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/tex?document_id={{ d.id }}">LaTeX</a>
+                {% with export_table="requirements", export_query="document_id=" ~ d.id %}{% include "_export_links.html" %}{% endwith %}
               </td>
             </tr>
             {% else %}
@@ -55,6 +62,26 @@
         </table>
       </div>
     </div>
+
+    <div class="card mt-4">
+      <div class="card-header">Tables <span class="text-muted small">(as the pages show them — CSV or XLSX; each page's own button honours its filters)</span></div>
+      <table class="table table-hover table-reqs mb-0" style="table-layout: auto">
+        <tbody>
+          {% for name, label in tables %}
+          <tr>
+            <td>{{ label }}</td>
+            <td class="text-end text-nowrap">{% with export_table=name %}{% include "_export_links.html" %}{% endwith %}</td>
+          </tr>
+          {% endfor %}
+          {% for d in documents if d.superseded_by_id %}
+          <tr>
+            <td>Superseded: {{ d.label }} → {{ d.superseded_by.label }}</td>
+            <td class="text-end text-nowrap">{% with export_table="superseded", export_query="doc=" ~ d.id %}{% include "_export_links.html" %}{% endwith %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 
   <div class="col-xl-4">
@@ -62,17 +89,6 @@
       <div class="card-header">Output settings <span class="text-muted small">(all exports)</span></div>
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/output-settings">
-          <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" name="rollup" value="1" id="output-rollup"
-                   {% if project.output_rollup %}checked{% endif %}>
-            <label class="form-check-label" for="output-rollup">Roll up Applicability/Compliance</label>
-            <div class="form-text">
-              From the live requirements implementing each one — those in the most derived
-              document level (the ↑ value in the tables):
-              all C → C, mixed → PC, no C but NC → NC, only not applicable → -, anything unassessed → TBD.
-              A requirement nothing implements keeps its own values.
-            </div>
-          </div>
           <div class="mb-2">
             <label class="form-label small mb-1" for="output-preset">Vocabulary</label>
             <select class="form-select form-select-sm" name="preset" id="output-preset">

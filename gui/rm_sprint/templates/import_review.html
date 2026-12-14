@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Review the update — {{ project.code }}{% endblock %}
+{% block content %}
+{% include "_project_nav.html" %}
+{% macro shown(text) %}{% if text %}<span class="review-value">{{ text }}</span>{% else %}<span class="text-muted fst-italic">empty</span>{% endif %}{% endmacro %}
+{% set why = {
+  'edited': 'edited by hand, the file says otherwise',
+  'dropped': 'the column mapping no longer fills this field',
+  'delete': 'touched by hand',
+  'lost': 'lost',
+  'restore': 'deleted by hand, back in the file',
+  'elsewhere': 'this ID belongs to another document',
+} %}
+{% set plain = {
+  'new': plan.changes|selectattr('kind', 'equalto', 'new')|list|length,
+  'field': plan.changes|selectattr('kind', 'equalto', 'field')|list|length,
+  'delete': plan.changes|selectattr('kind', 'equalto', 'delete')|list|length,
+  'restore': plan.changes|selectattr('kind', 'equalto', 'restore')|list|length,
+} %}
+
+<div class="row justify-content-center">
+  <div class="col-xl-10">
+    <h2 class="h5">Review the update of <strong>{{ document.label }}</strong>
+      <span class="text-muted fw-normal">from {{ original_filename }}</span></h2>
+
+    {% if message %}<div class="alert alert-danger">{{ message }}</div>{% endif %}
+    {% if plan.lost %}
+    <div class="alert alert-danger fs-6"><strong>{{ plan.lost|length }} requirement(s) lost:</strong> absent from this
+      file and mentioned nowhere in it — <span class="mono">{{ plan.lost|join(", ") }}</span>. A document that drops a
+      requirement without a word has an error: decide each below, and raise it with the document's owner.</div>
+    {% endif %}
+    {% if plan.mass_deletion %}
+    <div class="alert alert-danger fs-6"><strong>This update would mark {{ plan.doomed }} of {{ plan.active }} requirements deleted — is this the right file, sheet and RequirementID column?</strong></div>
+    {% endif %}
+
+    <p>Nothing has been written yet.
+      <strong>{{ plan.conflicts|length }}</strong> conflict(s) to decide;
+      changes from the file: <strong>{{ plain.new }}</strong> new requirement(s),
+      <strong>{{ plain.field }}</strong> changed field(s), <strong>{{ plain.delete }}</strong> to mark deleted,
+      <strong>{{ plain.restore }}</strong> to restore{% if plan.kept %};
+      <strong>{{ plan.kept|length }}</strong> value(s) kept by an earlier decision{% endif %}.</p>
+
+    <form method="post" action="/projects/{{ project.slug }}/import/run" data-review-form>
+      {% for name, value in resend %}<input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}<input type="hidden" name="reviewed" value="1">
+
+      {% if plan.conflicts %}
+      <h3 class="h6 mt-3">Conflicts — choose for each</h3>
+      {% for key, items in plan.conflicts|groupby('req_key') %}
+      <div class="card {{ 'border-danger' if key in plan.lost else 'border-warning' }} mb-2">
+        <div class="card-header mono">{{ key }}</div>
+        <table class="table table-sm mb-0 review-table">
+          <thead><tr><th class="review-field">Field</th><th>Now</th><th>In the file</th><th class="review-choice">Choice</th></tr></thead>
+          <tbody>
+            {% for item in items %}
+            <tr data-conflict class="{{ 'table-danger' if item.decision_name in undecided else 'table-warning' }}">
+              <td>{{ item.field }}<div class="small text-muted">{{ why[item.kind] }}{% if item.note %}; {{ item.note }}{% endif %}</div></td>
+              <td>{{ shown(item.old) }}
+                {% for column, old, new in item.details %}<div class="small"><span class="text-muted">{{ column }}:</span> {{ shown(old) }}</div>{% endfor %}</td>
+              <td>{{ shown(item.new) }}
+                {% if item.raw %}<div class="small text-muted">as written in the file: {{ item.raw }}</div>{% endif %}
+                {% for column, old, new in item.details %}<div class="small"><span class="text-muted">{{ column }}:</span> {{ shown(new) }}</div>{% endfor %}</td>
+              <td class="text-nowrap">
+                <fieldset class="m-0 p-0 border-0">
+                <legend class="visually-hidden">{{ item.req_key }} {{ item.field }}</legend>
+                {% for value, (label, _done) in item.choices.items() %}
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="{{ item.decision_name }}" value="{{ value }}"
+                         id="{{ item.decision_name }}-{{ value }}" required
+                         {% if chosen.get((item.req_key, item.field)) == value %}checked{% endif %}>
+                  <label class="form-check-label" for="{{ item.decision_name }}-{{ value }}">{{ label }}</label>
+                </div>
+                {% endfor %}
+                </fieldset>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endfor %}
+      {% endif %}
+
+      {% if plan.changes %}
+      <div class="d-flex align-items-center gap-2 mt-4 mb-1">
+        <h3 class="h6 mb-0">Changes from the file</h3>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-tick-all="1">Tick all</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-tick-all="0">Untick all</button>
+      </div>
+      <p class="small text-muted mb-1">A ticked change is applied. An unticked one keeps the current state, and the
+        next update that brings the same value keeps it too; a new requirement left unticked is not created.</p>
+      <table class="table table-sm review-table">
+        <thead><tr><th class="review-narrow">Apply</th><th class="review-key">Requirement</th><th class="review-field">Field</th><th>Now</th><th>In the file</th></tr></thead>
+        {% for key, items in plan.changes|groupby('req_key') %}
+        <tbody>
+          {% for item in items %}
+          <tr{% if item.token in unseen %} class="table-danger"{% endif %}>
+            <td><input type="hidden" name="offered" value="{{ item.token }}">
+              <input class="form-check-input" type="checkbox" name="take" value="{{ item.token }}"{% if item.token not in unticked %} checked{% endif %} aria-label="Apply: {{ item.req_key }} {{ 'new requirement' if item.kind == 'new' else item.field }}"></td>
+            <td class="mono text-nowrap">{% if loop.first %}{{ key }}{% endif %}</td>
+            <td>{% if item.kind == 'new' %}new requirement{% elif item.kind == 'delete' %}Status <div class="small text-muted">{{ item.note }}</div>{% else %}{{ item.field }}{% endif %}</td>
+            <td>{% if item.kind != 'new' %}{{ shown(item.old) }}{% endif %}</td>
+            <td>{{ shown(item.new) }}{% if item.raw %}<div class="small text-muted">as written in the file: {{ item.raw }}</div>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        {% endfor %}
+      </table>
+      {% endif %}
+
+      {% if plan.kept %}
+      <details class="mt-3">
+        <summary>{{ plan.kept|length }} value(s) kept by an earlier decision</summary>
+        <table class="table table-sm review-table mt-2">
+          <thead><tr><th class="review-key">Requirement</th><th class="review-field">Field</th><th>Kept</th><th>The file's value, rejected before</th></tr></thead>
+          <tbody>
+            {% for item in plan.kept %}
+            <tr><td class="mono">{{ item.req_key }}</td><td>{{ item.field }}</td><td>{{ shown(item.old) }}</td><td>{{ shown(item.new) }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </details>
+      {% endif %}
+
+      <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-primary" data-apply>Apply</button>
+        {% if batch %}<button class="btn btn-outline-warning" formaction="/projects/{{ project.slug }}/import/batch/skip" formnovalidate>Skip this file</button>{% endif %}
+        <a class="btn btn-outline-secondary" href="{{ cancel }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ static_url('import-review.js') }}"></script>{% endblock %}

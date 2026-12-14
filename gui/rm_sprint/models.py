@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -12,7 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from .database import Base
 
@@ -43,7 +44,6 @@ RM_COLUMN_TO_ATTR = {
     "OriginalESAIdentifier": "original_esa_identifier",
     "UpdatesMade": "updates_made",
 }
-ATTR_TO_RM_COLUMN = {attr: col for col, attr in RM_COLUMN_TO_ATTR.items()}
 
 
 class Project(Base):
@@ -55,19 +55,22 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
-    # How this project's exports write Applicability/Compliance (services/
-    # vocabulary.py): rolled up from the implementing requirements or as
-    # entered, and in which tokens — JSON {"preset": "yn"|"ana"|"stored",
-    # "applicability": {value: replacement}, "compliance": {...}}.
+    # Unused: exports no longer write rolled-up values (they are suggestions).
+    # Kept because databases created with it hold it NOT NULL without a default.
     output_rollup: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The tokens this project's exports write Applicability/Compliance in
+    # (services/vocabulary.py) — JSON {"preset": "yn"|"ana"|"stored",
+    # "applicability": {value: replacement}, "compliance": {...}}.
     output_vocabulary: Mapped[str] = mapped_column(Text, default="")
 
     @property
     def slug(self) -> str:
         """URL identifier: code alone isn't descriptive enough once a project's
-        name (e.g. "ASW") repeats across missions, so the two are combined —
-        unique because code already is, e.g. "PROJ_ASW"."""
-        return f"{self.code}_{self.name}"
+        name (e.g. "ASW") repeats across missions, so the two are combined,
+        e.g. "PROJ_ASW". Anything that is not URL-safe becomes "-" ("a/b" would
+        404 every page). Not unique by construction ("A_B"+"C" = "A"+"B_C"),
+        so create_project refuses a collision."""
+        return re.sub(r"[^A-Za-z0-9._-]+", "-", f"{self.code}_{self.name}")
 
     documents: Mapped[list["Document"]] = relationship(
         back_populates="project",
@@ -176,6 +179,10 @@ class Requirement(Base):
     resolution_note: Mapped[str] = mapped_column(Text, default="")
 
     status: Mapped[str] = mapped_column(String(16), default="active")  # active | deleted
+    # The latest issue of its document dropped it and mentions it nowhere: an
+    # error in that document, flagged (Resolve, a red badge) whatever the review
+    # page decided, until the next issue of the document resolves it.
+    lost: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -204,8 +211,7 @@ class RequirementLink(Base):
     """One child->parent trace edge, derived from Requirement.parent_refs.
 
     resolved=False means the referenced parent key does not exist in the
-    project (an external / higher-level requirement). same_level=True means it
-    does exist but is not hierarchically above the child — see below.
+    project (an external / higher-level requirement).
     """
 
     __tablename__ = "requirementlink"
@@ -217,13 +223,10 @@ class RequirementLink(Base):
     parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("requirement.id"), default=None)
     parent_key: Mapped[str] = mapped_column(String(128))
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)
-    # The resolved parent is not above the child in the hierarchy — same
-    # document, or a document at the same or a more derived level. Two very
-    # different things look identical here: a document's own internal flowdown
-    # (legitimate), and a cross-reference to a neighbour that happens to sit in
-    # the ParentID cell (which credits a requirement to software that never
-    # touched it). Only a person can tell them apart, so this is flagged for
-    # review and never silently dropped — the edge still traces. One real project has 450.
+    # Unused, always False: references within a document or a level trace like
+    # any other, and one to a deeper level is never a parent and gets no row
+    # (importer.not_upward_parent_refs). Kept because existing databases hold
+    # the column without a default.
     same_level: Mapped[bool] = mapped_column(Boolean, default=False)
 
     child: Mapped["Requirement"] = relationship(
@@ -264,7 +267,7 @@ class ChangeRecord(Base):
     field: Mapped[str] = mapped_column(String(64))
     old_value: Mapped[str] = mapped_column(Text, default="")
     new_value: Mapped[str] = mapped_column(Text, default="")
-    source: Mapped[str] = mapped_column(String(16), default="manual")  # import | manual
+    source: Mapped[str] = mapped_column(String(16), default="manual")  # import | manual | review
     note: Mapped[str] = mapped_column(Text, default="")
     changed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -282,3 +285,14 @@ class Glossary(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     project: Mapped["Project"] = relationship(back_populates="glossary")
+
+
+def project_row(db: Session, model, row_id, project: Project):
+    """The ``model`` row with this id if it belongs to ``project``, else None.
+    The id may come straight from a URL or a form: text that is not a number
+    ("²" passes isdigit) or a number too large for SQLite finds nothing."""
+    try:
+        row = db.get(model, int(row_id))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return row if row is not None and row.project_id == project.id else None

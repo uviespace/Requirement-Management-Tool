@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Tuple
 import pandas as pd
 
 from utils.constants import COLUMNS
+from utils.io_helpers import write_xlsx
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def build_ancestry_dataframe(tracer, ancestry: Dict) -> pd.DataFrame:
             via_pid: Optional[str] = None
             if " [via " in req_id:
                 via_pid = req_id.split(" [via ")[1].rstrip("]")
-            base_req_id = req_id.split(" [via ")[0].split(" [path ")[0]
+            base_req_id = req_id.split(" [via ")[0]
             grouped[(level_key, base_req_id)].append((via_pid, path))
 
     for (level_key, base_req_id), entries in grouped.items():
@@ -110,7 +111,7 @@ def export_ancestry_xlsx(tracer, ancestry: Dict, output_path: str) -> None:
     if output_path.endswith(".csv"):
         df.to_csv(output_path, index=False, sep=";")
     else:
-        df.to_excel(output_path, index=False)
+        write_xlsx(df, output_path, index=False)
     log.info("Ancestry trace exported to '%s' (%d rows)", output_path, len(df))
 
 

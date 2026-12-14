@@ -34,7 +34,7 @@
     Ancestors are grouped by document hierarchy level; unresolved parent IDs appear as <em>External</em>.
     Deleted requirements stay in the trace, <s class="text-danger">struck through</s>.
   </p>
-  <a class="btn btn-sm btn-outline-secondary text-nowrap" href="/projects/{{ project.slug }}/export/trace.csv">Export CSV</a>
+  {% with export_table="trace" %}{% include "_export_links.html" %}{% endwith %}
 </div>
 
 <div class="card">
@@ -58,7 +58,7 @@
         <tr>
           <th>External</th>
           {% for d in trace.documents %}
-          <th>L{{ loop.index0 }} · {{ d.label }}</th>
+          <th>L{{ d.hierarchy_level if d.hierarchy_level is not none else '—' }} · {{ d.label }}</th>
           {% endfor %}
           <th>Leaf</th><th>Title</th><th>Definition</th>
           <th>Applicability</th><th>Compliance</th><th>Compliance Notes</th>
@@ -71,11 +71,9 @@
           <td>{{ key_list(row.external, "text-warning-emphasis") }}</td>
           {% for d in trace.documents %}
           <td>
-            {% if d.id == row.leaf.document_id %}
-              <strong class="mono">{{ key(row.leaf.req_key) }}</strong>
-            {% else %}
-              {{ key_list(row.ancestors_by_doc.get(d.id, [])) }}
-            {% endif %}
+            {# the leaf in bold in its own document, above its ancestors there (as the download lists them) #}
+            {% if d.id == row.leaf.document_id %}<div><strong class="mono">{{ key(row.leaf.req_key) }}</strong></div>{% endif %}
+            {{ key_list(row.ancestors_by_doc.get(d.id, [])) }}
           </td>
           {% endfor %}
           <td class="mono text-nowrap">

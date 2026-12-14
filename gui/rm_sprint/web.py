@@ -2,11 +2,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request
+from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
-from starlette.responses import RedirectResponse
 
 from .models import Project
+from .services.supersession import SAME_TEXT, text_match
+from .services.tracing import DECISION_LABELS, RESOLUTION_LABELS
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -30,14 +32,25 @@ def static_url(name: str) -> str:
     return f"/static/{name}?v={stamp}"
 
 
-templates.env.globals["static_url"] = static_url
+templates.env.globals.update(
+    static_url=static_url,
+    # the review and match wording the pages share with their downloads
+    DECISION_LABELS=DECISION_LABELS,
+    RESOLUTION_LABELS=RESOLUTION_LABELS,
+    SAME_TEXT=SAME_TEXT,
+    text_match=text_match,
+)
 
 
 def get_project_or_404(db: Session, project_slug: str) -> Project:
     # Matched in Python, not by SQL column, because the slug (code_name) is
     # computed rather than stored — see Project.slug. Project counts are small
     # (single-user tool, one row per mission project), so the full scan is fine.
-    project = next((p for p in db.query(Project).all() if p.slug == project_slug), None)
+    # Links from before the slug was made URL-safe used the raw "code_name".
+    projects = db.query(Project).all()
+    project = next((p for p in projects if p.slug == project_slug), None) or next(
+        (p for p in projects if f"{p.code}_{p.name}" == project_slug), None
+    )
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     return project

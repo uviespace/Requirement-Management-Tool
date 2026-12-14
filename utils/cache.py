@@ -142,13 +142,3 @@ class FileCache:
             print("Cleared entire cache")
             
         self._save_cache()
-    
-    def list_cached_files(self):
-        """
-        List all files in cache (for debugging).
-        
-        Returns:
-            List of file hashes in cache
-        """
-        cache = self._load_cache()
-        return list(cache.keys())

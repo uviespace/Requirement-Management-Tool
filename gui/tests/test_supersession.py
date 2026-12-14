@@ -245,7 +245,7 @@ def test_deleting_the_successor_takes_the_mark_back(client, db, world):
 @pytest.mark.rm
 def test_importing_into_a_superseded_document_creates_withdrawn_rows(db, world):
     """The old issue imported after the new one: what the new one already holds
-    is skipped as a conflict, the rest arrives withdrawn."""
+    is skipped (the review page's choice), the rest arrives withdrawn."""
     from pathlib import Path
 
     project, docs = world["project"], world["docs"]
@@ -254,8 +254,9 @@ def test_importing_into_a_superseded_document_creates_withdrawn_rows(db, world):
     db.flush()
     fixture = Path(__file__).parent / "fixtures" / "mini.csv"
     stored = importer.save_upload(project, "mini.csv", fixture.read_bytes())
-    summary = importer.run_import(db, project, docs["old"], stored, original_filename="mini.csv")
-    assert summary.conflicts == ["M-001"] and summary.created == 3
+    summary = importer.run_import(db, project, docs["old"], stored, original_filename="mini.csv",
+                                  decisions={("M-001", "Document"): "skip"})
+    assert summary.decided == [("M-001", "Document", "skipped")] and summary.created == 3
     assert {r.status for r in db.query(Requirement).filter_by(document_id=docs["old"].id)} == {"deleted"}
     assert summary.marked_deleted == []  # nothing the file itself marks deleted
 

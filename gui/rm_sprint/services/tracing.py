@@ -17,13 +17,14 @@ from ..models import (
     Requirement,
     RequirementLink,
 )
+from ..rm_bridge import rm
 from .importer import (
     FLAGGED_VALUE_COLUMNS,
     clean_short_value,
+    not_upward_parent_refs,
     has_origin_marker,
     has_special_chars,
     is_origin_marker,
-    split_ids,
 )
 from .vocabulary import rollup
 
@@ -81,7 +82,7 @@ class TracedValues:
     # Traced values run over the whole chain, but the table only expands Direct
     # Links (one hop). These count the requirements contributing a value from
     # deeper than that hop, per field, so a row can say so instead of looking
-    # like the expansion accounts for the aggregate — CONTEXT.md, "Direct Links".
+    # like the expansion accounts for the aggregate.
     up_compliance_deeper: int = 0
     up_applicability_deeper: int = 0
     down_compliance_deeper: int = 0
@@ -158,11 +159,7 @@ def compute_traced_values(
     # The implementing level: the most derived ranked document level. Without
     # ranked documents there is no level to point at, and the leaves stand in.
     levels = {d.id: d.hierarchy_level for d in project.documents}
-    ranked = [
-        d.hierarchy_level for d in project.documents
-        if d.hierarchy_level is not None and d.superseded_by_id is None
-    ]
-    deepest = max(ranked) if ranked else None
+    _top, deepest = level_bounds(project)
 
     def implementers(descendants: list) -> list:
         if deepest is None:
@@ -182,8 +179,9 @@ def compute_traced_values(
 
     result: dict[int, TracedValues] = {}
     for req in reqs:
-        descendants = [by_id[i] for i in collect(req.id, children_of)]
-        ancestors = [by_id[i] for i in collect(req.id, parents_of)]
+        # A ParentID cycle reaches the requirement itself: never its own source.
+        descendants = [by_id[i] for i in collect(req.id, children_of) if i != req.id]
+        ancestors = [by_id[i] for i in collect(req.id, parents_of) if i != req.id]
         leaves = implementers(descendants)
         up_applicability, up_compliance = rollup(leaves) if leaves else ("", "")
         result[req.id] = TracedValues(
@@ -262,11 +260,17 @@ class ParentRef:
 
 @dataclass
 class UnparsedRef:
-    """ParentID content that is not an identifier at all — kept out of the
-    trace, listed so the source document can be cleaned up."""
+    """A ParentID cell holding text that is not an identifier, listed whole so
+    the source document can be cleaned up. Only its identifiers are traced."""
 
-    text: str  # its non-identifier tokens, in source order
+    text: str  # the whole cell's tokens, in source order
     children: list = field(default_factory=list)  # requirements whose cell holds it
+
+
+# What a parent-key decision and a flowdown resolution read as on the Resolve
+# page, in its downloads, its messages and the change log.
+DECISION_LABELS = {"": "to review", "missing_doc": "document missing", "external": "legit external"}
+RESOLUTION_LABELS = {"": "to review", "implement": "needs implementation", "not_applicable": "not applicable"}
 
 
 @dataclass
@@ -309,13 +313,15 @@ def origin_counts(db: Session, project: Project, reqs: list = None) -> list:
 
 
 def unparsed_parent_refs(db: Session, project: Project, reqs: list = None, links: list = None) -> list:
-    """ParentID cell content the import did not read as a reference, grouped.
+    """ParentID cells holding text the import did not read as a reference, grouped.
 
     Derived by subtracting the link rows from the source cell: the importer
     creates one link per token it accepted, so whatever is left over is the
     prose, placeholder or truncated id that was skipped (see
     ``importer.looks_like_id``). Origin markers are subtracted too — they are
-    deliberate content, not something to clean up (see ``origin_counts``).
+    deliberate content, not something to clean up (see ``origin_counts``) — and
+    so is a reference to a deeper level, listed by ``deeper_level_refs``, or to
+    the requirement itself. A cell with anything left over is listed whole.
     """
     if reqs is None:
         reqs = (
@@ -332,16 +338,20 @@ def unparsed_parent_refs(db: Session, project: Project, reqs: list = None, links
     for link in links:
         linked.setdefault(link.child_id, set()).add(link.parent_key)
 
+    for child, token, _parent, _why in not_upward_parent_refs(db, project):
+        linked.setdefault(child.id, set()).add(token)
+
     groups: dict[str, UnparsedRef] = {}
     for req in sorted(reqs, key=lambda r: r.req_key):
         known = linked.get(req.id, set())
-        leftover = [
-            token
-            for token in split_ids(req.parent_refs)
-            if token not in known and not is_origin_marker(token)
-        ]
-        if leftover:
-            text = " ".join(leftover)
+        tokens = rm().parent_ids(req.parent_refs)
+        if any(
+            token not in known and not is_origin_marker(token)
+            for token in tokens
+        ):
+            # the whole cell, as the CLI warning shows it: a number in the prose
+            # ("see section 5") became an external parent, and this is why
+            text = " ".join(tokens)
             groups.setdefault(text, UnparsedRef(text=text)).children.append(req)
     return [groups[text] for text in sorted(groups)]
 
@@ -404,52 +414,41 @@ def external_parent_review(
 
 
 @dataclass
-class SameLevelRef:
-    """A parent reference that resolves, but not to a requirement above it.
-
-    Two unrelated things have this shape and the importer cannot tell them
-    apart: a document's own internal flowdown, which is fine, and a same-level
-    cross-reference sitting in the ParentID cell, which is absorbed into the
-    ancestor walk as if it were a real parent and then credits the neighbour as
-    "implemented" by software that never touched it.
-
-    So this is check-only, like an Unparsed Parent Reference: the edge still
-    traces, and the judgement is the project owner's rather than the importer's
-    (see .scratch/compliance-verdicts/issues/04-trace-ancestry-validated-at-import.md).
-    """
+class DeeperRef:
+    """A parent reference that resolves to a requirement at a deeper level than
+    the child's. Never a parent, so never traced (importer.not_upward); an error
+    in the source document, which only its owner can fix."""
 
     child: Requirement
     parent: Requirement
-    same_document: bool
 
 
-def same_level_parent_refs(db: Session, project: Project, links: list = None) -> list:
-    """Resolved trace edges whose parent is not above the child, child key order."""
-    if links is None:
-        same_level_links = (
-            db.query(RequirementLink)
-            .filter_by(project_id=project.id, resolved=True, same_level=True)
-            .all()
-        )
-    else:
-        same_level_links = [link for link in links if link.resolved and link.same_level]
-    refs = [
-        SameLevelRef(
-            child=link.child,
-            parent=link.parent,
-            same_document=link.child.document_id == link.parent.document_id,
-        )
-        for link in same_level_links
-        if link.parent is not None and link.child.status == "active"
-    ]
-    return sorted(refs, key=lambda r: r.child.req_key)
+def lost_requirements(db: Session, project: Project) -> list:
+    """Requirements the latest issue of their document dropped and mentions
+    nowhere (Requirement.lost); a superseded document's successor resolves them."""
+    return sorted(
+        (r for r in db.query(Requirement).filter_by(project_id=project.id, lost=True)
+         if r.document.superseded_by_id is None),
+        key=lambda r: (r.document.label, r.req_key),
+    )
+
+
+def deeper_level_refs(db: Session, project: Project) -> list:
+    """Parent references of live requirements to a deeper level, child key
+    order; not traced (importer.rebuild_links)."""
+    refs = {
+        (child.id, parent.id): DeeperRef(child=child, parent=parent)
+        for child, _token, parent, why in not_upward_parent_refs(db, project)
+        if child.status == "active" and why == "deeper level"
+    }
+    return sorted(refs.values(), key=lambda r: (r.child.req_key, r.parent.req_key))
 
 
 @dataclass
 class DirtyValue:
-    """A Compliance/Applicability value still holding characters the import
-    would now strip — check-only, like an Unparsed Parent Reference: the fix
-    belongs in the source document, and re-importing applies it."""
+    """A Compliance/Applicability value holding line breaks or control
+    characters, kept as written at import — check-only, like an Unparsed
+    Parent Reference: the fix belongs in the source document."""
 
     column: str
     raw: str
@@ -460,9 +459,9 @@ class DirtyValue:
 def special_char_values(db: Session, project: Project, reqs: list = None) -> list:
     """Short values carrying line breaks or control characters, grouped.
 
-    Scanned from current data rather than recorded at import time, so values
-    that predate the cleaning show up too — and stop showing up by themselves
-    once the document is re-imported or the value edited.
+    Scanned from current data rather than recorded at import time, so a value
+    stops showing up once its corrected document is re-imported or the value
+    is edited (an edit cleans it).
     """
     attrs = [(col, RM_COLUMN_TO_ATTR[col]) for col in FLAGGED_VALUE_COLUMNS]
     if reqs is None:
@@ -498,6 +497,14 @@ class ResolutionGroup:
     traced_count: int = 0  # requirements resolved by having children
 
 
+def level_bounds(project: Project) -> tuple:
+    """(top, deepest): the most abstract and the most derived level of the live
+    ranked documents, (None, None) without any."""
+    ranked = [d.hierarchy_level for d in project.documents
+              if d.hierarchy_level is not None and d.superseded_by_id is None]
+    return (min(ranked), max(ranked)) if ranked else (None, None)
+
+
 def flowdown_resolution(
     db: Session, project: Project, reqs: list = None, links: list = None
 ) -> list[ResolutionGroup]:
@@ -507,6 +514,9 @@ def flowdown_resolution(
     it (it has Direct Link children) or when it was explicitly marked not
     applicable. Requirements marked "implement" stay listed until the flowdown
     actually exists; gaining a child auto-resolves either mark.
+
+    The deepest level (below another one) has no flowdown by nature, only
+    parents: its documents are not listed here, but in parentless().
     """
     if reqs is None:
         reqs = db.query(Requirement).filter_by(project_id=project.id, status="active").all()
@@ -523,10 +533,12 @@ def flowdown_resolution(
         link.parent_id for link in resolved_links if link.parent_id and link.child_id in active_ids
     }
 
+    top, deepest = level_bounds(project)
     groups = {
         doc.id: ResolutionGroup(document=doc)
         for doc in ordered_documents(project)
         if doc.superseded_by_id is None  # nothing flows down from a superseded document
+        and (deepest == top or doc.hierarchy_level != deepest)
     }
     for req in sorted(reqs, key=lambda r: r.req_key):
         group = groups.get(req.document_id)
@@ -543,6 +555,77 @@ def flowdown_resolution(
     return list(groups.values())
 
 
+def parentless(db: Session, project: Project, reqs: list = None, links: list = None) -> list:
+    """Active requirements below the top level whose ParentID names nothing — no
+    requirement, no external ID — and does not say Created. Below the top,
+    every requirement derives from something or originates in its document;
+    for the deepest level, which has no flowdown, this is the one check."""
+    top, _deepest = level_bounds(project)
+    if reqs is None:
+        reqs = db.query(Requirement).filter_by(project_id=project.id).all()
+    if links is None:
+        links = db.query(RequirementLink).filter_by(project_id=project.id).all()
+    named = {link.child_id for link in links}
+    order = {doc.id: i for i, doc in enumerate(ordered_documents(project))}
+    found = [
+        r for r in reqs
+        if r.status == "active" and r.id not in named and not has_origin_marker(r.parent_refs)
+        and r.document.superseded_by_id is None
+        and r.document.hierarchy_level is not None and top is not None and r.document.hierarchy_level > top
+    ]
+    return sorted(found, key=lambda r: (order.get(r.document_id, 0), r.req_key))
+
+
+def _ancestor_ids(links_of_child: dict, start: int) -> set:
+    """The ids of every requirement above ``start`` (itself too, when a ParentID
+    cycle leads back to it), going up the resolved links of ``links_of_child``."""
+    seen, stack = set(), [start]
+    while stack:
+        for link in links_of_child.get(stack.pop(), []):
+            if link.resolved and link.parent_id and link.parent_id not in seen:
+                seen.add(link.parent_id)
+                stack.append(link.parent_id)
+    return seen
+
+
+def reference_cells(db: Session, document: Document):
+    """``fill(ids)`` for the core's refill_source: the refreshed reference cell
+    of a source row of ``document``, from the database by the core's rule
+    (reference_cell). Ancestors follow every trace edge upward, external
+    parents included; deleted ones are marked; "Created" is the ParentID
+    origin marker. An ID that is not this document's requirement traces nothing.
+    """
+    reqs = db.query(Requirement).filter_by(project_id=document.project_id).all()
+    links = db.query(RequirementLink).filter_by(project_id=document.project_id).all()
+    by_id = {r.id: r for r in reqs}
+    by_key = {r.req_key: r for r in reqs}
+
+    links_of_child: dict[int, list] = {}
+    children: dict[str, set] = {}
+    for link in links:
+        links_of_child.setdefault(link.child_id, []).append(link)
+        key = by_id[link.parent_id].req_key if link.parent_id else link.parent_key
+        children.setdefault(key, set()).add(by_id[link.child_id].req_key)
+
+    def ancestors(req) -> set:
+        ids = _ancestor_ids(links_of_child, req.id) - {req.id}  # never its own ancestor
+        external = {  # parents that are no requirement of the project
+            link.parent_key for i in ids | {req.id} for link in links_of_child.get(i, []) if not link.parent_id
+        }
+        return {by_id[i].req_key for i in ids} | external
+
+    def fill(ids) -> str:
+        own = [by_key[k] for k in ids if k in by_key and by_key[k].document_id == document.id]
+        return rm().reference_cell(
+            set().union(*map(ancestors, own)),
+            lambda k: children.get(k, ()),
+            lambda k: k in by_key and by_key[k].status == "deleted",
+            any(has_origin_marker(r.parent_refs) for r in own),
+        )
+
+    return fill
+
+
 def build_flowdown(db: Session, project: Project) -> TraceResult:
     docs = ordered_documents(project)
     doc_order = {d.id: i for i, d in enumerate(docs)}
@@ -553,16 +636,35 @@ def build_flowdown(db: Session, project: Project) -> TraceResult:
 
     by_id = {r.id: r for r in reqs}
     links_of_child: dict[int, list] = {}
-    is_parent: set[int] = set()
+    children_of: dict[int, set] = {}
     for link in links:
         links_of_child.setdefault(link.child_id, []).append(link)
         if link.resolved and link.parent_id:
-            is_parent.add(link.parent_id)
+            children_of.setdefault(link.parent_id, set()).add(link.child_id)
 
-    # Leaves: requirements nobody derives from (RM default filter). A superseded
-    # document's requirements appear only where something still names them.
+    # Leaves: requirements nobody derives from (RM default filter) — or only
+    # their own ancestors do: a ParentID cycle (A names B, B names A) would
+    # otherwise leave none of its members as a leaf and drop it from the trace.
+    # Every descendant counts, as in the CLI: with D naming A and A, B naming
+    # each other, D is the only leaf. A superseded document's requirements
+    # appear only where something still names them.
+    def is_leaf(req_id: int) -> bool:
+        ancestors = _ancestor_ids(links_of_child, req_id)
+        seen, stack = set(), [req_id]
+        while stack:
+            for child in children_of.get(stack.pop(), ()):
+                if child not in ancestors:
+                    return False
+                if child not in seen:
+                    seen.add(child)
+                    stack.append(child)
+        return True
+
     superseded = {d.id for d in docs if d.superseded_by_id is not None}
-    leaves = [r for r in reqs if r.id not in is_parent and r.document_id not in superseded]
+    leaves = [
+        r for r in reqs
+        if r.document_id not in superseded and (r.id not in children_of or is_leaf(r.id))
+    ]
 
     result = TraceResult(
         documents=docs, deleted_keys={r.req_key for r in reqs if r.status == "deleted"}

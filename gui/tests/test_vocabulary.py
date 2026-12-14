@@ -1,8 +1,7 @@
 """Rollup and output vocabulary — services/vocabulary.py.
 
-The rollup is the existing quality report's rule (gen_compliance_matrices.py,
-fold_compliance), adopted so RM-SPRINT can produce the report's values itself.
-Where it differs from a worst-case aggregate is exactly where these tests look.
+The rollup (fold_compliance) is a suggestion, never written by itself. Where it
+differs from a worst-case aggregate is exactly where these tests look.
 """
 from itertools import count
 from types import SimpleNamespace
@@ -10,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 from rm_sprint.services.vocabulary import (
-    OutputValues,
     OutputVocabulary,
     fold_applicability,
     fold_compliance,
@@ -26,7 +24,9 @@ from rm_sprint.services.vocabulary import (
         (["C", "NC"], "PC"),    # mixed evidence is partial, not the worst child
         (["C", "PC"], "PC"),
         (["NC", "NC"], "NC"),
-        (["NC", "PC"], "NC"),
+        (["NC", "PC"], "NC?"),  # no C, some NC: most likely NC, to be reviewed
+        (["NC", ""], "NC?"),    # the blank cannot make it C, but it is not known yet
+        (["C", "NC", ""], "TBD"),
         (["PC"], "PC"),
         (["-", "NA"], "-"),     # only not-applicable
         (["C", "-"], "C"),      # a not-applicable child says nothing either way
@@ -101,12 +101,3 @@ def test_replacement_lines_split_on_the_first_equals_sign():
     assert parse_replacements("Y = A\n= TBD\nno equals here\nx = a=b") == {
         "Y": "A", "": "TBD", "x": "a=b",
     }
-
-
-def test_rollup_output_falls_back_to_own_values_without_implementers():
-    leaf = _req("N", "-")
-    parent = _req("A", "C")
-    traced = {parent.id: SimpleNamespace(up_count=2, up_applicability="Y", up_compliance="PC")}
-    output = OutputValues(vocabulary=OutputVocabulary(preset="ana"), rollup=True, traced=traced)
-    assert output.pair(parent) == ("A", "PC")
-    assert output.pair(leaf) == ("NA", "NA")

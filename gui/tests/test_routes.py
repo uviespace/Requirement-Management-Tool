@@ -16,7 +16,7 @@ import re
 import pytest
 
 from rm_sprint.models import ChangeRecord, Document, RequirementLink
-from rm_sprint.routers.requirements import TABLE_COLUMNS
+from rm_sprint.services.requirements_table import TABLE_COLUMNS
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -235,6 +235,26 @@ def test_unknown_sort_falls_back_instead_of_failing(client, doc_with_rows, sort)
         params={"sort": sort},
     )
     assert response.status_code == 200
+
+
+def test_an_id_sqlite_cannot_hold_is_unknown_not_a_server_error(client, doc_with_rows):
+    """Ids arrive in URLs and forms; a number past SQLite's 64 bits used to
+    raise OverflowError, and "²" (isdigit() is True) a ValueError."""
+    d = doc_with_rows
+    base, huge = f"/projects/{d['project'].slug}", 10 ** 30
+    for url, form in (
+        (f"{base}/documents/{huge}/requirements", None),
+        (f"{base}/documents/{huge}/settings", None),
+        (f"{base}/requirements/{huge}", None),
+        (f"{base}/requirements/{huge}/row", None),
+        (f"{base}/requirements/new", {"document_id": "²"}),
+        (f"{base}/documents/{d['doc'].id}/settings",
+         {"label": d["doc"].label, "hierarchy_level": "0", "superseded_by": str(huge)}),
+    ):
+        response = (client.get(url, follow_redirects=False) if form is None
+                    else client.post(url, data=form, follow_redirects=False))
+        assert response.status_code in (303, 404), (url, response.status_code)
+    assert d["doc"].superseded_by_id is None
 
 
 # ------------------------------------------------------ grouped view

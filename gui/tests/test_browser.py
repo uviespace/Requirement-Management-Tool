@@ -259,3 +259,125 @@ def test_no_javascript_errors_anywhere(page, table):
     page.locator("td.c-definition .cell-editable").first.click()
     page.wait_for_timeout(200)
     assert [e for e in page.js_errors if "favicon" not in e.lower()] == []
+
+
+# ------------------------------------------------ review fixes (2.1, 2.4, 2.11)
+
+def _edit_first_definition(page, text):
+    page.locator("td.c-definition .cell-editable").first.click()
+    page.wait_for_timeout(200)
+    page.locator("td.c-definition textarea").first.fill(text)
+    return page.locator("tbody.req-group tr:not(.link-row)").filter(
+        has=page.locator("td.c-definition textarea")
+    ).first
+
+
+def test_a_row_saves_twice_in_a_row(page, table):
+    """Each save hands the page the new version, so the next one is not stale."""
+    for text in ("First edit.", "Second edit."):
+        _edit_first_definition(page, text).locator("button:has-text('Save')").click()
+        page.wait_for_timeout(900)
+    assert "Second edit." in page.locator("td.c-definition .cell-editable").first.inner_text()
+
+
+def test_a_stale_row_save_is_refused_and_keeps_the_edit(page, table, db):
+    """Saved elsewhere since the page loaded: the server answers 409, the page
+    says so and keeps what was typed instead of overwriting the newer values."""
+    table["parent"].version += 1
+    db.commit()
+    messages = []
+    page.once("dialog", lambda d: (messages.append(d.message), d.accept()))
+    _edit_first_definition(page, "Typed on a stale page.").locator("button:has-text('Save')").click()
+    page.wait_for_timeout(900)
+    assert messages and "saved elsewhere" in messages[0]
+    assert page.locator("td.c-definition textarea").first.input_value() == "Typed on a stale page."
+
+
+def test_dismissing_the_delete_question_keeps_the_document(page, server, db, seed_project):
+    """A quote in the label used to end the inline confirm('...') string, so the
+    question was never asked and the document deleted."""
+    project, doc = seed_project(code="DEL", label="it's here")
+    db.commit()
+    page.goto(f"{server}/projects/{project.slug}", wait_until="networkidle")
+    asked = []
+    page.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+    page.locator("form[action$='/delete'] button:has-text('Delete')").first.click()
+    page.wait_for_timeout(500)
+    assert asked == ["Delete document it's here and all its requirements?"]
+    db.expire_all()
+    assert db.get(type(doc), doc.id) is not None
+
+
+def test_updating_a_document_prefills_its_id_template(page, server, db, seed_project):
+    project, doc = seed_project(code="TPL", label="templated")
+    doc.id_template = "R-{Cat}-{N}"
+    db.commit()
+    page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    assert page.input_value("input[name=id_template]") == "R-{Cat}-{N}"
+
+
+def test_choosing_a_document_keeps_a_typed_id_template(page, server, db, seed_project):
+    """The selector only prefills: a template the user typed is never overwritten."""
+    from rm_sprint.models import Document
+
+    project, doc = seed_project(code="TP2", label="templated")
+    doc.id_template = "R-{Cat}-{N}"
+    other = Document(project_id=project.id, label="other", hierarchy_level=1, id_template="O-{N}")
+    db.add(other)
+    db.commit()
+    page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    page.select_option("select[name=doc_mode]", str(other.id))
+    assert page.input_value("input[name=id_template]") == "O-{N}"  # a prefill follows the choice
+    page.fill("input[name=id_template]", "MY-{N}")
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    assert page.input_value("input[name=id_template]") == "MY-{N}"
+
+
+def test_apply_waits_until_every_conflict_is_decided(page, server, db, tmp_path):
+    """The review page before an update (Task 9): no conflict has a default,
+    so Apply stays disabled until each one has a choice."""
+    from rm_sprint.models import Document, Project, Requirement
+    from rm_sprint.services import importer
+    from rm_sprint.services.changes import write_fields
+
+    project = Project(code="REV", name="Review")
+    db.add(project)
+    db.flush()
+    doc = Document(project_id=project.id, label="D", hierarchy_level=0)
+    db.add(doc)
+    db.flush()
+    importer.run_import(db, project, doc, importer.save_upload(project, "d.csv", b"RequirementID;Title\nR-1;one\nR-2;two\n"))
+    for req in db.query(Requirement).filter_by(document_id=doc.id):
+        write_fields(db, req, {"Title": req.title + " by hand"}, source="manual")
+    db.commit()
+    update = tmp_path / "d.csv"
+    update.write_text("RequirementID;Title\nR-1;ONE\nR-2;TWO\nR-3;three\n", encoding="utf-8")
+
+    page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
+    page.set_input_files("#import-file", str(update))
+    page.select_option("select[name=doc_mode]", str(doc.id))
+    page.click("button:has-text('Analyze file')")
+    page.wait_for_load_state("networkidle")
+    page.click("button:has-text('Run import')")
+    page.wait_for_load_state("networkidle")
+
+    apply = page.locator("button[data-apply]")
+    conflicts = page.locator("tr[data-conflict]")
+    assert conflicts.count() == 2 and apply.is_disabled()
+    conflicts.nth(0).locator("input[value=keep]").check()
+    assert apply.is_disabled()
+    conflicts.nth(1).locator("input[value=take]").check()
+    assert apply.is_enabled()
+
+    page.click("button[data-tick-all='0']")
+    assert page.locator("input[name=take]:checked").count() == 0
+    page.click("button[data-tick-all='1']")
+    assert page.locator("input[name=take]:checked").count() == 1
+    apply.click()
+    page.wait_for_load_state("networkidle")
+    assert "Imported into document" in page.content()
+    db.expire_all()
+    titles = {r.req_key: r.title for r in db.query(Requirement).filter_by(project_id=project.id)}
+    assert titles == {"R-1": "one by hand", "R-2": "TWO", "R-3": "three"}

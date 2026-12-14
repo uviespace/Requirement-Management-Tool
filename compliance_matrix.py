@@ -13,11 +13,11 @@ Workflow:
      placed in <output_dir>/compliance/
 
 Usage:
-  python compliance_matrix.py -c example.cfg
-  python compliance_matrix.py -c example.cfg --ancestry output/ancestry_trace_new.xlsx
-  python compliance_matrix.py -c example.cfg --output-dir output/compliance/
-  python compliance_matrix.py -c example.cfg --normalized-dir output/normalized_for_trace/
-  python compliance_matrix.py -c example.cfg --fmt xlsx
+  python requirements_cli.py matrix -c examples/demo.cfg
+  python requirements_cli.py matrix -c examples/demo.cfg --ancestry output/ancestry_trace_new.xlsx
+  python requirements_cli.py matrix -c examples/demo.cfg --output-dir output/compliance/
+  python requirements_cli.py matrix -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
+  python requirements_cli.py matrix -c examples/demo.cfg --fmt xlsx
 """
 
 import argparse
@@ -28,26 +28,17 @@ from pathlib import Path
 import pandas as pd
 
 from utils.constants import COLUMNS
-from utils.tracer.config import load_config, TracerConfig, SourceEntry, slugify_label
+from utils.io_helpers import read_table, write_xlsx
+from utils.tracer.config import load_config, SourceEntry, slugify_label
+from utils.tracer.loader import requirement_ids
 
 log = logging.getLogger(__name__)
 
-# All DOORS columns we want in the output (standard 18-col schema)
-OUTPUT_COLS = list(COLUMNS)
-
-
 def _load_df(path: Path, sheet: str | None = None) -> pd.DataFrame:
     suffix = path.suffix.lower()
-    if suffix in (".xlsx", ".xls", ".xlsm"):
-        kwargs = {"sheet_name": sheet} if sheet else {}
-        df = pd.read_excel(path, dtype=str, **kwargs)
-    elif suffix == ".csv":
-        df = pd.read_csv(path, dtype=str, sep=";")
-        if df.shape[1] == 1:
-            df = pd.read_csv(path, dtype=str, sep=",")
-    else:
+    if suffix not in (".xlsx", ".xls", ".xlsm", ".csv"):
         raise ValueError(f"Unsupported format: {suffix}")
-    return df.fillna("")
+    return read_table(path, sheet)
 
 
 def _find_normalized_file(label: str, normalized_dir: Path) -> Path | None:
@@ -60,6 +51,13 @@ def _find_normalized_file(label: str, normalized_dir: Path) -> Path | None:
     return None
 
 
+def _one_row_per_id(df: pd.DataFrame) -> pd.DataFrame:
+    """Split RequirementID cells the way the tracer does, so they match its IDs
+    ("ABC-A IRD 1234" -> "IRD-1234"; "R-1 R-2" -> two rows)."""
+    df = df.assign(RequirementID=df["RequirementID"].map(requirement_ids))
+    return df.explode("RequirementID").dropna(subset=["RequirementID"])
+
+
 def _load_source_df(entry: SourceEntry, normalized_dir: Path) -> pd.DataFrame | None:
     """Load the normalized (or original) source dataframe for this entry."""
     norm_file = _find_normalized_file(entry.label, normalized_dir)
@@ -67,7 +65,7 @@ def _load_source_df(entry: SourceEntry, normalized_dir: Path) -> pd.DataFrame | 
         log.debug("Loading source data for %r from %s", entry.label, norm_file)
         df = _load_df(norm_file)
         if "RequirementID" in df.columns:
-            return df
+            return _one_row_per_id(df)
 
     # Fallback: original source file
     src_path = Path(entry.filepath)
@@ -78,7 +76,7 @@ def _load_source_df(entry: SourceEntry, normalized_dir: Path) -> pd.DataFrame | 
         req_col = col_map.get("requirementid")
         if req_col:
             df = df.rename(columns={req_col: "RequirementID"})
-            return df
+            return _one_row_per_id(df)
 
     log.warning("Could not resolve source data for %r", entry.label)
     return None
@@ -96,36 +94,24 @@ def _output_stem(entry: SourceEntry) -> str:
     return stem
 
 
-def _nearest_ancestor(row: pd.Series, ancestor_cols: list[str]) -> str:
-    """Return the first non-empty value from ancestor_cols (nearest first)."""
-    for col in ancestor_cols:
-        val = str(row.get(col, "")).strip()
-        if val:
-            return val
-    return ""
-
-
 def _extract_rows(
     ancestry: pd.DataFrame,
     req_ids: set[str],
     source_df: pd.DataFrame | None,
-    ancestor_cols: list[str] | None = None,
     level_col: str | None = None,
 ) -> pd.DataFrame:
     """
     Extract and assemble rows for one source.
 
-    ancestor_cols: if set, overwrite ParentID with the nearest non-empty value
-                  from this ordered list of ancestry level columns (closest first).
-                  Used for extra_links (e.g. UVIE) to substitute the nearest
-                  top-level ancestor instead of the internal UVIE parent.
+    ParentID stays the row's own (for extra_links too): a level column holds
+    every ID traced at that level, not just this row's parents.
     level_col: the ancestry column that stores IDs for this source (e.g.
                "Level 3 (ASW Req)").  When a requirement is an ancestor of a
                more-derived leaf it won't appear in RequirementID; this column
                lets us find and include it anyway.
     """
     rows = ancestry[ancestry["RequirementID"].str.strip().isin(req_ids)].copy()
-    missing = [c for c in OUTPUT_COLS if c not in ancestry.columns]
+    missing = [c for c in COLUMNS if c not in ancestry.columns]
     for m in missing:
         rows[m] = ""
         log.warning("Column %r missing from ancestry — blanked in output", m)
@@ -134,7 +120,7 @@ def _extract_rows(
     if source_df is not None and "Definition" in source_df.columns:
         orig = (
             source_df[["RequirementID", "Definition"]]
-            .copy()
+            .drop_duplicates("RequirementID")
             .rename(columns={"Definition": "_orig_def"})
         )
         orig["RequirementID"] = orig["RequirementID"].str.strip()
@@ -148,13 +134,6 @@ def _extract_rows(
 
     # Drop rows with no RequirementID and no ParentID (blank spacer rows)
     rows = rows[~((rows["RequirementID"].str.strip() == "") & (rows["ParentID"].str.strip() == ""))]
-
-    # For extra_links (e.g. UVIE): substitute ParentID with the nearest ancestor.
-    # ancestor_cols is ordered nearest→most-abstract; we pick the first non-empty.
-    if ancestor_cols:
-        rows["ParentID"] = rows.apply(
-            lambda r: _nearest_ancestor(r, ancestor_cols), axis=1
-        )
 
     # Some requirements only appear as ancestors (values inside level_col) rather
     # than as leaf rows.  Find any such IDs and pull them straight from source_df.
@@ -172,7 +151,7 @@ def _extract_rows(
                 extra = source_df[
                     source_df["RequirementID"].str.strip().isin(found_in_level)
                 ].copy()
-                for m in [c for c in OUTPUT_COLS if c not in extra.columns]:
+                for m in [c for c in COLUMNS if c not in extra.columns]:
                     extra[m] = ""
                 extra = extra[
                     ~(
@@ -180,18 +159,18 @@ def _extract_rows(
                         & (extra["ParentID"].str.strip() == "")
                     )
                 ]
-                rows = pd.concat([rows, extra[OUTPUT_COLS]], ignore_index=True)
+                rows = pd.concat([rows, extra[COLUMNS]], ignore_index=True)
                 log.debug(
                     "Added %d ancestor-only rows via %s", len(extra), level_col
                 )
 
-    return rows[OUTPUT_COLS].reset_index(drop=True)
+    return rows[COLUMNS].reset_index(drop=True)
 
 
 def _write(df: pd.DataFrame, path: Path, fmt: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "xlsx":
-        df.to_excel(path, index=False)
+        write_xlsx(df, path, index=False)
     else:
         df.to_csv(path, sep=";", index=False, quotechar='"')
     print(f"  [{len(df):>4} rows] {path}")
@@ -204,14 +183,13 @@ def run(
     normalized_dir: str | None,
     fmt: str,
 ) -> None:
-    config = load_config(cfg_path)
-    cfg_dir = Path(cfg_path).resolve().parent
+    config = load_config(cfg_path)  # output_dir resolved against the cfg's folder
 
     # Resolve ancestry path: CLI arg > [export] section > default
     if ancestry_path:
         anc_path = Path(ancestry_path)
     else:
-        anc_path = cfg_dir / config.output_dir / config.export_xlsx
+        anc_path = Path(config.output_dir) / config.export_xlsx
     if not anc_path.exists():
         sys.exit(f"Ancestry file not found: {anc_path}")
 
@@ -219,14 +197,14 @@ def run(
     norm_dir = (
         Path(normalized_dir)
         if normalized_dir
-        else cfg_dir / config.output_dir / "normalized_for_trace"
+        else Path(config.output_dir) / "normalized_for_trace"
     )
 
     # Resolve output dir
     out_dir = (
         Path(output_dir)
         if output_dir
-        else cfg_dir / config.output_dir / "compliance"
+        else Path(config.output_dir) / "compliance"
     )
 
     print(f"Ancestry       : {anc_path}")
@@ -242,13 +220,6 @@ def run(
         if s.label not in all_sources:
             all_sources[s.label] = s
 
-    extra_labels = {e.label for e in config.extra_links}
-    # Ordered list of level columns nearest→most-abstract, for UVIE parent substitution
-    ancestor_cols_for_extra = (
-        [f"Level {i} ({label})" for i, label in reversed(list(enumerate(config.hierarchy)))]
-        + ["Level -1 (External)"]
-    )
-
     hierarchy_list = list(config.hierarchy)
 
     for label, entry in all_sources.items():
@@ -256,9 +227,6 @@ def run(
         if source_df is None or "RequirementID" not in source_df.columns:
             print(f"  [   0 rows] {label!r} — could not resolve source IDs (check normalized_dir)")
             continue
-
-        # For extra_links (UVIE etc.) replace ParentID with the nearest ancestor
-        ancestor_cols = ancestor_cols_for_extra if label in extra_labels else None
 
         # Determine the level column for this source so we can also pick up
         # requirements that appear only as ancestors (not as leaf RequirementID).
@@ -269,14 +237,15 @@ def run(
             level_col = None
 
         req_ids = set(source_df["RequirementID"].str.strip().dropna())
-        rows = _extract_rows(ancestry, req_ids, source_df, ancestor_cols, level_col)
+        rows = _extract_rows(ancestry, req_ids, source_df, level_col)
         stem = _output_stem(entry)
         dest = out_dir / f"{stem}_normalized_compliance_matrix.{fmt}"
         _write(rows, dest, fmt)
 
 
-def main() -> None:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
+        prog="requirements_cli.py matrix",
         description="Dissect annotated ancestry back into per-source compliance matrices."
     )
     parser.add_argument("-c", "--config", required=True, help="Path to .cfg file")
@@ -302,15 +271,19 @@ def main() -> None:
         help="Output format (default: csv)",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(message)s",
     )
-    run(args.config, args.ancestry, args.output_dir, args.normalized_dir, args.fmt)
+    try:
+        run(args.config, args.ancestry, args.output_dir, args.normalized_dir, args.fmt)
+    except (FileNotFoundError, ValueError) as exc:  # a config error
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
-
+    raise SystemExit("compliance_matrix.py was merged into the single command line: run `python requirements_cli.py matrix -c <cfg>`")

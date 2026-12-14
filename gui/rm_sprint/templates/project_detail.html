@@ -25,6 +25,7 @@
       <div class="card-header d-flex justify-content-between align-items-center">
         <span>Documents (flowdown hierarchy)</span>
         <span class="small text-muted">level 0 = most abstract</span>
+        {% with export_table="documents" %}{% include "_export_links.html" %}{% endwith %}
       </div>
       {# auto layout: .table-reqs is fixed-layout for the requirements table, and
          here the fixed widths left Title 0px wide — one letter per line #}
@@ -54,7 +55,7 @@
             <td class="text-end text-nowrap">
               <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/documents/{{ d.id }}/settings">Settings</a>
               <form method="post" action="/projects/{{ project.slug }}/documents/{{ d.id }}/delete" class="d-inline"
-                    onsubmit="return confirm('Delete document {{ d.label }} and all its requirements?');">
+                    data-confirm="Delete document {{ d.label }} and all its requirements?">
                 <button class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
             </td>
@@ -99,18 +100,18 @@
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/documents">
           <div class="mb-2">
-            <label class="form-label">Label <span class="text-danger">*</span></label>
-            <input class="form-control form-control-sm" name="label" placeholder="e.g. Instrument Reqs" required>
+            <label class="form-label" for="newdoc-label">Label <span class="text-danger">*</span></label>
+            <input class="form-control form-control-sm" id="newdoc-label" name="label" placeholder="e.g. Instrument Reqs" required>
           </div>
           <div class="row g-2 mb-2">
-            <div class="col-8"><input class="form-control form-control-sm" name="title" placeholder="Title"></div>
-            <div class="col-4"><input class="form-control form-control-sm" name="hierarchy_level" type="number" min="0" placeholder="Level"></div>
+            <div class="col-8"><input class="form-control form-control-sm" name="title" aria-label="Title" placeholder="Title"></div>
+            <div class="col-4"><input class="form-control form-control-sm" name="hierarchy_level" aria-label="Hierarchy level" type="number" min="0" placeholder="Level"></div>
           </div>
           <div class="row g-2 mb-3">
-            <div class="col-6"><input class="form-control form-control-sm" name="doc_code" placeholder="Doc code"></div>
-            <div class="col-3"><input class="form-control form-control-sm" name="revision" placeholder="Rev"></div>
+            <div class="col-6"><input class="form-control form-control-sm" name="doc_code" aria-label="Document code" placeholder="Doc code"></div>
+            <div class="col-3"><input class="form-control form-control-sm" name="revision" aria-label="Revision" placeholder="Rev"></div>
             <div class="col-3">
-              <select class="form-select form-select-sm" name="source_kind">
+              <select class="form-select form-select-sm" name="source_kind" aria-label="Kind">
                 <option value="internal" selected>internal</option>
                 <option value="third_party">third party</option>
               </select>
@@ -124,7 +125,7 @@
     <div class="card border-danger">
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/delete"
-              onsubmit="return confirm('Delete project {{ project.code }} with all documents, requirements and history?');">
+              data-confirm="Delete project {{ project.code }} with all documents, requirements and history?">
           <button class="btn btn-outline-danger btn-sm">Delete project</button>
         </form>
       </div>

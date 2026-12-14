@@ -7,7 +7,9 @@
 <div class="row g-4">
   <div class="col-xl-8">
     <div class="card">
-      <div class="card-header">Acronyms ({{ glossary|length }})</div>
+      <div class="card-header d-flex justify-content-between align-items-center">Acronyms ({{ glossary|length }})
+        {% with export_table="glossary" %}{% include "_export_links.html" %}{% endwith %}
+      </div>
       {% if glossary %}
       <table class="table table-hover table-reqs mb-0">
         <thead>
@@ -25,7 +27,7 @@
             <td class="text-end">
               <form method="post" action="/projects/{{ project.slug }}/glossary/delete/{{ entry.id }}"
                     class="d-inline"
-                    onsubmit="return confirm('Delete {{ entry.acronym }}?');">
+                    data-confirm="Delete {{ entry.acronym }}?">
                 <button class="btn btn-sm btn-outline-danger">Delete</button>
               </form>
             </td>

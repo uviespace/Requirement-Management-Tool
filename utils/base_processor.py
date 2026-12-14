@@ -3,6 +3,8 @@ Base classes for requirement processors.
 Defines common interface and shared logic for all processor types.
 """
 
+import logging
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +13,40 @@ import pandas as pd
 import csv
 
 from utils.constants import COLUMNS, COMPLIANCE_MAP
-from utils.text_processing import clean_cell_value, reformat_itemize_in_text
+from utils.io_helpers import write_xlsx
+from utils.text_processing import clean_column, reformat_itemize_in_text
+
+log = logging.getLogger(__name__)
+
+
+def apply_id_template(df: pd.DataFrame, template: str, source_name: str = "") -> pd.DataFrame:
+    """Set RequirementID from raw columns by a template such as ``R-{Cat}-{N}/{Type}``.
+
+    A placeholder names a column, case-insensitively, and takes its stripped
+    cell (a blank cell gives ""). One that names no column gives "" too, and
+    is reported. A row whose placeholders are all blank (a spacer row) gets no
+    ID, not the template's bare punctuation ("R--"). Runs on the raw headers,
+    before any aliasing: a template may name a column that is itself an alias
+    (Ver -> Verification).
+    """
+    columns = {str(c).lower(): c for c in df.columns}
+    parts = re.split(r"\{[^}]+\}", template)
+    ids = pd.Series(parts[0], index=df.index)
+    filled = pd.Series(False, index=df.index)
+    for part, name in zip(parts[1:], re.findall(r"\{([^}]+)\}", template)):
+        column = columns.get(name.lower())
+        if column is None:
+            log.warning(
+                "Template placeholder '{%s}' matches no column in %s; IDs will be missing that part",
+                name, source_name or "the file",
+            )
+            ids = ids + part
+            continue
+        values = df[column].astype(str).str.strip()
+        filled |= values != ""
+        ids = ids + values + part
+    df["RequirementID"] = ids.where(filled, "")
+    return df
 
 
 @dataclass
@@ -42,26 +77,35 @@ class Requirement:
     
     def to_dict(self):
         """Convert to dictionary with proper column names."""
-        return {
-            "ParentID": self.parent_id,
-            "RequirementID": self.requirement_id,
-            "Type": self.type,
-            "SubType": self.sub_type,
-            "Title": self.title,
-            "Definition": self.definition,
-            "Notes": self.notes,
-            "Remarks": self.remarks,
-            "Responsibility": self.responsibility,
-            "SubSysApplicability": self.subsystem_applicability,
-            "Applicability": self.applicability,
-            "Compliance": self.compliance,
-            "ComplianceNotes": self.compliance_notes,
-            "Verification": self.verification,
-            "VerificationNotes": self.verification_notes,
-            "ReferenceDocument": self.reference_document,
-            "OriginalESAIdentifier": self.original_esa_identifier,
-            "UpdatesMade": self.updates_made,
-        }
+        return {column: getattr(self, attr) for column, attr in COLUMN_TO_FIELD.items()}
+
+    @classmethod
+    def from_row(cls, row) -> "Requirement":
+        """A Requirement from a row keyed by schema column; missing columns are ""."""
+        return cls(**{attr: row.get(column, "") for column, attr in COLUMN_TO_FIELD.items()})
+
+
+# Schema column -> Requirement field, in COLUMNS order.
+COLUMN_TO_FIELD = {
+    "ParentID": "parent_id",
+    "RequirementID": "requirement_id",
+    "Type": "type",
+    "SubType": "sub_type",
+    "Title": "title",
+    "Definition": "definition",
+    "Notes": "notes",
+    "Remarks": "remarks",
+    "Responsibility": "responsibility",
+    "SubSysApplicability": "subsystem_applicability",
+    "Applicability": "applicability",
+    "Compliance": "compliance",
+    "ComplianceNotes": "compliance_notes",
+    "Verification": "verification",
+    "VerificationNotes": "verification_notes",
+    "ReferenceDocument": "reference_document",
+    "OriginalESAIdentifier": "original_esa_identifier",
+    "UpdatesMade": "updates_made",
+}
 
 
 class BaseProcessor(ABC):
@@ -131,7 +175,7 @@ class BaseProcessor(ABC):
         # Clean all text columns
         for col in df.columns:
             if col in COLUMNS:
-                df[col] = df[col].apply(clean_cell_value)
+                df[col] = clean_column(df[col], col)
         
         # Normalize compliance values
         if 'Compliance' in df.columns:
@@ -199,7 +243,7 @@ class BaseProcessor(ABC):
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         
-        df.to_excel(output_path, index=False)
+        write_xlsx(df, output_path, index=False)
         print(f"Saved to {output_path}")
     
     def export(self, df: pd.DataFrame, output_path: Path):

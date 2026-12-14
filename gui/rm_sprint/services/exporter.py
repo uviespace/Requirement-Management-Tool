@@ -1,7 +1,6 @@
-"""Exports: DOORS-compatible CSV (semicolon), LaTeX, and trace CSV.
+"""Exports: DOORS-compatible CSV (semicolon), LaTeX, and the flowdown trace matrix.
 
-Two rules this module owns, both learned the expensive way (see
-`.scratch/compliance-verdicts/issues/12-export-renderer-profile.md` and `13-…`):
+Two rules this module owns, both learned the expensive way:
 
 * the *destination's* quoting contract is declared and tested, never inferred
   from a file extension (``services/render_profiles.py``);
@@ -9,8 +8,6 @@ Two rules this module owns, both learned the expensive way (see
   the export is **blocked** if one is not — a warning in a log is how half an
   appendix goes missing.
 """
-import csv
-import io
 import re
 from dataclasses import dataclass, field
 
@@ -74,14 +71,6 @@ def account_export(scope: list, rendered: list, folded=(), excluded=()) -> Expor
 # ── CSV ───────────────────────────────────────────────────────────────────────
 
 
-def requirements_to_dataframe(requirements: list):
-    import pandas as pd
-
-    lib = rm()
-    data = [req.to_rm_dict() for req in requirements]
-    return pd.DataFrame(data, columns=lib.COLUMNS)
-
-
 def _output_dict(req, output: OutputValues) -> dict:
     """The requirement's RM columns, Applicability/Compliance as the project's
     output settings write them (rolled up or as entered, in its vocabulary)."""
@@ -119,16 +108,25 @@ def export_csv(requirements: list, profile=RFC4180, output: OutputValues = AS_ST
         raise ExportBlocked(str(exc)) from exc
 
 
-# The tracer's own convention (requirements-tracer, gen_compliance_matrices.py
-# strips it again), so a trace written here reads the same there.
+# The CLI tracer's own convention, so a trace written here reads the same there.
 DELETED_SUFFIX = " [DELETED]"
 
 
-def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> bytes:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, delimiter=";")
+def trace_matrix(trace: TraceResult, traced: dict, output: OutputValues = AS_STORED) -> tuple[list, list]:
+    """The flowdown trace as (header, rows): what the Trace page shows, one row
+    per leaf requirement.
+
+    External carries the unresolved parent keys on the path, each Level column
+    the ancestors in that document, and a deleted requirement keeps its place
+    with " [DELETED]" after its key (the tracer's own marker). Applicability and
+    Compliance are written the way the project's output settings say; the two
+    "↓" columns are the traced values the page prints in grey, as it prints them.
+    """
     header = ["External"]
-    header += [f"Level {i} ({doc.label})" for i, doc in enumerate(trace.documents)]
+    header += [
+        f"Level {'—' if doc.hierarchy_level is None else doc.hierarchy_level} ({doc.label})"
+        for doc in trace.documents
+    ]
     header += [
         "Leaf Document",
         "RequirementID",
@@ -138,12 +136,14 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
         "Compliance",
         "ComplianceNotes",
         "Verification",
+        "Applicability ↓",
+        "Compliance ↓",
     ]
-    writer.writerow(header)
 
     def marked(key: str) -> str:
         return key + DELETED_SUFFIX if key in trace.deleted_keys else key
 
+    rows = []
     for row in trace.rows:
         record = [" ".join(row.external)]
         record += [
@@ -152,6 +152,7 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
         ]
         leaf = row.leaf
         applicability, compliance = output.pair(leaf)
+        t = traced.get(leaf.id)
         record += [
             leaf.document.label,
             marked(leaf.req_key),
@@ -161,9 +162,11 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
             compliance,
             leaf.compliance_notes,
             leaf.verification,
+            t.down_applicability if t else "",
+            t.down_compliance if t else "",
         ]
-        writer.writerow(record)
-    return buffer.getvalue().encode("utf-8")
+        rows.append(record)
+    return header, rows
 
 
 # ── LaTeX (UVIE / SPRINT tex_generator conventions) ──────────────────────────
@@ -182,25 +185,51 @@ def export_trace_csv(trace: TraceResult, output: OutputValues = AS_STORED) -> by
 # (shared/template/univie.tex + colours.tex); the standalone variant below
 # embeds compatible definitions so the same macros compile on their own.
 
-_LATEX_REPLACEMENTS = [
-    ("\\", r"\textbackslash{}"),
-    ("&", r"\&"),
-    ("%", r"\%"),
-    ("$", r"\$"),
-    ("#", r"\#"),
-    ("_", r"\_"),
-    ("{", r"\{"),
-    ("}", r"\}"),
-    ("~", r"\textasciitilde{}"),
-    ("^", r"\textasciicircum{}"),
-]
+#
+# One str.translate pass: a replacement is never scanned again. (Replacing
+# one character after another escaped the braces of \textbackslash{} itself.)
+# The Unicode entries are the engineering characters pdflatex's utf8 inputenc
+# has no setup for (Latin-1 such as µ ° ± × it already carries); written as
+# math/text macros so they also compile in a master document that only
+# loads inputenc.
+_GREEK = dict(zip(
+    "αβγδεζηθικλμνξπρστυφχψω",
+    "alpha beta gamma delta varepsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(),
+))
+_GREEK.update(zip(
+    "ΓΔΘΛΞΠΣΥΦΨΩ∆Ω",  # the last two: increment sign and ohm sign, typed for Δ and Ω
+    "Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega Delta Omega".split(),
+))
+_MATH = {
+    "−": "-", "≤": r"\leq", "≥": r"\geq", "≈": r"\approx", "≠": r"\neq", "∞": r"\infty",
+    "√": r"\surd", "∂": r"\partial", "∼": r"\sim", "∓": r"\mp", "∝": r"\propto", "∈": r"\in",
+    "⋅": r"\cdot", "≪": r"\ll", "≫": r"\gg", "⇒": r"\Rightarrow", "⇔": r"\Leftrightarrow",
+    "′": "'", "″": "''",
+}
+_LATEX_ESCAPES = str.maketrans({
+    "\\": r"\textbackslash{}",
+    "&": r"\&",
+    "%": r"\%",
+    "$": r"\$",
+    "#": r"\#",
+    "_": r"\_",
+    "{": r"\{",
+    "}": r"\}",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+    "\n": r"\newline ",
+    " ": r"\,",  # thin space
+    " ": r"\,",  # narrow no-break space
+    "​": "",  # zero-width space
+    **{char: rf"\ensuremath{{\{name}}}" for char, name in _GREEK.items()},
+    **{char: rf"\ensuremath{{{tex}}}" for char, tex in _MATH.items()},
+    **{char: rf"\textsuperscript{{{plain}}}" for char, plain in zip("⁰⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ", "0456789+-=()n")},
+    **{char: rf"\textsubscript{{{plain}}}" for char, plain in zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎", "0123456789+-=()")},
+})
 
 
 def escape_latex(text: str) -> str:
-    text = text or ""
-    for char, replacement in _LATEX_REPLACEMENTS:
-        text = text.replace(char, replacement)
-    return text.replace("\n", r"\newline ")
+    return (text or "").translate(_LATEX_ESCAPES)
 
 
 # Digits are invalid in TeX macro names; same translation SPRINT's
@@ -312,7 +341,9 @@ def export_latex_snippet(
 # uvie colours per shared/template/colours.tex — embedded so the standalone
 # preview compiles without the shared template.
 _STANDALONE_PREAMBLE = r"""\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
+\usepackage{textcomp}
 \usepackage[margin=2.2cm]{geometry}
 \usepackage{longtable}
 \usepackage{array}

@@ -1,0 +1,21 @@
+{
+  "mapping_answers": {
+    "rationale": "Remarks",
+    "area": "skip",
+    "num": "skip",
+    "1": "skip"
+  },
+  "warnings": {
+    "DPU-0005": ["duplicate"],
+    "DPU-0008": ["names itself"],
+    "INS-0005": ["duplicate"],
+    "INS-0011": ["line break"],
+    "INS-0012": ["doesn't point upward (deeper level, asw)"],
+    "INS-0017": ["not an identifier"],
+    "SW-HK-001": ["cycle"],
+    "SW-HK-002": ["cycle"]
+  },
+  "remarks": {
+    "INS-0013": "Optional mode, not used by DEMO."
+  }
+}

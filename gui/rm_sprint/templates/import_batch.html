@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Import several files — {{ project.code }}{% endblock %}
+{% block content %}
+{% include "_project_nav.html" %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+  <li class="breadcrumb-item"><a href="/projects/{{ project.slug }}/import">Import</a></li>
+  <li class="breadcrumb-item active">Several files</li>
+</ol></nav>
+
+<div class="card">
+  <div class="card-header">Check the list, then import</div>
+  <div class="card-body">
+    <p class="small text-muted">
+      Label and revision come from the file name; a file whose document code or label matches a document of the
+      project updates it. Give each new document its hierarchy level (0 is the top). The files run from the top level
+      down; one stops only for a choice it needs — a PDF's setup, a column without a target, or the review of an update.
+    </p>
+    <form method="post" action="/projects/{{ project.slug }}/import/batch/run">
+      <table class="table table-sm align-middle">
+        <thead><tr><th>File</th><th>Target document</th><th>Label</th><th>Level</th><th>Revision</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td class="mono small">{{ row.original_filename }}
+              <input type="hidden" name="stored_path" value="{{ row.stored_path }}">
+              <input type="hidden" name="original_filename" value="{{ row.original_filename }}"></td>
+            <td>
+              <select class="form-select form-select-sm" name="doc_mode" aria-label="Target document">
+                <option value="new" {% if row.doc_mode == 'new' %}selected{% endif %}>new document</option>
+                {% for d in documents %}
+                <option value="{{ d.id }}" {% if row.doc_mode == d.id|string %}selected{% endif %}>update {{ d.label }}</option>
+                {% endfor %}
+                <option value="skip">— skip this file —</option>
+              </select>
+            </td>
+            <td><input class="form-control form-control-sm" name="label" value="{{ row.label }}" aria-label="Label"></td>
+            <td><input class="form-control form-control-sm" name="hierarchy_level" type="number" min="0" style="width:5em"
+                       value="{{ row.hierarchy_level }}" aria-label="Hierarchy level"
+                       {% if row.doc_mode != 'new' %}title="an update keeps its document's level"{% endif %}></td>
+            <td><input class="form-control form-control-sm" name="revision" value="{{ row.revision }}" style="width:6em" aria-label="Revision"></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="d-flex gap-2">
+        <button class="btn btn-primary">Import {{ rows|length }} file{{ 's' if rows|length != 1 }} →</button>
+        <a class="btn btn-outline-secondary" href="/projects/{{ project.slug }}/import">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

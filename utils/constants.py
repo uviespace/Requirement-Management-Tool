@@ -38,6 +38,7 @@ COLUMN_MAPPING = {
     "parentid": "ParentID",
     "parent requirement id": "ParentID",
     "source": "ParentID",
+    "source id": "ParentID",
     "referenceid": "ParentID",
     "object type": "Type",
     "type": "Type",
@@ -67,13 +68,14 @@ COLUMN_MAPPING = {
     "ver." : "Verification",
     "ver": "Verification",
     "compliance": "Compliance",
-    "status": "Compliance",
     "compliance status": "Compliance",
     "comp.": "Compliance",
+    "statement of compliance": "Compliance",
     "compliance note": "ComplianceNotes",
     "compliance notes": "ComplianceNotes",
     "compliance comment": "ComplianceNotes",
     "compliancenotes": "ComplianceNotes",
+    "comment on compliance": "ComplianceNotes",
     "verification note": "VerificationNotes",
     "verification notes": "VerificationNotes",
     "verification comment": "VerificationNotes",
@@ -94,6 +96,18 @@ COLUMN_MAPPING = {
     "updatesmade": "UpdatesMade",
 }
 
+_EXACT = {c.lower(): c for c in COLUMNS}
+
+
+def auto_target(column) -> str:
+    """The schema column a source column maps to by itself, "" for none. One
+    rule for the CLI and the GUI: a column named after a schema column ("Parent
+    ID", "sub_type") is that column, whatever the alias table says; the aliases
+    (case-insensitive: a PDF's "ID") handle everything else."""
+    key = str(column).strip().lower()
+    return _EXACT.get(key.replace(" ", "").replace("_", "")) or COLUMN_MAPPING.get(key, "")
+
+
 # Compliance normalization mapping
 COMPLIANCE_MAP = {
     "compliant": "C",
@@ -112,27 +126,6 @@ COMPLIANCE_MAP = {
     "partially": "PC",
     "partial": "PC",
     "pc": "PC"
-}
-
-# PDF keyword mapping (from read_pdf.py)
-PDF_KEYWORDS = {
-    "ID :": "requirement_id",
-    "Object Type :": "type",
-    "Source :": "source",
-    "Verification Method :": "verification",
-    "Compliance :": "compliance",
-    "Subsystem Allocation :": "allocation",
-    "Justification & Comments :": "comments",
-    "Compliance Comment :": "compliance_comment",
-    # Add truncated safeguards
-    "ompliance Comment :": "compliance_comment",
-}
-
-# Debug mode configuration
-DEBUG_MODE = False  # Set to True to enable automatic responses
-DEBUG_RESPONSES = {
-    "sheet_selection": "1",      # Always select first sheet
-    "column_mapping": "skip",    # Always skip unmapped columns
 }
 
 # Cache configuration

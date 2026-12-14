@@ -1,0 +1,9 @@
+Cat;N;Type;Ver;ShortText;Text;ReferenceId
+ACQ;01;F;1;Frame readout;The software shall start a detector readout at every cadence tick.;DPU-0001, INS-0001, 1001
+STO;01;F;1;Frame buffering;{The software shall buffer science frames in mass memory; the oldest frame is overwritten first.};DPU-0002
+STO;02;F;2;Recorder limit;The software shall stop recording at a recorder fill level of 90 %.;DPU-0010
+TIM;01;F;1;Time synchronisation;The software shall synchronise its clock to the on-board time reference.;dpu-0003
+CMD;01;F;1;Command execution;The software shall execute telecommands in the order of their reception.;INS-0004, DPU-0004, DPU-0006
+CMD;02;P;1;Command format;The software shall accept telecommands in the format the command interface document ICD-0007 defines.;ICD-0007
+MON;01;F;1;Mode report;The software shall report its current mode in every housekeeping packet.;created
+MON;02;F;2;Watchdog;The software shall service the hardware watchdog once per second.;

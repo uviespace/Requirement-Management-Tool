@@ -23,9 +23,18 @@
         <form method="post" action="/projects/{{ project.slug }}/import/run" enctype="multipart/form-data">
           <input type="hidden" name="stored_path" value="{{ inspection.stored_path }}">
           <input type="hidden" name="original_filename" value="{{ original_filename }}">
-          {% for key, value in meta.items() %}
+          {% for key, value in meta.items() if key != 'id_template' or remap_document %}
           <input type="hidden" name="{{ key }}" value="{{ value }}">
           {% endfor %}
+          {% include "_batch_field.html" %}
+          {% if not remap_document %}
+          <div class="mb-3">
+            <label class="form-label" for="mapping-id-template">RequirementID template <span class="text-muted small">(only for a file without an ID column)</span></label>
+            <input class="form-control mono" id="mapping-id-template" name="id_template" value="{{ meta.id_template }}"
+                   placeholder="e.g. R-{Cat}-{N}/{Type}{Ver}">
+            <div class="form-text">Builds each requirement's ID from its own columns, written as <span class="mono">{column}</span>.</div>
+          </div>
+          {% endif %}
 
           {% if inspection.sheet_names|length > 1 %}
           <div class="row g-2 align-items-end mb-3">
@@ -51,8 +60,8 @@
 
           {% if inspection.collisions %}
           <div class="alert alert-warning py-2">
-            <strong>Two source columns want the same target — only one will survive.</strong>
-            Point one of them somewhere else, or skip it, or the other's values are lost.
+            <strong>Several source columns want the same target — only one can fill it.</strong>
+            The column named after the field (else the first) is preselected below and the others skipped; point them elsewhere if their values matter.
             <ul class="mb-0 mt-1">
               {% for target, sources in inspection.collisions %}
               <li><strong>{{ target }}</strong> ←
@@ -74,7 +83,7 @@
              mapped fine is the reason to be here at all. #}
           {% set current = {} %}
           {% for src in inspection.columns %}
-            {% set _ = current.update({src: saved_mapping.get(src) or inspection.auto_mapping.get(src) or 'skip'}) %}
+            {% set _ = current.update({src: saved_mapping.get(src) or inspection.auto_mapping.get(src) or inspection.defaults.get(src) or 'skip'}) %}
           {% endfor %}
           {% set id_source = (current.items() | selectattr('1', 'equalto', 'RequirementID') | map(attribute='0') | list | first) or '' %}
           <input type="hidden" name="orig_id_source" value="{{ id_source }}">
@@ -108,8 +117,9 @@
 
           <div class="alert alert-warning py-2 small mb-3">
             Re-running the import updates <strong>{{ req_count }}</strong> existing requirement(s) in
-            <strong>{{ remap_document.label }}</strong> from the file. Field changes are recorded in the change log,
-            and manual edits the file overwrites are reported afterwards.
+            <strong>{{ remap_document.label }}</strong> from the file. A review page comes first and nothing is
+            written before you apply it: a field the new mapping no longer fills, or one you edited by hand
+            that the file changes, is a conflict you decide there.
             <br>
             Changing which column becomes <span class="mono">RequirementID</span> (or the ID template) renames every
             requirement instead: the current {{ req_count }} are marked deleted and new ones created, and their trace
@@ -133,13 +143,15 @@
           {% endif %}
 
           {% if inspection.unmapped %}
-          <h6 class="mt-3">Unmapped columns — choose a target or skip</h6>
+          <h6 class="mt-3">Columns to map — choose a target or skip</h6>
           <table class="table table-sm w-auto">
             <tbody>
               {% for src in inspection.unmapped %}
+              {% set chosen = (saved_mapping or {}).get(src) or inspection.defaults.get(src, 'skip') %}
               <tr>
                 <td class="mono pe-3">
                   {{ src }}
+                  {% if src in inspection.defaults %}<span class="badge text-bg-warning">same target as another column</span>{% endif %}
                   {% if inspection.samples.get(src) %}
                   <div class="text-muted small">{% for v in inspection.samples[src] %}"{{ v[:60] }}"{% if not loop.last %}, {% endif %}{% endfor %}</div>
                   {% endif %}
@@ -147,9 +159,9 @@
                 <td>
                   <input type="hidden" name="src_cols" value="{{ src }}">
                   <select class="form-select form-select-sm" name="target_cols">
-                    <option value="skip" selected>— skip —</option>
+                    <option value="skip" {% if chosen == 'skip' %}selected{% endif %}>— skip —</option>
                     {% for tgt in inspection.targets %}
-                    <option value="{{ tgt }}">{{ tgt }}</option>
+                    <option value="{{ tgt }}" {% if chosen == tgt %}selected{% endif %}>{{ tgt }}</option>
                     {% endfor %}
                   </select>
                 </td>
@@ -160,11 +172,19 @@
           {% elif inspection.auto_mapping %}
           <p class="text-success">All columns mapped automatically.</p>
           {% endif %}
+          {% if meta.doc_mode != 'new' %}
+          <div class="alert alert-info py-2 small mb-0">
+            This updates an existing document: a review page lists what the file changes before anything
+            is written. A field its earlier import filled and this mapping no longer fills from the file
+            (a column the new file drops, or one set to skip) is a conflict there: keep it or empty it.
+          </div>
+          {% endif %}
           {% endif %}{# remap_document #}
           {% endif %}{# no columns #}
 
           <div class="d-flex gap-2 mt-3">
             <button class="btn btn-primary">{{ 'Re-run import with this mapping' if remap_document else 'Run import' }}</button>
+            {% if batch %}<button class="btn btn-outline-warning" formaction="/projects/{{ project.slug }}/import/batch/skip" formnovalidate>Skip this file</button>{% endif %}
             <a class="btn btn-outline-secondary"
                href="{% if remap_document %}/projects/{{ project.slug }}/documents/{{ remap_document.id }}/settings{% else %}/projects/{{ project.slug }}/import{% endif %}">Cancel</a>
           </div>

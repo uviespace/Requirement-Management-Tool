@@ -1,10 +1,9 @@
 """Glossary management routes."""
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Glossary, Project
+from ..models import Glossary
 from ..services.glossary import import_glossary, parse_glossary
 from ..web import get_project_or_404, redirect, templates
 
@@ -28,7 +27,7 @@ async def import_glossary_file(
     project_slug: str,
     db: Session = Depends(get_db),
     file: UploadFile = File(...),
-    replace: str = Form("on"),
+    replace: str = Form(""),  # an unticked checkbox is not sent at all
 ):
     """Import glossary from file (CSV, Excel, LaTeX)."""
     project = get_project_or_404(db, project_slug)

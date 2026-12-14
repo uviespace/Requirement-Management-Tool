@@ -1,0 +1,13 @@
+RequirementID;ParentID;Title;Definition;Verification;UpdatesMade
+DPU-0001;INS-0001;Detector readout;The DPU shall read out the detector at cadences between 1 Hz and 10 Hz.;T;was ICU-0001
+DPU-0002;INS-0002;Mass memory;The DPU shall provide 128 GB of mass memory.;I;was ICU-0002
+DPU-0003;INS-0003;Time distribution;The DPU shall distribute the on-board time to the detector electronics.;T;was ICU-0003
+DPU-0004;INS-0004;Command routing;The DPU shall decode telecommands and route them to the addressed unit.;T;was ICU-0004
+DPU-0005;INS-0002;Compression;The DPU shall compress science frames losslessly before storage.;T;
+DPU-0005;INS-0002;Compression (copy);The DPU shall compress science frames losslessly before storage.;T;
+DPU-0006;INS-0004;Time-tagged commands;The DPU shall execute time-tagged telecommands at their release time.;T;
+DPU-0007;INS-0007;Memory protection;The DPU shall protect the mass memory with an error detection and correction code.;A;
+DPU-0008;INS-0007 DPU-0008;Memory scrubbing;The DPU shall scrub the mass memory at least once per hour.;T;
+DPU-0009;INS-0002;Link termination;The DPU shall terminate each data link with 100 Ω ± 10 % differential impedance.;I;
+DPU-OR-01;INS-0002;Recorder fill level;The DPU shall keep the on-board recorder fill level below 90 %.;T;
+DPU-0010;INS-0002;Recorder partitions;Deleted: the recorder is no longer partitioned.;I;

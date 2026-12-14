@@ -1,0 +1,125 @@
+{# One import's result: import_summary.html, and each file of a bulk import (import_batch_done.html). #}
+    <div class="alert alert-success">
+      Imported into document <strong>{{ document.label }}</strong>
+      ({{ summary.total_rows }} source rows processed).
+    </div>
+    {% if summary.lost %}
+    <div class="alert alert-danger">
+      <strong>{{ summary.lost|length }} requirement(s) lost:</strong> absent from the file and mentioned nowhere
+      in it — <span class="mono">{{ summary.lost|join(", ") }}</span>. An error in the document: raise it with its owner.
+    </div>
+    {% endif %}
+
+    <div class="row g-3 mb-4 text-center">
+      <div class="col"><div class="card p-3"><div class="fs-3">{{ summary.created }}</div><div class="text-muted small">created</div></div></div>
+      <div class="col"><div class="card p-3"><div class="fs-3">{{ summary.updated }}</div><div class="text-muted small">updated</div></div></div>
+      <div class="col"><div class="card p-3"><div class="fs-3">{{ summary.unchanged }}</div><div class="text-muted small">unchanged</div></div></div>
+      <div class="col"><div class="card p-3"><div class="fs-3">{{ summary.removed }}</div><div class="text-muted small">marked deleted</div></div></div>
+      <div class="col"><div class="card p-3"><div class="fs-3">{{ summary.restored }}</div><div class="text-muted small">restored</div></div></div>
+    </div>
+
+    <ul class="list-group mb-4">
+      {% if summary.deleted_in_source %}
+      <li class="list-group-item">
+        <div class="d-flex justify-content-between">
+          <span>Rows the source marks deleted (Title, Definition or Notes starting with “[DELETED]” or “deleted”) —
+            kept in the trace, flagged deleted</span>
+          <strong>{{ summary.deleted_in_source }}</strong>
+        </div>
+        {% if summary.marked_deleted %}
+        <div class="small text-muted">newly marked by this import: {{ summary.marked_deleted|length }}
+          ({{ summary.marked_deleted[:12]|join(", ") }}{% if summary.marked_deleted|length > 12 %}, …{% endif %})</div>
+        {% endif %}
+      </li>
+      {% endif %}
+      <li class="list-group-item d-flex justify-content-between">
+        <span>Trace links resolved within project</span><strong>{{ summary.links_resolved }}</strong>
+      </li>
+      <li class="list-group-item d-flex justify-content-between">
+        <span>Unresolved (external) parent references</span><strong>{{ summary.links_external }}</strong>
+      </li>
+      {% if summary.links_origin %}
+      <li class="list-group-item d-flex justify-content-between">
+        <span>ParentID “Created” — originates in its own document</span>
+        <strong>{{ summary.links_origin }}</strong>
+      </li>
+      {% endif %}
+      {% if summary.links_ignored %}
+      <li class="list-group-item d-flex justify-content-between">
+        <span>ParentID entries ignored (not an identifier)
+          <a class="small" href="/projects/{{ project.slug }}/resolve">review</a></span>
+        <strong>{{ summary.links_ignored }}</strong>
+      </li>
+      {% endif %}
+      {% if summary.links_deeper %}
+      <li class="list-group-item d-flex justify-content-between text-danger">
+        <span>Parent references to a deeper level, not traced (an error in the document)
+          <a class="small" href="/projects/{{ project.slug }}/resolve">review</a></span>
+        <strong>{{ summary.links_deeper }}</strong>
+      </li>
+      {% endif %}
+      {% if summary.cleaned_values %}
+      <li class="list-group-item d-flex justify-content-between">
+        <span>Subsystem lists flattened onto one line
+          <a class="small" href="/projects/{{ project.slug }}/resolve">review</a></span>
+        <strong>{{ summary.cleaned_values|length }}</strong>
+      </li>
+      {% endif %}
+      {% if summary.applicability_forced %}
+      <li class="list-group-item d-flex justify-content-between">
+        <span>Compliance set to “-” because Applicability is N</span>
+        <strong>{{ summary.applicability_forced|length }}</strong>
+      </li>
+      {% endif %}
+      {% if summary.skipped_no_id %}
+      <li class="list-group-item list-group-item-warning d-flex justify-content-between">
+        <span>Rows skipped (no RequirementID)</span><strong>{{ summary.skipped_no_id }}</strong>
+      </li>
+      {% endif %}
+    </ul>
+
+    {% if summary.decided or summary.unticked %}
+    <div class="card mb-4">
+      <div class="card-header">Your decisions on the review page</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead><tr><th>Requirement</th><th>Field</th><th>Done</th></tr></thead>
+          <tbody>
+            {% for req_key, column, done in summary.decided %}
+            <tr><td class="mono text-nowrap">{{ req_key }}</td><td class="small">{{ column }}</td><td>{{ done }}</td></tr>
+            {% endfor %}
+            {% for req_key, column, value in summary.unticked %}
+            <tr><td class="mono text-nowrap">{{ req_key }}</td><td class="small">{{ column or 'new requirement' }}</td>
+              <td>unticked, not applied <span class="text-muted cell-truncate d-inline-block align-bottom">{{ value }}</span></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if summary.kept %}
+    <div class="alert alert-info">
+      <strong>{{ summary.kept|length }} value(s) kept by an earlier decision</strong> — the file still says what
+      you rejected before:
+      {% for req_key, column, value in summary.kept[:12] %}<span class="mono">{{ req_key }}</span> {{ column }}{{ ", " if not loop.last }}{% endfor %}{% if summary.kept|length > 12 %}, …{% endif %}
+    </div>
+    {% endif %}
+
+    {% if summary.duplicate_keys %}
+    <div class="alert alert-warning">
+      <strong>{{ summary.duplicate_keys|length }} requirement ID(s) occurred on more than one source row</strong>
+      — only the first row of each was imported. If you synthesized the ID from a template,
+      its columns are not unique per row:
+      <span class="mono">{{ summary.duplicate_keys|join(', ') }}</span>
+    </div>
+    {% endif %}
+
+    {% if summary.superseded %}
+    <div class="alert alert-info">
+      <strong>{{ summary.superseded|join(', ') }}</strong> {{ 'is' if summary.superseded|length == 1 else 'are' }} now
+      superseded by this document: every reference into {{ 'it' if summary.superseded|length == 1 else 'them' }} has been
+      carried over. Change it under Settings if that is wrong.
+    </div>
+    {% endif %}
+

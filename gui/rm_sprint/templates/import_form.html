@@ -5,47 +5,64 @@
 
 <div class="row justify-content-center">
   <div class="col-lg-7">
+    <div class="card mb-4">
+      <div class="card-header">Import several files</div>
+      <div class="card-body">
+        <form method="post" action="/projects/{{ project.slug }}/import/batch" enctype="multipart/form-data">
+          <div class="mb-3">
+            <input class="form-control" type="file" id="import-files" name="files" multiple aria-label="Files"
+                   accept=".xlsx,.xls,.xlsm,.csv,.csv_SEMICOLON,.pdf" required>
+            <div class="form-text">Select every file at once (Ctrl+A in the folder). You check one list, then they import one after the other.</div>
+          </div>
+          <button class="btn btn-primary">List the files →</button>
+        </form>
+      </div>
+    </div>
     <div class="card">
-      <div class="card-header">Import requirements file <span class="text-muted small">(xlsx / xls / xlsm / csv / csv_SEMICOLON / pdf)</span></div>
+      <div class="card-header">Import one file <span class="text-muted small">(xlsx / xls / xlsm / csv / csv_SEMICOLON / pdf)</span></div>
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/import/inspect" enctype="multipart/form-data">
           <div class="mb-3">
-            <label class="form-label">File <span class="text-danger">*</span></label>
-            <input class="form-control" type="file" name="file" accept=".xlsx,.xls,.xlsm,.csv,.csv_SEMICOLON,.pdf" required>
+            <label class="form-label" for="import-file">File <span class="text-danger">*</span></label>
+            <input class="form-control" type="file" id="import-file" name="file" accept=".xlsx,.xls,.xlsm,.csv,.csv_SEMICOLON,.pdf" required>
             <div class="form-text">
-              CSV is expected semicolon-separated (DOORS convention), same as the RM CLI —
-              including DOORS exports named <span class="mono">*.csv_SEMICOLON</span>.
+              CSV may be separated by <span class="mono">;</span>, <span class="mono">,</span> or tabs,
+              in UTF-8 or cp1252, read the same way as by the RM CLI.
+              <span class="mono">*.csv_SEMICOLON</span> files use csvsimple's braces.
             </div>
           </div>
 
           <div class="mb-3">
-            <label class="form-label">Target document</label>
-            <select class="form-select" name="doc_mode">
+            <label class="form-label" for="import-doc-mode">Target document</label>
+            <select class="form-select" id="import-doc-mode" name="doc_mode">
               <option value="new" selected>— create new document —</option>
               {% for d in documents %}
-              <option value="{{ d.id }}">update existing: {{ d.label }}{% if d.revision %} (rev {{ d.revision }}){% endif %}</option>
+              <option value="{{ d.id }}" data-id-template="{{ d.id_template }}">update existing: {{ d.label }}{% if d.revision %} (rev {{ d.revision }}){% endif %}</option>
               {% endfor %}
             </select>
             <div class="form-text">
-              Updating an existing document diffs against its current requirements:
-              changed fields are versioned in the change log, vanished requirements are marked deleted.
+              Updating an existing document compares the file with its current requirements and shows a
+              review page before anything is written: conflicts (a field edited by hand that the file
+              changes, a field the mapping no longer fills, a requirement you touched that the file deletes
+              or restores, an ID another document owns) need your choice; the other changes are ticked and
+              can be unticked. Applied changes are versioned in the change log.
             </div>
           </div>
 
           <fieldset class="border rounded p-3 mb-3">
-            <legend class="fs-6 text-muted">New document properties <span class="small">(ignored when updating)</span></legend>
+            <legend class="fs-6 text-muted">New document properties <span class="small">(an update takes only the Revision, when filled in)</span></legend>
             <div class="mb-2">
-              <input class="form-control" name="label" placeholder="Label (defaults to file name)">
+              <input class="form-control" name="label" aria-label="Label" placeholder="Label (defaults to file name)">
             </div>
             <div class="row g-2 mb-2">
-              <div class="col-8"><input class="form-control" name="title" placeholder="Title"></div>
-              <div class="col-4"><input class="form-control" name="hierarchy_level" type="number" min="0" placeholder="Hierarchy level"></div>
+              <div class="col-8"><input class="form-control" name="title" aria-label="Title" placeholder="Title"></div>
+              <div class="col-4"><input class="form-control" name="hierarchy_level" aria-label="Hierarchy level" type="number" min="0" placeholder="Hierarchy level"></div>
             </div>
             <div class="row g-2">
-              <div class="col-5"><input class="form-control" name="doc_code" placeholder="Document code"></div>
-              <div class="col-3"><input class="form-control" name="revision" placeholder="Revision"></div>
+              <div class="col-5"><input class="form-control" name="doc_code" aria-label="Document code" placeholder="Document code"></div>
+              <div class="col-3"><input class="form-control" name="revision" aria-label="Revision" placeholder="Revision"></div>
               <div class="col-4">
-                <select class="form-select" name="source_kind">
+                <select class="form-select" name="source_kind" aria-label="Kind">
                   <option value="third_party" selected>third party</option>
                   <option value="internal">internal</option>
                 </select>
@@ -56,8 +73,8 @@
           <details class="mb-3">
             <summary class="text-muted">Advanced</summary>
             <div class="mt-2">
-              <label class="form-label">RequirementID template</label>
-              <input class="form-control" name="id_template" placeholder="e.g. R-{Cat}-{N}/{Type}">
+              <label class="form-label" for="import-id-template">RequirementID template</label>
+              <input class="form-control" id="import-id-template" name="id_template" placeholder="e.g. R-{Cat}-{N}/{Type}">
               <div class="form-text">Synthesize the RequirementID from raw columns (RM id_template feature) (R-{Cat}-{N}/{Type}).</div>
             </div>
           </details>
@@ -68,4 +85,18 @@
     </div>
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // An update re-applies the ID template the document was imported with:
+  // left blank, no row would have an identifier. Only a prefill: a template
+  // the user typed stays (dataset.prefilled is what this script put there).
+  document.querySelector("select[name=doc_mode]").addEventListener("change", function (e) {
+    var template = e.target.selectedOptions[0].dataset.idTemplate || "";
+    var input = document.querySelector("input[name=id_template]");
+    if (input.value && input.value !== input.dataset.prefilled) return;
+    input.value = input.dataset.prefilled = template;
+    if (template) input.closest("details").open = true;
+  });
+</script>
 {% endblock %}

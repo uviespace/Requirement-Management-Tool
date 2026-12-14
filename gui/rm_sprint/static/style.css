@@ -55,6 +55,31 @@
   --bs-info-border-subtle: #0d4a72;
 }
 
+/* Bootstrap 5.3's .table-warning/.table-danger are hard-coded light (pale
+   bg, black text) in both themes, so dark-mode .text-muted inside them
+   vanishes. Re-point them at the theme-aware *-subtle colors. */
+/* text-bg-light stays a white badge in dark mode, and muted text on it is
+   unreadable (the "origin" and legit-external badges): the theme's grey instead */
+[data-bs-theme="dark"] .badge.text-bg-light {
+  background-color: var(--bs-secondary-bg) !important;
+  color: var(--bs-body-color) !important;
+}
+[data-bs-theme="dark"] .badge.text-bg-light.text-muted { color: var(--bs-secondary-color) !important; }
+
+[data-bs-theme="dark"] .table-warning { --row-bg: var(--bs-warning-bg-subtle); --row-edge: var(--bs-warning-border-subtle); }
+[data-bs-theme="dark"] .table-danger { --row-bg: var(--bs-danger-bg-subtle); --row-edge: var(--bs-danger-border-subtle); }
+[data-bs-theme="dark"] :is(.table-warning, .table-danger) {
+  --bs-table-color: var(--bs-body-color);
+  --bs-table-bg: var(--row-bg);
+  --bs-table-border-color: var(--row-edge);
+  --bs-table-striped-color: var(--bs-body-color);
+  --bs-table-striped-bg: var(--row-bg);
+  --bs-table-hover-color: var(--bs-body-color);
+  --bs-table-hover-bg: color-mix(in srgb, var(--row-bg), var(--row-edge) 35%);
+  --bs-table-active-color: var(--bs-body-color);
+  --bs-table-active-bg: color-mix(in srgb, var(--row-bg), var(--row-edge) 35%);
+}
+
 .btn-primary {
   --bs-btn-color: #fff;
   --bs-btn-bg: var(--uniwien-blue);
@@ -294,7 +319,7 @@ textarea.form-control {
 }
 
 /* A traced value the Direct Links can't fully account for: contributors sit
-   deeper than the one hop this table expands (CONTEXT.md, "Direct Links"). */
+   deeper than the one hop this table expands. */
 .deeper {
   cursor: help;
   white-space: nowrap;
@@ -580,3 +605,12 @@ body.crop-dragging * {
    added words on the light blue tint — the two CI hues, no third colour. */
 .diff-del { text-decoration: line-through; color: var(--bs-secondary-color); }
 .diff-ins { background: var(--bs-primary-bg-subtle); text-decoration: none; border-radius: 2px; }
+
+/* Import review: the current and the file's value side by side, line breaks
+   kept, and the same column widths in every requirement's card. */
+.review-table { table-layout: fixed; }
+.review-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-table .review-narrow { width: 5rem; }
+.review-table .review-key { width: 10rem; }
+.review-table .review-field { width: 22%; }
+.review-table .review-choice { width: 11rem; }

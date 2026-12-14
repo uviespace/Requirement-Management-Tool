@@ -19,6 +19,7 @@
     <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/csv?document_id={{ document.id }}">Export CSV</a>
     <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/export/tex?document_id={{ document.id }}"
        title="UVIE convention: \print macros over pnptable, to be \input into a master document">Export LaTeX</a>
+    {% with export_table="requirements", export_query="document_id=" ~ document.id %}{% include "_export_links.html" %}{% endwith %}
     <a class="btn btn-sm btn-outline-secondary" href="/projects/{{ project.slug }}/documents/{{ document.id }}/settings">Settings</a>
   </div>
 </div>
@@ -79,7 +80,7 @@
           {% set is_sorted = c.sort and c.sort == sort %}
           <th class="c-{{ c.key }}{{ ' sorted' if is_sorted }}" style="width: {{ c.width }}" data-col="{{ c.key }}">
             {%- if c.sort -%}
-            <a class="th-sort" href="?q={{ filter_q }}&status={{ filter_status }}&group={{ 'applicability' if grouped }}&sort={{ c.sort }}&dir={{ 'desc' if is_sorted and sort_dir == 'asc' else 'asc' }}">
+            <a class="th-sort" href="?q={{ filter_q|urlencode }}&status={{ filter_status|urlencode }}&group={{ 'applicability' if grouped }}&sort={{ c.sort }}&dir={{ 'desc' if is_sorted and sort_dir == 'asc' else 'asc' }}">
               {{ c.label }}{% if is_sorted %} <span class="sort-arrow">{{ '▲' if sort_dir == 'asc' else '▼' }}</span>{% endif %}
             </a>
             {%- else -%}

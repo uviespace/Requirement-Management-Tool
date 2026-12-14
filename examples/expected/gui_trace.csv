@@ -1,0 +1,47 @@
+Document;RequirementID;External;MRD;INS;ICU;DPU;PSU;DET;THM;ASW;OPS;Definition;Applicability;Compliance
+MRD;1010;;;;;;;;;;;The DEMO payload mass shall not exceed 25 kg.;;
+INS;INS-0008;;1009 [DELETED];;;;;;;;;The INS shall provide a lamp for in-flight flat-field calibration.;Y;NC
+INS;INS-0009 [DELETED];;1008;;;;;;;;;The INS shall report heater currents in housekeeping.;Y;C
+INS;INS-0011;;1004;INS-0010;;;;;;;;In safe mode the INS shall close its aperture door within 60 s.;Y;"C
+C"
+INS;INS-0012;;;;;;;;;;;The INS shall report the compression ratio used for each science frame.;Y;C
+INS;INS-0013;;1001;;;;;;;;;The INS shall support a windowed detector readout mode.;N;-
+INS;INS-0014;;1008;;;;;;;;;The INS shall report its health status once per second.;Y;C
+INS;INS-0015;IRD-2001;;;;;;;;;;The INS shall implement the spacecraft data interface defined in the interface document.;Y;N/A
+INS;INS-0016;SRD-0042;;;;;;;;;;The INS shall suppress straylight from the Sun to below 10⁻⁶ of the target signal.;Y;NA
+INS;INS-0017;;;;;;;;;;;The INS shall accept observation plans of up to 500 commands.;Y;None
+INS;INS-0018 [DELETED];;1001;;;;;;;;;The INS shall provide a detector test pattern.;Y;C
+DPU;DPU-0007;;1006;INS-0007;;;;;;;;The DPU shall protect the mass memory with an error detection and correction code.;;
+DPU;DPU-0008;;1006;INS-0007;;;;;;;;The DPU shall scrub the mass memory at least once per hour.;;
+DPU;DPU-0009;;1002, 1004;INS-0002;;;;;;;;The DPU shall terminate each data link with 100 Ω ± 10 % differential impedance.;;
+PSU;PSU-01;;1007;INS-0005;;;;;;;;The PSU shall supply the INS with a regulated 28 V ± 1 V bus.;;
+PSU;PSU-02;;1007;INS-0005;;;;;;;;The PSU shall limit the inrush current to 3 A for at most 10 ms.;;
+PSU;PSU-03;;1006;INS-0007;;;;;;;;The PSU shall protect each secondary output against overcurrent.;;
+PSU;PSU-04;;1005, 1007, 1008;INS-0003, INS-0005;;;;;;;;The PSU shall synchronise its converters to a clock derived from the on-board time reference.;;
+PSU;PSU-05;;1007;INS-0005;;;;;;;;The PSU shall report its output voltages and currents in housekeeping.;;
+DET;DET-001;;1001;INS-0001;;;;;;;;The DET shall digitise each detector pixel with a resolution of 16 bit.;;C
+DET;DET-002;;1005, 1008;INS-0003;;;;;;;;The DET shall time-stamp each detector frame with a resolution of 10 µs.;;C
+DET;DET-003;;1004, 1006;INS-0004;;DPU-0004;;;;;;The DET shall execute configuration commands received from the DPU.;;C
+DET;DET-004;;1007;INS-0005;;;;;;;;The DET shall consume less than 6 W in all operating modes.;;PC
+DET;DET-005;;1001;INS-0001;;;;;;;;The DET shall report its status in housekeeping packets with APID : 0x1A3 at a rate of 1 Hz.;;C
+THM;THM-01;;1003;INS-0006;;;;;;;;The THM shall keep the detector at -40 °C ± 0.5 °C during science operations.;;
+THM;THM-03;;1007;INS-0005;;;;;;;;The THM heater power shall not exceed 4 W.;;
+THM;THM-04;;1003;INS-0006;;;;;;;;The THM shall measure the detector temperature with an accuracy of 0.1 °C (Maßtoleranz).;;
+ASW;SW-TM-001;;1001;INS-0001;;DPU-0001;;;;;;The ASW shall acquire detector frames at the commanded cadence.;;
+ASW;SW-TM-002;;1002, 1004;INS-0002;ICU-0002 [DELETED];DPU-0002;;;;;;The ASW shall write each science frame to mass memory within 0.5 s.;;
+ASW;SW-TM-003;;1002, 1004;INS-0002;;DPU-0005;;;;;;The ASW shall compress science frames with the commanded algorithm.;;
+ASW;SW-TM-004;;1005, 1008;INS-0003;ICU-0003 [DELETED];;;;;;;The ASW shall time-stamp each science frame with a resolution of ≤ 10 µs.;;
+ASW;SW-TM-005;;1002, 1004;INS-0002;;DPU-0005;;;;;;"The ASW shall support three compression modes: none; lossless; near-lossless.";;
+ASW;SW-TC-003;;1004, 1006;INS-0004;;DPU-0004;;;;;;The ASW shall reject telecommands addressed to an unknown APID.;;
+ASW;SW-HK-001;;1004, 1006;INS-0004;;DPU-0006;;;;SW-HK-002;;The ASW shall collect all housekeeping parameters once per second.;;
+ASW;SW-HK-002;;1004, 1006;INS-0004;;DPU-0006;;;;SW-HK-001;;The ASW shall pack the collected parameters into one housekeeping packet.;;
+ASW;SW-HK-003;;1003;INS-0006;;;;;THM-or-02, THM-and-05;;;The ASW shall control the detector heater with a dead band of 0.2 °C.;;
+ASW;SW-HK-004;;1005, 1008;INS-0003;;DPU-0003;;;;;;The ASW shall report the time synchronisation status in housekeeping.;;
+ASW;SW-MM-001;;1006;INS-0007;ICU-0005 [DELETED];;;;;;;The ASW shall correct single-bit errors when reading the mass memory.;;
+ASW;SW-MM-002;;1002, 1004;INS-0002;;DPU-OR-01, DPU-0010 [DELETED];;;;;;The ASW shall stop recording when the recorder fill level exceeds 90 %.;;
+ASW;SW-SM-001;;1004;INS-0010;ICU-0006 [DELETED];;;;;;;The ASW shall enter safe mode after 60 s without spacecraft communication.;;
+OPS;OPS-001;;1002;;;;;;;;;Operations shall plan ground station passes so that science data reach the ground within 48 hours.;;
+OPS;OPS-002;;1003;INS-0006;;;;;;;;Operations shall check the INS interface temperatures during every ground pass.;;
+OPS;OPS-003;;1002, 1004;INS-0002;;DPU-0002;;;;;;Operations shall check the mass memory fill level at least once per day.;;
+OPS;OPS-004;;1004, 1006;INS-0004;;DPU-0006;;;;SW-TC-002;;Operations shall uplink time-tagged command sequences at least 24 hours ahead.;;
+OPS;OPS-005;;1004, 1006;INS-0004;;DPU-0004;;;;SW-TC-001;;Operations shall verify the execution of every critical telecommand.;;

@@ -72,10 +72,16 @@ def test_subsystem_lists_are_flattened_not_lost(db, imported):
     assert _by_key(db, imported["project"])["M-002"].subsys_applicability == "GNC ASW"
 
 
-def test_short_values_are_cleaned_on_the_way_in(db, imported):
-    """M-004's Compliance is wrapped across two lines in the source."""
-    assert _by_key(db, imported["project"])["M-004"].compliance == "C C"
-    assert imported["summary"].cleaned_values
+def test_a_line_break_in_compliance_is_kept_and_listed(db, imported):
+    """M-004's Compliance is wrapped across two lines in the source. It is kept
+    as written (no silent rewrite at import) and Resolve lists it (4b ruling)."""
+    from rm_sprint.services.tracing import special_char_values
+
+    assert _by_key(db, imported["project"])["M-004"].compliance == "C\nC"
+    assert [(v.column, v.raw) for v in special_char_values(db, imported["project"])] == [
+        ("Compliance", "C\nC")
+    ]
+    assert [col for _, col, _ in imported["summary"].cleaned_values] == ["SubSysApplicability"]
 
 
 def test_the_applicability_rule_is_applied_at_import(db, imported):
@@ -121,10 +127,10 @@ def test_re_import_is_idempotent(db, imported):
     assert db.query(ChangeRecord).count() == before
 
 
-def test_re_import_reports_the_manual_edits_it_overwrites(db, imported):
-    """Losing a hand-typed value to a re-import is acceptable; losing it
-    silently is not. Provenance comes from the change log — the most recent
-    change to a field decides whether it counted as manual."""
+def test_a_re_import_asks_before_it_overwrites_a_manual_edit(db, imported):
+    """Losing a hand-typed value to a re-import is acceptable when the user
+    chose it; losing it silently is not. Provenance comes from the change log —
+    the most recent change to a field decides whether it counts as manual."""
     from rm_sprint.services.changes import record_change
 
     req = _by_key(db, imported["project"])["M-002"]
@@ -132,11 +138,14 @@ def test_re_import_reports_the_manual_edits_it_overwrites(db, imported):
     req.title = "Edited by hand"
     db.commit()
 
+    with pytest.raises(importer.ReviewRequired):
+        importer.run_import(db, imported["project"], imported["doc"], imported["path"])
+    db.rollback()
     summary = importer.run_import(
-        db, imported["project"], imported["doc"], imported["path"]
+        db, imported["project"], imported["doc"], imported["path"], decisions={("M-002", "Title"): "take"}
     )
     db.commit()
-    assert [(k, c) for k, c, _, _ in summary.overwritten_edits] == [("M-002", "Title")]
+    assert summary.decided == [("M-002", "Title", "taken from file")]
     assert _by_key(db, imported["project"])["M-002"].title == "Second"
 
 
@@ -154,12 +163,55 @@ def test_a_row_that_vanishes_is_marked_not_dropped(db, imported):
     db.commit()
 
     summary = importer.run_import(
-        db, imported["project"], imported["doc"], imported["path"]
+        db, imported["project"], imported["doc"], imported["path"],
+        decisions={("M-OLD", "Status"): "delete"},
     )
     db.commit()
-    assert summary.removed == 1
+    assert summary.removed == 1 and summary.lost == ["M-OLD"]
     db.refresh(extra)
     assert extra.status == "deleted"
+
+
+def _vanish(db, imported, text: str, parent: str = "M-001", **options):
+    """The plan of re-importing mini.csv with M-004 left out, ``text`` as
+    M-001's Notes and ``parent`` as M-002's ParentID."""
+    rows = (FIXTURES / "mini.csv").read_text(encoding="utf-8").split("\nM-004;")[0].splitlines()
+    rows[1] = rows[1].replace(";a note;", f";{text};")
+    rows[2] = rows[2].replace("M-002;M-001;", f"M-002;{parent};")
+    stored = importer.save_upload(imported["project"], "next.csv", ("\n".join(rows) + "\n").encode())
+    return importer.plan_import(db, imported["project"], imported["doc"], stored, **options)
+
+
+def test_a_requirement_the_file_drops_without_a_word_is_lost_and_must_be_decided(db, imported):
+    """A document that loses a requirement and says nothing about it has an
+    error: never a ticked plain change, always a conflict."""
+    plan = _vanish(db, imported, "a note")
+    assert plan.lost == ["M-004"]
+    assert [(c.req_key, c.kind) for c in plan.conflicts] == [("M-004", "lost")]
+    assert not [c for c in plan.changes if c.req_key == "M-004"]
+    with pytest.raises(importer.ReviewRequired):
+        importer.apply_plan(db, imported["project"], plan)
+    db.rollback()
+
+
+@pytest.mark.parametrize("text", ["M-004 merged into M-002", "see m-004."])
+def test_a_vanished_requirement_the_file_mentions_is_a_plain_deletion(db, imported, text):
+    plan = _vanish(db, imported, text)
+    assert plan.lost == []
+    [item] = [c for c in plan.changes if c.req_key == "M-004"]
+    assert item.note == "absent from re-imported document; mentioned in M-001 (Notes)"
+
+
+def test_a_longer_id_or_a_parent_reference_is_no_mention(db, imported):
+    """M-0045 is not M-004; and a ParentID naming it is a child still relying on it."""
+    assert _vanish(db, imported, "M-0045 is another one").lost == ["M-004"]
+    assert _vanish(db, imported, "a note", parent="M-004").lost == ["M-004"]
+
+
+def test_ids_replaced_by_a_remap_are_not_lost(db, imported):
+    plan = _vanish(db, imported, "a note", replacing_ids=True)
+    assert plan.lost == [] and [c.note for c in plan.changes if c.req_key == "M-004"] == [
+        "absent from re-imported document; the RequirementID mapping changed"]
 
 
 # ------------------------------------------------ csvsimple sources, deletions
@@ -281,6 +333,23 @@ def test_notes_marker_deletes_and_its_removal_restores(db, imported):
     db.commit()
     assert summary.restored == 1
     assert _by_key(db, imported["project"])["M-001"].status == "active"
+
+
+def test_a_choice_for_a_column_named_after_a_field_wins(db, tmp_path):
+    """The core maps "notes" and "sub_type" by itself (auto_target, the CLI's
+    rule too); a re-map or a skip chosen on the mapping screen still wins."""
+    project = Project(code="EXA", name="Exact names")
+    db.add(project)
+    db.flush()
+    doc = Document(project_id=project.id, label="Exact", hierarchy_level=0)
+    db.add(doc)
+    db.flush()
+    stored = importer.save_upload(project, "exact.csv", b"RequirementID;notes;sub_type;title\nX-1;n;s;t\n")
+    importer.run_import(db, project, doc, stored, original_filename="exact.csv",
+                        column_mappings={"notes": "Remarks", "sub_type": "skip"})
+    db.commit()
+    req = _by_key(db, project)["X-1"]
+    assert (req.remarks, req.notes, req.sub_type, req.title) == ("n", "", "", "t")
 
 
 def test_a_note_that_only_mentions_deletion_is_not_a_marker():

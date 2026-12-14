@@ -8,8 +8,7 @@ then holds for them — kept in the trace, no Compliance/Applicability, no
 implementer — so nothing else in the app needs to know about supersession.
 
 What it leaves to review is the live requirement that still names a withdrawn
-parent: ``lost_parent_refs``. See CONTEXT.md, "Superseded Document" and "Lost
-Parent Reference".
+parent: ``lost_parent_refs``.
 """
 import difflib
 import re
@@ -18,6 +17,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from ..models import Document, Project, Requirement, RequirementLink
+from ..rm_bridge import rm
 from .changes import record_change
 from .importer import is_marked_deleted
 
@@ -34,6 +34,12 @@ MAX_CANDIDATES = 3
 # takes 1 s. At 0.3 it drops no match on either real project (0.5 drops three);
 # a rewording that keeps under a third of the words is not found either way.
 SHARED_WORDS = 0.30
+RARE_WORDS = 5  # see _Scope.resembling
+
+
+def text_match(score: float) -> str:
+    """How a text match reads on the pages and in their downloads."""
+    return f"{'same' if score >= SAME_TEXT else 'similar'} text {score:.2f}"
 
 
 def _successors(document: Document) -> list:
@@ -76,7 +82,7 @@ def set_superseded(db: Session, document: Document, successor: Document | None, 
         # row that was absent from the last re-import comes back too — until the
         # next import of the document, which settles it.
         elif successor is None and req.status == "deleted" and not is_marked_deleted(
-            {"Notes": req.notes, "Definition": req.definition}
+            {"Title": req.title, "Notes": req.notes, "Definition": req.definition}
         ):
             record_change(db, req, "Status", "deleted", "active", source=source,
                           note="document no longer superseded")
@@ -89,10 +95,6 @@ def set_superseded(db: Session, document: Document, successor: Document | None, 
 
 
 # ── what a withdrawn requirement was carried over to ───────────────────────
-
-def _squash(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9]", "", text or "").upper()
-
 
 def _mention_re(key: str) -> re.Pattern:
     """The identifier as it may be written elsewhere: the separators between
@@ -122,14 +124,18 @@ class _Scope:
     def __init__(self, requirements: list):
         # A deleted requirement can still say what it replaced; only a live one
         # can be what something reads like now.
-        self.history = [(r, _squash(_history(r))) for r in requirements]
+        self.history = [(r, rm().norm_id(_history(r))) for r in requirements]
         self.history = [(r, squashed) for r, squashed in self.history if squashed]
         self.texts = [(r, _text(r)) for r in requirements if r.status == "active"]
         self.texts = [(r, text, _words(text)) for r, text in self.texts if text]
+        self.holding: dict[str, list] = {}  # word -> indices of the texts holding it
+        for i, (_, _, words) in enumerate(self.texts):
+            for word in words:
+                self.holding.setdefault(word, []).append(i)
 
     def naming(self, key: str) -> list:
         """Requirements that name ``key`` in their own history."""
-        squashed, pattern = _squash(key), _mention_re(key)
+        squashed, pattern = rm().norm_id(key), _mention_re(key)
         return [r for r, history in self.history if squashed in history and pattern.search(_history(r))]
 
     def resembling(self, text: str) -> list:
@@ -138,17 +144,31 @@ class _Scope:
         if not text:
             return []
         words = _words(text)
+        # ponytail: difflib scores only the MAX_CANDIDATES texts closest by
+        # shared words (Dice), among those holding one of this text's
+        # RARE_WORDS rarest words — scoring every text that passed SHARED_WORDS
+        # took /resolve to 55 s at 10k requirements. A successor keeps the words
+        # that set it apart; a rewrite that drops all of them, or a fourth text
+        # closer by characters than by words, is not offered. Upgrade path:
+        # token- or embedding-based matching (see CANDIDATE).
+        rarest = sorted((w for w in words if w in self.holding), key=lambda w: (len(self.holding[w]), w))
+        dice = {}
+        for i in {i for w in rarest[:RARE_WORDS] for i in self.holding[w]}:
+            other_words = self.texts[i][2]
+            shared = len(words & other_words)
+            if shared >= SHARED_WORDS * min(len(words), len(other_words)):
+                dice[i] = 2 * shared / (len(words) + len(other_words))
+        closest = sorted(dice, key=lambda i: (-dice[i], i))[:MAX_CANDIDATES]
         matcher = difflib.SequenceMatcher(autojunk=False)
         matcher.set_seq2(text)  # the sequence difflib caches its index for
         found = []
-        for req, other, other_words in self.texts:
-            if len(words & other_words) < SHARED_WORDS * min(len(words), len(other_words)):
-                continue
+        for i in sorted(closest):
+            req, other, _ = self.texts[i]
             matcher.set_seq1(other)
             if (matcher.real_quick_ratio() >= CANDIDATE and matcher.quick_ratio() >= CANDIDATE
                     and (score := matcher.ratio()) >= CANDIDATE):
                 found.append((req, score))
-        return sorted(found, key=lambda pair: -pair[1])[:MAX_CANDIDATES]
+        return sorted(found, key=lambda pair: -pair[1])
 
 
 @dataclass
@@ -179,7 +199,7 @@ def _live_ancestors(start: int, parents_of: dict) -> set:
     return seen
 
 
-def lost_parent_refs(db: Session, project: Project) -> list:
+def lost_parent_refs(db: Session, project: Project, reqs: list = None, links: list = None) -> list:
     """Parent references of live requirements that died with their parent.
 
     The parent is withdrawn — deleted in its document, or in a superseded
@@ -194,11 +214,17 @@ def lost_parent_refs(db: Session, project: Project) -> list:
     (named, or textually the same) — it has been carried over, and the old
     identifier in the ParentID cell is only history. A named successor that was
     deleted in turn carries nothing over, and is shown as that.
+
+    ``reqs`` (all statuses) and ``links`` let a caller that already loaded
+    them pass them in, as for the functions in tracing.py.
     """
-    reqs = db.query(Requirement).filter_by(project_id=project.id).all()
+    if reqs is None:
+        reqs = db.query(Requirement).filter_by(project_id=project.id).all()
     by_id = {r.id: r for r in reqs}
     documents = {d.id: d for d in project.documents}
-    links = db.query(RequirementLink).filter_by(project_id=project.id, resolved=True).all()
+    if links is None:
+        links = db.query(RequirementLink).filter_by(project_id=project.id, resolved=True).all()
+    links = [link for link in links if link.resolved]
 
     def live(req_id) -> bool:
         return req_id in by_id and by_id[req_id].status == "active"
@@ -388,14 +414,14 @@ def superseded_comparison(db: Session, project: Project, document: Document, eve
 
     scope = _Scope([r for r in reqs if r.document_id == successor.id])
     elsewhere = [
-        (r, _squash(_trace_history(r))) for r in reqs
+        (r, rm().norm_id(_trace_history(r))) for r in reqs
         if r.status == "active" and r.document_id not in (document.id, successor.id)
         and (r.original_esa_identifier or r.updates_made)
     ]
     result = SupersededComparison(document=document, successor=successor)
     for old in sorted((r for r in reqs if r.document_id == document.id), key=lambda r: _natural(r.req_key)):
         result.total += 1
-        squashed, pattern = _squash(old.req_key), _mention_re(old.req_key)
+        squashed, pattern = rm().norm_id(old.req_key), _mention_re(old.req_key)
         former = {c.id: FormerChild(c, still_names=True) for c in children_of.get(old.id, [])}
         for req, history in elsewhere:
             if req.id not in former and squashed in history and pattern.search(_trace_history(req)):

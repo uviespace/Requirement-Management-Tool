@@ -1,15 +1,15 @@
 import re
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Document, Requirement
-from ..services import exporter
+from ..models import Document, Requirement, project_row
+from ..services import exporter, table_exports
 from ..services.render_profiles import PROFILES, RFC4180
-from ..services.tracing import build_flowdown, ordered_documents
+from ..services.tracing import ordered_documents
 from ..services.vocabulary import (
     DEFAULT_PRESET,
     PRESETS,
@@ -43,6 +43,7 @@ def export_view(project_slug: str, request: Request, db: Session = Depends(get_d
         context={
             "project": project,
             "documents": ordered_documents(project),
+            "tables": [(name, table_exports.TABLES[name][0]) for name in table_exports.PROJECT_WIDE],
             "active_counts": active_counts,
             "vocabulary": OutputVocabulary.from_json(project.output_vocabulary),
             "presets": PRESETS,
@@ -55,7 +56,6 @@ def export_view(project_slug: str, request: Request, db: Session = Depends(get_d
 def save_output_settings(
     project_slug: str,
     db: Session = Depends(get_db),
-    rollup: str = Form(""),
     preset: str = Form(DEFAULT_PRESET),
     applicability: str = Form(""),
     compliance: str = Form(""),
@@ -71,7 +71,6 @@ def save_output_settings(
             "compliance": parse_replacements(compliance),
         },
     )
-    project.output_rollup = bool(rollup)
     project.output_vocabulary = vocabulary.to_json()
     db.commit()
     return redirect(_export_view(project), msg="Output settings saved")
@@ -104,11 +103,13 @@ def export_csv(
             _export_view(project),
             err=f"Unknown export profile '{profile}' — one of {', '.join(PROFILES)}",
         )
-    requirements = _selected_requirements(db, project, document_id)
     scope = "all"
     if document_id:
-        document = db.get(Document, document_id)
-        scope = document.label if document else "document"
+        document = project_row(db, Document, document_id, project)
+        if document is None:
+            return redirect(_export_view(project), err="Unknown document")
+        scope = document.label
+    requirements = _selected_requirements(db, project, document_id)
     filename = _safe(f"{project.code}_{scope}_requirements") + ".csv"
     try:
         # Every selected requirement becomes a row here, so the gate is a
@@ -173,13 +174,23 @@ def export_tex(
     )
 
 
-@router.get("/projects/{project_slug}/export/trace.csv")
-def export_trace(project_slug: str, db: Session = Depends(get_db)):
+@router.get("/projects/{project_slug}/export/table/{table}.{fmt}")
+def export_table(
+    project_slug: str, table: str, fmt: str, request: Request, db: Session = Depends(get_db)
+):
+    """Any table a project page shows, as CSV or XLSX, with the page's own query
+    string (search, status, sort, document) applied — services/table_exports.py."""
     project = get_project_or_404(db, project_slug)
-    trace = build_flowdown(db, project)
-    filename = _safe(f"{project.code}_flowdown_trace") + ".csv"
-    return Response(
-        content=exporter.export_trace_csv(trace, OutputValues.for_project(db, project)),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    if table not in table_exports.TABLES or fmt not in table_exports.FORMATS:
+        raise HTTPException(status_code=404, detail="Unknown table")
+    try:
+        built = table_exports.TABLES[table][1](db, project, request.query_params)
+    except table_exports.TableError as error:
+        return redirect(_export_view(project), err=str(error))
+    return table_exports.table_response(built, fmt, _safe(f"{project.code}_{built.name}"))
+
+
+@router.get("/projects/{project_slug}/export/trace.csv")
+def export_trace(project_slug: str, request: Request, db: Session = Depends(get_db)):
+    """The flowdown trace matrix; the address it had before every table got one."""
+    return export_table(project_slug, "trace", "csv", request, db)

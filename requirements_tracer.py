@@ -1,15 +1,6 @@
-#!/usr/bin/env python3
 """
-Requirements Tracer - Unified CLI Tool
-=======================================
-
-Traces parent-child relationships across requirement files (DOORS 18-column schema).
-
-Usage:
-    python requirements_tracer.py -c example.cfg
-    python requirements_tracer.py -c example.cfg -o output/custom/
-    python requirements_tracer.py -c example.cfg --debug
-    python requirements_tracer.py -c example.cfg --no-filter -v
+Requirements Tracer: traces parent-child relationships across requirement files
+(DOORS 18-column schema). Run as ``python requirements_cli.py trace``.
 
 Author: Christopher Granabetter Ifa - UVIE
 Date: April 2026
@@ -25,6 +16,7 @@ from utils.tracer.config import load_config, TracerConfig
 from utils.tracer.loader import load_requirements
 from utils.tracer.tracer import RequirementsTracer
 from utils.tracer.exporter import export_ancestry_xlsx, write_debug_files
+from utils.tracer.reference_fill import write_reference_fill
 
 
 def run_trace(
@@ -87,6 +79,18 @@ def run_trace(
     xlsx_path = str(Path(resolved_output_dir) / config.export_xlsx)
     export_ancestry_xlsx(tracer, ancestry, xlsx_path)
 
+    if config.reference_fill:
+        try:
+            write_reference_fill(tracer, config.reference_fill, resolved_output_dir)
+        except (OSError, ValueError) as exc:
+            output = Path(resolved_output_dir) / config.reference_fill.output
+            log.error(
+                "Reference fill of '%s' failed, %s was NOT refreshed%s: %s",
+                config.reference_fill.source.label, output,
+                " (the file there is from an earlier run)" if output.exists() else "", exc,
+            )
+            return 1
+
     log.info("Done.")
     return 0
 
@@ -94,7 +98,7 @@ def run_trace(
 def main(argv=None) -> int:
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
-        prog="reqtracer",
+        prog="requirements_cli.py trace",
         description=(
             "Trace parent-child relationships across requirement files "
             "(DOORS 18-column schema)."
@@ -103,19 +107,19 @@ def main(argv=None) -> int:
         epilog="""
 Examples:
   # Run with a config file
-  %(prog)s -c example.cfg
+  %(prog)s -c examples/demo.cfg
 
   # Override output directory
-  %(prog)s -c example.cfg -o output/custom/
+  %(prog)s -c examples/demo.cfg -o output/custom/
 
   # Enable debug file output
-  %(prog)s -c example.cfg --debug
+  %(prog)s -c examples/demo.cfg --debug
 
   # Skip redundant-ancestry filtering
-  %(prog)s -c example.cfg --no-filter
+  %(prog)s -c examples/demo.cfg --no-filter
 
   # Verbose logging
-  %(prog)s -c example.cfg -v
+  %(prog)s -c examples/demo.cfg -v
         """,
     )
 
@@ -172,4 +176,4 @@ Examples:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit("requirements_tracer.py was merged into the single command line: run `python requirements_cli.py trace -c <cfg>`")

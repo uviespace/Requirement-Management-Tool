@@ -5,20 +5,18 @@ be exhaustive about edge cases. Everything that *can* be tested at this layer
 should be: a failure here names one function, and there is nowhere else for the
 bug to be hiding.
 """
-import types
-
 import pytest
 
 from rm_sprint.services.importer import (
-    _auto_target,
     _mapping_collisions,
+    _split_mapping,
     clean_short_value,
     has_origin_marker,
     has_special_chars,
     is_origin_marker,
     looks_like_id,
-    split_ids,
 )
+from rm_sprint.rm_bridge import rm
 from rm_sprint.services.rules import is_not_applicable
 from rm_sprint.services.tracing import aggregate_compliance
 
@@ -49,18 +47,22 @@ def test_cleaning_separates_rather_than_welds():
     """A line break means the cell held two things; deleting it would fuse them.
 
     Pinned deliberately: welding is precisely the corruption an <input> caused
-    in the edit form ("R-PRD-0101\\nR-PRD-0102" -> one unresolvable key), and the
+    in the edit form ("R-ABC-0101\\nR-ABC-0102" -> one unresolvable key), and the
     cheapest way to reintroduce it here is a well-meaning "strip whitespace".
     """
     assert clean_short_value("PC\nTBC") != "PCTBC"
 
 
-def test_has_special_chars_agrees_with_cleaning():
-    """The Resolve list is derived from this predicate. If it disagrees with the
-    cleaner, the page either nags about values that are already fine or stays
-    silent about ones that are not."""
-    for value in ("C", "", "PC\nTBC", "  Y  ", "a b"):
-        assert has_special_chars(value) == (clean_short_value(value) != value)
+@pytest.mark.parametrize(
+    "value, special",
+    [("C", False), ("", False), ("a b", False), ("PC\nTBC", True), ("Y\t", True),
+     ("C\x07", True), ("N/A\u200bX", True)],
+)
+def test_has_special_chars_is_the_cli_rule(value, special):
+    """The Resolve list is derived from this predicate, and the CLI warns by the
+    same one (utils/tracer/loader.has_special_chars): line breaks, tabs, control
+    and zero-width characters. Edge whitespace is trimmed at import, silently."""
+    assert has_special_chars(value) is special
 
 
 # ------------------------------------------------------- applicability rule
@@ -85,27 +87,35 @@ def test_doubled_cell_is_not_treated_as_N():
 
 # ------------------------------------------------------------ ID parsing
 
-def test_split_ids_handles_every_separator():
-    """ParentID cells arrive space-, comma-, semicolon- and newline-separated.
-    Everything downstream — the trace, Resolve, the expandable rows — is built
-    on this one split."""
-    assert split_ids("A-1 B-2,C-3;D-4\nE-5") == ["A-1", "B-2", "C-3", "D-4", "E-5"]
-
-
-def test_split_ids_drops_separator_artifacts():
-    """Table exports leave "-" and "---" cells behind; they are not parents."""
-    assert split_ids("-") == []
-    assert split_ids("A-1 --- B-2") == ["A-1", "B-2"]
+@pytest.mark.parametrize(
+    "cell, keys",
+    [
+        ("A-1 B-2\nC-3", ["A-1", "B-2", "C-3"]),
+        ("R-1,R-2", ["R-1,R-2"]),           # only whitespace separates RequirementIDs
+        ("ABC-A IRD 2001", ["IRD-2001"]),   # a prefixed reference is one ID
+        ("-", []),                          # table artifacts are not IDs
+        ("A-1 --- B-2", ["A-1", "B-2"]),
+    ],
+)
+def test_requirement_id_cells_split_as_the_cli_splits_them(cell, keys):
+    """The importer keys requirements by the core's requirement_ids, so a cell
+    gives the same requirements in the GUI as in the CLI trace (it used to split
+    on , and ; too: "ABC-A IRD 2001" made three GUI keys, one CLI key)."""
+    assert rm().requirement_ids(cell) == keys
 
 
 @pytest.mark.parametrize(
     "token, is_id",
     [
-        ("R-GNC-0001", True),
-        ("R_FGS_0100", True),
+        ("R-ABC-0001", True),
+        ("R_XYZ_0100", True),
         ("TBD", False),          # placeholder, not a reference
-        ("R-GNC-", False),       # truncated id
+        ("R-ABC-", False),       # truncated id
         ("Figure", False),       # review commentary
+        ("1001", True),          # a digit and ID characters make an ID (4b)
+        ("L1-SYS-001", True),
+        ("R-XYZ-1.0/A", True),
+        ("(see", False),         # other characters: prose
     ],
 )
 def test_looks_like_id(token, is_id):
@@ -120,7 +130,7 @@ def test_origin_marker_is_recognised_case_insensitively():
     a missing parent, and must never be reported as one."""
     assert is_origin_marker("Created") and is_origin_marker("created")
     assert has_origin_marker("Created") is True
-    assert has_origin_marker("R-PRD-1") is False
+    assert has_origin_marker("R-ABC-1") is False
 
 
 # ------------------------------------------------------------ aggregation
@@ -142,37 +152,42 @@ def test_unknown_vocabulary_is_concatenated_not_coerced():
 
 # ------------------------------------------------------- column mapping
 
-def _fake_rm(aliases):
-    """A stand-in for the RM library.
+@pytest.fixture
+def aliases(monkeypatch):
+    """The core's live alias table, to break one entry for a test (restored after)."""
+    rm()
+    import utils.constants
 
-    _auto_target only needs COLUMNS and COLUMN_MAPPING, so passing a fake keeps
-    these tests free of the real library — fast, and able to reproduce the
-    broken alias table even now that RM itself has been fixed.
-    """
-    return types.SimpleNamespace(
-        COLUMNS=["RequirementID", "SubSysApplicability", "Applicability", "Notes"],
-        COLUMN_MAPPING=aliases,
-    )
+    return lambda column, target: monkeypatch.setitem(utils.constants.COLUMN_MAPPING, column, target)
 
 
-def test_exact_column_name_beats_a_wrong_alias():
+def test_exact_column_name_beats_a_wrong_alias(aliases):
     """The subsystem data loss in one assertion.
 
     RM's alias table sent "applicability" to SubSysApplicability, so a file with
     both columns lost one: the Y/N landed in the subsystem field and the
-    subsystem abbreviations were dropped. An exact name match now wins.
+    subsystem abbreviations were dropped. An exact name match now wins (the
+    core's auto_target, the rule the CLI uses too).
     """
-    lib = _fake_rm({"applicability": "SubSysApplicability"})
-    assert _auto_target(lib, "applicability") == "Applicability"
-    assert _auto_target(lib, "subsysapplicability") == "SubSysApplicability"
+    aliases("applicability", "SubSysApplicability")
+    assert rm().auto_target("applicability") == "Applicability"
+    assert rm().auto_target("subsysapplicability") == "SubSysApplicability"
 
 
-def test_aliases_still_apply_to_columns_named_differently():
+def test_aliases_still_apply_to_columns_named_differently(aliases):
     """The exact-match rule must not disable the alias table it sits in front
     of — most real files name their columns nothing like the schema."""
-    lib = _fake_rm({"comment": "Notes"})
-    assert _auto_target(lib, "comment") == "Notes"
-    assert _auto_target(lib, "something else") == ""
+    aliases("comment", "Notes")
+    assert rm().auto_target("comment") == "Notes"
+    assert rm().auto_target("something else") == ""
+
+
+def test_pdf_headers_map_through_the_aliases_whatever_their_case():
+    """A PDF table keeps its header case ("ID", "Parent", "Text"); an xlsx or CSV
+    header arrives lower-cased. Both map the same way."""
+    assert _split_mapping(rm(), ["ID", "Parent", "Text", "Verification"])["auto_mapping"] == {
+        "ID": "RequirementID", "Parent": "ParentID", "Text": "Definition", "Verification": "Verification",
+    }
 
 
 def test_collisions_are_reported():
