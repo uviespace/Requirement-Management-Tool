@@ -163,12 +163,55 @@ def test_a_row_that_vanishes_is_marked_not_dropped(db, imported):
     db.commit()
 
     summary = importer.run_import(
-        db, imported["project"], imported["doc"], imported["path"]
+        db, imported["project"], imported["doc"], imported["path"],
+        decisions={("M-OLD", "Status"): "delete"},
     )
     db.commit()
-    assert summary.removed == 1
+    assert summary.removed == 1 and summary.lost == ["M-OLD"]
     db.refresh(extra)
     assert extra.status == "deleted"
+
+
+def _vanish(db, imported, text: str, parent: str = "M-001", **options):
+    """The plan of re-importing mini.csv with M-004 left out, ``text`` as
+    M-001's Notes and ``parent`` as M-002's ParentID."""
+    rows = (FIXTURES / "mini.csv").read_text(encoding="utf-8").split("\nM-004;")[0].splitlines()
+    rows[1] = rows[1].replace(";a note;", f";{text};")
+    rows[2] = rows[2].replace("M-002;M-001;", f"M-002;{parent};")
+    stored = importer.save_upload(imported["project"], "next.csv", ("\n".join(rows) + "\n").encode())
+    return importer.plan_import(db, imported["project"], imported["doc"], stored, **options)
+
+
+def test_a_requirement_the_file_drops_without_a_word_is_lost_and_must_be_decided(db, imported):
+    """A document that loses a requirement and says nothing about it has an
+    error: never a ticked plain change, always a conflict."""
+    plan = _vanish(db, imported, "a note")
+    assert plan.lost == ["M-004"]
+    assert [(c.req_key, c.kind) for c in plan.conflicts] == [("M-004", "lost")]
+    assert not [c for c in plan.changes if c.req_key == "M-004"]
+    with pytest.raises(importer.ReviewRequired):
+        importer.apply_plan(db, imported["project"], plan)
+    db.rollback()
+
+
+@pytest.mark.parametrize("text", ["M-004 merged into M-002", "see m-004."])
+def test_a_vanished_requirement_the_file_mentions_is_a_plain_deletion(db, imported, text):
+    plan = _vanish(db, imported, text)
+    assert plan.lost == []
+    [item] = [c for c in plan.changes if c.req_key == "M-004"]
+    assert item.note == "absent from re-imported document; mentioned in M-001 (Notes)"
+
+
+def test_a_longer_id_or_a_parent_reference_is_no_mention(db, imported):
+    """M-0045 is not M-004; and a ParentID naming it is a child still relying on it."""
+    assert _vanish(db, imported, "M-0045 is another one").lost == ["M-004"]
+    assert _vanish(db, imported, "a note", parent="M-004").lost == ["M-004"]
+
+
+def test_ids_replaced_by_a_remap_are_not_lost(db, imported):
+    plan = _vanish(db, imported, "a note", replacing_ids=True)
+    assert plan.lost == [] and [c.note for c in plan.changes if c.req_key == "M-004"] == [
+        "absent from re-imported document; the RequirementID mapping changed"]
 
 
 # ------------------------------------------------ csvsimple sources, deletions

@@ -36,8 +36,9 @@ from .tracing import (
     compute_traced_values,
     external_parent_review,
     flowdown_resolution,
+    parentless,
     ordered_documents,
-    same_level_parent_refs,
+    deeper_level_refs,
     special_char_values,
 )
 from .vocabulary import OutputValues
@@ -201,7 +202,7 @@ def requirements_table(db: Session, project: Project, params) -> Table:
 def trace_table(db: Session, project: Project, params) -> Table:
     """The flowdown trace matrix of the whole project (exporter.trace_matrix)."""
     output = OutputValues.for_project(db, project)
-    traced = output.traced or compute_traced_values(db, project)
+    traced = compute_traced_values(db, project)
     header, rows = exporter.trace_matrix(build_flowdown(db, project), traced, output)
     return Table("flowdown_trace", header, rows)
 
@@ -258,22 +259,21 @@ def resolve_special_values_table(db: Session, project: Project, params) -> Table
     return Table("resolve_special_values", ["Column", "Reads as", "Requirements"], rows)
 
 
-def resolve_same_level_table(db: Session, project: Project, params) -> Table:
-    """Resolve: parent references that do not point upward."""
-    _reqs, links = _resolve_inputs(db, project)
+def resolve_deeper_table(db: Session, project: Project, params) -> Table:
+    """Resolve: parent references to a deeper level, never traced."""
     rows = [
-        [
-            ref.child.req_key,
-            ref.child.document.label,
-            ref.parent.req_key,
-            ref.parent.document.label,
-            _titled(ref.child),
-            "same document" if ref.same_document else "same level",
-        ]
-        for ref in same_level_parent_refs(db, project, links=links, reqs=_reqs)
+        [ref.child.req_key, ref.child.document.label, ref.parent.req_key, ref.parent.document.label,
+         _titled(ref.child)]
+        for ref in deeper_level_refs(db, project)
     ]
-    header = ["Requirement", "Document", "Names as parent", "Parent document", "Definition", "Level"]
-    return Table("resolve_same_level_references", header, rows)
+    header = ["Requirement", "Document", "Names as parent", "Parent document", "Definition"]
+    return Table("resolve_deeper_references", header, rows)
+
+
+def resolve_parentless_table(db: Session, project: Project, params) -> Table:
+    """Resolve: requirements below the top level with no parent and no Created."""
+    rows = [[r.req_key, r.document.label, r.parent_refs, _titled(r)] for r in parentless(db, project)]
+    return Table("resolve_without_parent", ["Requirement", "Document", "ParentID", "Definition"], rows)
 
 
 def _successor_basis(s) -> str:
@@ -376,7 +376,8 @@ TABLES = {
     "resolve-top-parents": ("Resolve: references of the most abstract document", resolve_top_parents_table),
     "resolve-unparsed": ("Resolve: ParentID text that is not an identifier", resolve_unparsed_table),
     "resolve-special-values": ("Resolve: values with line breaks or control characters", resolve_special_values_table),
-    "resolve-same-level": ("Resolve: parent references that don't point upward", resolve_same_level_table),
+    "resolve-deeper": ("Resolve: parent references to a deeper level (not traced)", resolve_deeper_table),
+    "resolve-parentless": ("Resolve: requirements without a parent", resolve_parentless_table),
     "resolve-lost": ("Resolve: parent references lost to a withdrawn requirement", resolve_lost_table),
     "resolve-flowdown": ("Resolve: requirements without flowdown", resolve_flowdown_table),
     "superseded": ("Superseded document against its successor", superseded_table),

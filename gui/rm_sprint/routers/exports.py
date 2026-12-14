@@ -56,7 +56,6 @@ def export_view(project_slug: str, request: Request, db: Session = Depends(get_d
 def save_output_settings(
     project_slug: str,
     db: Session = Depends(get_db),
-    rollup: str = Form(""),
     preset: str = Form(DEFAULT_PRESET),
     applicability: str = Form(""),
     compliance: str = Form(""),
@@ -72,7 +71,6 @@ def save_output_settings(
             "compliance": parse_replacements(compliance),
         },
     )
-    project.output_rollup = bool(rollup)
     project.output_vocabulary = vocabulary.to_json()
     db.commit()
     return redirect(_export_view(project), msg="Output settings saved")

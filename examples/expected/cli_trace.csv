@@ -4,7 +4,7 @@ INS-0008;;1009 [DELETED];;;;;;;The INS shall provide a lamp for in-flight flat-f
 INS-0009;;1008;;;;;;;The INS shall report heater currents in housekeeping.;Y;C
 INS-0011;;1004;INS-0010;;;;;;In safe mode the INS shall close its aperture door within 60 s.;Y;"C
 C"
-INS-0012;;1002, 1004;INS-0002;DPU-0005;;;SW-TM-003;;The INS shall report the compression ratio used for each science frame.;Y;C
+INS-0012;;;;;;;;;The INS shall report the compression ratio used for each science frame.;Y;C
 INS-0013;;1001;;;;;;;The INS shall support a windowed detector readout mode.;N;C
 INS-0014;;1008;;;;;;;The INS shall report its health status once per second.;Y;C
 INS-0015;IRD-2001;;;;;;;;The INS shall implement the spacecraft data interface defined in the interface document.;Y;N/A
@@ -23,6 +23,7 @@ THM-03;;1007;INS-0005;;;;;;The THM heater power shall not exceed 4 W.;;
 THM-04;;1003;INS-0006;;;;;;The THM shall measure the detector temperature with an accuracy of 0.1 °C (Maßtoleranz).;;
 SW-TM-001;;1001;INS-0001;DPU-0001;;;;;The ASW shall acquire detector frames at the commanded cadence.;;
 SW-TM-002;ICU-0002;1002, 1004;INS-0002;DPU-0002;;;;;The ASW shall write each science frame to mass memory within 0.5 s.;;
+SW-TM-003;;1002, 1004;INS-0002;DPU-0005;;;;;The ASW shall compress science frames with the commanded algorithm.;;
 SW-TM-004;ICU-0003;;;;;;;;The ASW shall time-stamp each science frame with a resolution of ≤ 10 µs.;;
 SW-TM-005;;1002, 1004;INS-0002;DPU-0005;;;;;"The ASW shall support three compression modes: none; lossless; near-lossless.";;
 SW-TC-003;;1004, 1006;INS-0004;DPU-0004;;;;;The ASW shall reject telecommands addressed to an unknown APID.;;

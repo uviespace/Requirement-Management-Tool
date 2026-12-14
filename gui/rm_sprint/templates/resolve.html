@@ -94,6 +94,40 @@
   Both resolve automatically once the missing link exists.
 </p>
 
+{% if lost_reqs %}
+<div class="card mb-4 border-danger" data-review="lost-requirements">
+  <div class="card-header text-danger fw-semibold">
+    Lost requirements <span class="badge text-bg-danger">{{ lost_reqs|length }}</span>
+  </div>
+  <div class="card-body py-2 small">
+    The latest issue of their document dropped them and mentions them nowhere:
+    an error in that document. Raise it with the document's owner. The next
+    issue of the document resolves it — the requirement is back, or the issue
+    says what became of it.
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover table-reqs mb-0">
+      <colgroup><col style="width: 12rem"><col style="width: 10rem"><col></colgroup>
+      <thead><tr><th>Requirement</th><th>Status</th><th>Definition</th></tr></thead>
+      <tbody>
+        {% for r in lost_reqs %}
+        <tr>
+          <td class="mono text-nowrap">
+            <a href="/projects/{{ project.slug }}/requirements/{{ r.id }}">{{ r.req_key }}</a>
+            <div class="text-muted small">lost in {{ r.document.label }}{% if r.document.revision %} rev {{ r.document.revision }}{% endif %}</div>
+          </td>
+          <td class="small">{{ 'kept active' if r.status == 'active' else 'marked deleted' }}</td>
+          <td class="wrap-cell">
+            {% if r.title %}<span class="fw-semibold">{{ r.title }}</span> — {% endif %}{{ r.definition }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 {% set parent_count = parents.unreviewed|length %}
 <div class="alert alert-warning py-2" data-banner="pending" {% if not (open_count or parent_count) %}hidden{% endif %}>
   <span data-total="parents">{{ parent_count }}</span> parent reference(s) and
@@ -255,49 +289,83 @@
   {% endif %}
 </div>
 
-{# Check-only, like the unparsed references: the edge still traces. Whether a
-   sibling reference should count as a parent at all is the project owner's
-   call, so it is surfaced rather than defaulted. #}
-{% if same_level %}
-<div class="card mb-4" data-review="same-level">
+{# An error in the source document, not a judgement call: a requirement at a
+   deeper level can never be a parent, so the reference is not traced. #}
+{# Below the top level every requirement derives from something, or says
+   Created; the deepest level has no flowdown, so this is its one check. #}
+{% if parentless %}
+<div class="card mb-4 border-warning" data-review="parentless">
   <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-    <span>
-      Parent references that don't point upward
-      <span class="badge text-bg-secondary">{{ same_level|length }}</span>
+    <span class="fw-semibold">
+      Requirements without a parent
+      <span class="badge text-bg-warning">{{ parentless|length }}</span>
     </span>
     <span class="text-muted small">check only — the fix belongs in the source document</span>
-    {% with export_table="resolve-same-level" %}{% include "_export_links.html" %}{% endwith %}
+    {% with export_table="resolve-parentless" %}{% include "_export_links.html" %}{% endwith %}
   </div>
   <div class="card-body py-2 text-muted small">
-    These ParentID values resolve to a requirement that is not above the child —
-    the same document, or a document at the same level. That covers two
-    different things: a document's own internal flowdown, which is fine, and a
-    cross-reference to a neighbour that was never meant as a parent, which
-    credits the neighbour's implementers to this requirement's trace as well.
-    Only you can tell them apart, so nothing is changed here — the edge still
-    traces either way.
+    Their ParentID names no requirement and no external ID, and does not say <span class="mono">Created</span>.
+    Give each its parent, or <span class="mono">Created</span> when it originates in its own document.
   </div>
   <div class="table-responsive">
     <table class="table table-hover table-reqs mb-0">
-      <colgroup><col style="width: 12rem"><col style="width: 12rem"><col><col style="width: 9rem"></colgroup>
+      <colgroup><col style="width: 12rem"><col style="width: 12rem"><col></colgroup>
       <thead>
-        <tr><th>Requirement</th><th>Names as parent</th><th>Definition</th><th>Level</th></tr>
+        <tr><th>Requirement</th><th>ParentID</th><th>Definition</th></tr>
       </thead>
       <tbody>
-        {% for ref in same_level %}
+        {% for r in parentless %}
+        <tr>
+          <td class="mono text-nowrap">
+            <a href="/projects/{{ project.slug }}/requirements/{{ r.id }}">{{ r.req_key }}</a>
+            <div class="text-muted small">{{ r.document.label }} · L{{ r.document.hierarchy_level }}</div>
+          </td>
+          <td class="mono small">{{ r.parent_refs or '(empty)' }}</td>
+          <td class="wrap-cell">{% if r.title %}<span class="fw-semibold">{{ r.title }}</span> — {% endif %}{{ r.definition }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if deeper %}
+<div class="card mb-4 border-danger" data-review="deeper">
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span class="text-danger fw-semibold">
+      Parent references to a deeper level — not traced
+      <span class="badge text-bg-danger">{{ deeper|length }}</span>
+    </span>
+    <span class="text-muted small">an error in the source document — raise it with its owner</span>
+    {% with export_table="resolve-deeper" %}{% include "_export_links.html" %}{% endwith %}
+  </div>
+  <div class="card-body py-2 text-muted small">
+    These ParentID values name a requirement in a deeper (higher-numbered)
+    level than the child's. That can never be a parent: level 3 takes parents
+    in levels 0 to 3, never in 4 or 5. The reference is not traced; the
+    requirement keeps its other parents, if any.
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover table-reqs mb-0">
+      <colgroup><col style="width: 12rem"><col style="width: 12rem"><col></colgroup>
+      <thead>
+        <tr><th>Requirement</th><th>Names as parent</th><th>Definition</th></tr>
+      </thead>
+      <tbody>
+        {% for ref in deeper %}
         <tr>
           <td class="mono text-nowrap">
             <a href="/projects/{{ project.slug }}/requirements/{{ ref.child.id }}">{{ ref.child.req_key }}</a>
-            <div class="text-muted small">{{ ref.child.document.label }}</div>
+            <div class="text-muted small">{{ ref.child.document.label }} · L{{ ref.child.document.hierarchy_level }}</div>
           </td>
           <td class="mono text-nowrap">
             <a href="/projects/{{ project.slug }}/requirements/{{ ref.parent.id }}">{{ ref.parent.req_key }}</a>
-            <div class="text-muted small">{{ ref.parent.document.label }}</div>
+            <div class="text-muted small">{{ ref.parent.document.label }} · L{{ ref.parent.document.hierarchy_level }}</div>
           </td>
           <td class="wrap-cell">
             {% if ref.child.title %}<span class="fw-semibold">{{ ref.child.title }}</span> — {% endif %}{{ ref.child.definition }}
           </td>
-          <td class="small text-muted">{{ 'same document' if ref.same_document else 'same level' }}</td>
         </tr>
         {% endfor %}
       </tbody>

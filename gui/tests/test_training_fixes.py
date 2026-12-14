@@ -148,7 +148,7 @@ def test_an_update_preselects_the_stored_mapping(client, db, mapped):
     assert '<option value="Remarks" selected>' in html
 
 
-STATUS_CSV = "RequirementID;ParentID;Status\nR-1;;C\nR-2;R-1;NC\n"
+STATUS_CSV = "RequirementID;ParentID;Compliance Status\nR-1;;C\nR-2;R-1;NC\n"
 
 
 def _form_mapping(html):
@@ -162,8 +162,8 @@ def _form_mapping(html):
 
 @pytest.mark.rm
 def test_a_remap_of_an_auto_mapped_column_survives_the_next_update(client, db, run):
-    """Review of 7b: status auto-maps to Compliance. Re-mapped to Remarks, the
-    next update showed status -> Compliance as a badge, posted nothing for it
+    """Review of 7b: compliance status auto-maps to Compliance. Re-mapped to Remarks, the
+    next update showed it -> Compliance as a badge, posted nothing for it
     and so undid the re-map (Remarks emptied); the stored mapping went stale
     because an empty mapping was never saved."""
     project, doc = _project_doc(db, code="ST")
@@ -171,9 +171,9 @@ def test_a_remap_of_an_auto_mapped_column_survives_the_next_update(client, db, r
     db.commit()
     run(project, doc, stored, {})
     db.refresh(doc)
-    assert doc.mapping_dict() == {"requirementid": "RequirementID", "parentid": "ParentID", "status": "Compliance"}
+    assert doc.mapping_dict() == {"requirementid": "RequirementID", "parentid": "ParentID", "compliance status": "Compliance"}
 
-    run(project, doc, stored, {"requirementid": "RequirementID", "parentid": "ParentID", "status": "Remarks"},
+    run(project, doc, stored, {"requirementid": "RequirementID", "parentid": "ParentID", "compliance status": "Remarks"},
          {("R-1", "Compliance"): "empty", ("R-2", "Compliance"): "empty"})
     assert (_req(db, "R-1").compliance, _req(db, "R-1").remarks) == ("", "C")
 
@@ -181,14 +181,14 @@ def test_a_remap_of_an_auto_mapped_column_survives_the_next_update(client, db, r
     db.commit()
     html = client.post(f"/projects/{project.slug}/import/inspect",
                        data={"stored_path": str(update), "doc_mode": str(doc.id)}).text
-    assert "status → <strong>Compliance</strong>" not in html
-    assert _form_mapping(html) == {"status": "Remarks"}
+    assert "compliance status → <strong>Compliance</strong>" not in html
+    assert _form_mapping(html) == {"compliance status": "Remarks"}
     assert "review page" in html  # said before it happens
     response = run(project, doc, update, _form_mapping(html))
     assert (_req(db, "R-1").compliance, _req(db, "R-1").remarks) == ("", "C")
     assert "Review the update" not in response.text and "emptied" not in response.text
     db.refresh(doc)
-    assert doc.mapping_dict()["status"] == "Remarks"
+    assert doc.mapping_dict()["compliance status"] == "Remarks"
 
 
 def test_the_import_form_says_an_update_is_reviewed_first(client, db):

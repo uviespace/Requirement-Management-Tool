@@ -354,7 +354,7 @@ def test_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf(db, seed_p
     assert [row.leaf.req_key for row in build_flowdown(db, project).rows] == ["D-1"]
 # ------------------------------------- 2.8 hierarchy level change, stale flags
 
-def test_changing_a_level_rebuilds_the_same_level_flags(client, db, seed_project, make_requirement):
+def test_changing_a_level_rebuilds_which_references_trace(client, db, seed_project, make_requirement):
     from rm_sprint.models import RequirementLink
 
     project, top = seed_project(level=0)
@@ -365,11 +365,39 @@ def test_changing_a_level_rebuilds_the_same_level_flags(client, db, seed_project
     make_requirement(low, "L-1", parent_refs="T-1")
     importer.rebuild_links(db, project)
     db.commit()
-    assert not db.query(RequirementLink).one().same_level
+    assert db.query(RequirementLink).count() == 1
     client.post(f"/projects/{project.slug}/documents/{top.id}/settings",
                 data={"label": top.label, "hierarchy_level": "1"})
     db.expire_all()
-    assert db.query(RequirementLink).one().same_level
+    assert db.query(RequirementLink).count() == 1  # the same level: still a parent
+    client.post(f"/projects/{project.slug}/documents/{top.id}/settings",
+                data={"label": top.label, "hierarchy_level": "2"})
+    db.expire_all()
+    assert db.query(RequirementLink).count() == 0  # a deeper level: never a parent
+
+
+def test_a_parent_at_a_deeper_level_is_never_a_parent(db, seed_project, make_requirement):
+    """Level 3 takes parents in levels 0 to 3, never in 4: no trace edge (the
+    one named stays a leaf), not unparsed text, listed in Resolve."""
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import build_flowdown, deeper_level_refs, unparsed_parent_refs
+
+    project, top = seed_project(level=0)
+    mid, side, deep = (Document(project_id=project.id, label=label, hierarchy_level=level)
+                       for label, level in (("mid", 3), ("side", 3), ("deep", 4)))
+    db.add_all([mid, side, deep])
+    db.flush()
+    make_requirement(top, "T-1")
+    m = make_requirement(mid, "M-1", parent_refs="T-1 D-1 S-1")
+    d = make_requirement(deep, "D-1", parent_refs="T-1")
+    make_requirement(side, "S-1", parent_refs="T-1")
+    counts = importer.rebuild_links(db, project)
+    db.commit()
+    assert (counts.resolved, counts.deeper) == (5, 1)
+    assert sorted(link.parent_key for link in db.query(RequirementLink)) == ["S-1", "T-1", "T-1", "T-1"]
+    assert [(r.child, r.parent) for r in deeper_level_refs(db, project)] == [(m, d)]
+    assert unparsed_parent_refs(db, project) == []
+    assert {row.leaf.req_key for row in build_flowdown(db, project).rows} == {"M-1", "D-1"}
 
 
 # ------------------------------------------------------ 2.9 the 500s
@@ -606,32 +634,31 @@ def test_a_cell_with_prose_is_listed_whole_and_its_ids_still_traced(db, seed_pro
     assert [ref.text for ref in unparsed_parent_refs(db, project)] == ["see section 5 alpha"]
 
 
-# ---------------------------- 2.7 / 4b: a self-reference is listed as same level
+# ---------------------------- 2.7 / 4b: a self-reference is allowed and traces nowhere
 
-def test_a_self_reference_is_a_same_level_reference_not_prose(db, seed_project, make_requirement):
-    """DPU-0008 names itself: an identifier that resolves (to its own document),
-    so Resolve lists it with the same-level references, not as unparsed text."""
-    from rm_sprint.services.tracing import same_level_parent_refs, unparsed_parent_refs
+def test_a_self_reference_is_neither_a_parent_nor_prose(db, seed_project, make_requirement):
+    """DPU-0008 names itself: allowed, it traces nowhere, and is not listed as
+    text that is not an identifier."""
+    from rm_sprint.models import RequirementLink
+    from rm_sprint.services.tracing import deeper_level_refs, unparsed_parent_refs
 
     project, doc = seed_project()
-    req = make_requirement(doc, "DPU-0008", parent_refs="P-1 DPU-0008")
+    make_requirement(doc, "DPU-0008", parent_refs="P-1 DPU-0008")
     importer.rebuild_links(db, project)
     db.commit()
     assert unparsed_parent_refs(db, project) == []
-    assert [(r.child, r.parent, r.same_document) for r in same_level_parent_refs(db, project)] == [
-        (req, req, True)
-    ]
+    assert deeper_level_refs(db, project) == []
+    assert [link.parent_key for link in db.query(RequirementLink)] == ["P-1"]
 
 
-def test_a_self_reference_counts_as_resolved_like_any_same_level_reference(db, seed_project, make_requirement):
-    """Every other same-level reference counts as resolved and same level; the
-    self-reference counted as same level only, so the summary's resolved,
-    external, origin and ignored no longer added up to the cell's references."""
+def test_a_self_reference_counts_as_resolved(db, seed_project, make_requirement):
+    """The summary's resolved, external, origin and ignored add up to the cell's
+    references; a parent in the same document traces like any other."""
     project, doc = seed_project()
     make_requirement(doc, "A-1")
     make_requirement(doc, "A-2", parent_refs="A-1 A-2 X-9 Created see")
     counts = importer.rebuild_links(db, project)
-    assert (counts.resolved, counts.same_level, counts.external, counts.origin, counts.ignored) == (2, 2, 1, 1, 1)
+    assert (counts.resolved, counts.deeper, counts.external, counts.origin, counts.ignored) == (2, 0, 1, 1, 1)
 
 
 # ------------------------------------- 4b-4 one deleted-marker rule (the core's)
@@ -667,7 +694,7 @@ def test_a_control_character_in_compliance_is_kept_and_listed(db, tmp_path):
 # ----------------------------- 4b item 2: columns that map to the same field
 
 COLLIDING_CSV = (
-    "ID;Object Identifier;Status;Compliance;Parent ID;Source;Text\n"
+    "ID;Object Identifier;Compliance Status;Compliance;Parent ID;Source;Text\n"
     "C-1;OBJ-1;C;NC;P-1;doc A;The first.\n"
 )
 
@@ -683,7 +710,7 @@ def colliding(db, tmp_path):
 def test_colliding_columns_need_a_choice_with_a_default(colliding):
     inspection = importer.inspect_file(colliding[2])
     assert inspection.collisions == [
-        ("Compliance", ["status", "compliance"]),
+        ("Compliance", ["compliance status", "compliance"]),
         ("ParentID", ["parent id", "source"]),
         ("RequirementID", ["id", "object identifier"]),
     ]
@@ -692,7 +719,7 @@ def test_colliding_columns_need_a_choice_with_a_default(colliding):
     # the column named after the field keeps it (compliance, parent id); with
     # none so named, the first in file order does (id)
     assert inspection.defaults == {
-        "status": "skip", "compliance": "Compliance", "parent id": "ParentID",
+        "compliance status": "skip", "compliance": "Compliance", "parent id": "ParentID",
         "source": "skip", "id": "RequirementID", "object identifier": "skip",
     }
 
@@ -703,7 +730,7 @@ def test_the_mapping_form_preselects_the_default_and_the_import_runs(client, db,
                        data={"stored_path": str(stored)}).text
     assert '<option value="RequirementID" selected>' in html
     # the user moves Object Identifier to Notes instead of skipping it
-    choices = {"id": "RequirementID", "object identifier": "Notes", "status": "skip",
+    choices = {"id": "RequirementID", "object identifier": "Notes", "compliance status": "skip",
                "compliance": "Compliance", "parent id": "ParentID", "source": "skip"}
     response = import_through_review(project, {
         "stored_path": str(stored), "doc_mode": str(doc.id),
@@ -759,7 +786,10 @@ def test_an_update_deleting_most_requirements_asks_first(client, db, tmp_path, r
     db.expire_all()
     assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 4
 
-    done = client.post(f"/projects/{project.slug}/import/run", data=review_form(asked.text))
+    # the three are lost (mentioned nowhere in the file): each is decided
+    lost = [(key, "Status", "delete") for key in re.findall(r'<div class="card-header mono">([^<]+)</div>', asked.text)]
+    assert len(lost) == 3
+    done = client.post(f"/projects/{project.slug}/import/run", data=review_form(asked.text, lost))
     assert done.status_code == 200
     db.expire_all()
     assert db.query(Requirement).filter_by(document_id=doc.id, status="active").count() == 1
@@ -791,7 +821,7 @@ def test_the_id_change_tick_alone_does_not_confirm_a_mass_deletion(client, db, t
 def test_a_remap_onto_colliding_columns_is_refused_and_changes_nothing(client, db, colliding,
                                                                        import_through_review):
     project, doc, stored = colliding
-    choices = {"id": "RequirementID", "object identifier": "skip", "status": "skip",
+    choices = {"id": "RequirementID", "object identifier": "skip", "compliance status": "skip",
                "compliance": "Compliance", "parent id": "ParentID", "source": "skip"}
     import_through_review(project, {
         "stored_path": str(stored), "doc_mode": str(doc.id),
@@ -801,7 +831,7 @@ def test_a_remap_onto_colliding_columns_is_refused_and_changes_nothing(client, d
     saved = db.get(Document, doc.id).column_mappings
     assert client.get(f"/projects/{project.slug}/documents/{doc.id}/remap").status_code == 200
 
-    remapped = {**choices, "status": "Compliance"}  # two columns onto Compliance
+    remapped = {**choices, "compliance status": "Compliance"}  # two columns onto Compliance
     response = client.post(f"/projects/{project.slug}/import/run", data={
         "stored_path": str(stored), "doc_mode": str(doc.id),
         "orig_id_source": "id", "orig_id_template": "",

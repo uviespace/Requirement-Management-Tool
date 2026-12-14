@@ -28,8 +28,10 @@ from ..services.tracing import (
     compute_traced_values,
     external_parent_review,
     flowdown_resolution,
+    parentless,
     ordered_documents,
-    same_level_parent_refs,
+    lost_requirements,
+    deeper_level_refs,
     special_char_values,
 )
 from ..web import get_project_or_404, redirect, templates, wants_json
@@ -409,7 +411,9 @@ def resolve_view(project_slug: str, request: Request, db: Session = Depends(get_
             "open_count": sum(len(g.unreviewed) for g in groups),
             "parents": parents,
             "special_values": special_char_values(db, project, reqs=reqs),
-            "same_level": same_level_parent_refs(db, project, links=links, reqs=reqs),
+            "lost_reqs": lost_requirements(db, project),
+            "deeper": deeper_level_refs(db, project),
+            "parentless": parentless(db, project, reqs=reqs, links=links),
             "lost": lost_parent_refs(db, project, reqs=reqs, links=links),
         },
     )

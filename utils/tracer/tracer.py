@@ -231,9 +231,12 @@ class RequirementsTracer:
                 "only its identifiers are traced" if parents else "nothing is traced",
                 " ".join(req.parent_id.split()),
             )
+        not_upward = self._not_upward_parents(req, parents)
         if not deleted:  # like the GUI's Resolve, which lists active requirements
-            self._report_not_upward(req, parents)
+            self._report_not_upward(req, not_upward)
         for p in parents:
+            if p in not_upward:
+                continue  # never a parent: no trace edge
             if deleted:
                 self.parent_to_children[p].add(child_id + " [DELETED]")
                 self.child_to_parents[child_id + " [DELETED]"].add(p)
@@ -241,27 +244,40 @@ class RequirementsTracer:
                 self.parent_to_children[p].add(child_id)
                 self.child_to_parents[child_id].add(p)
 
-    def _report_not_upward(self, req, parents: List[str]) -> None:
-        """Warn for a parent that is the requirement itself, or is not above it
-        (the GUI's "Parent references that don't point upward"). The link is
-        kept: a document's own flowdown is fine, a cross-reference is not, and
-        only the owner can tell them apart."""
+    def _not_upward_parents(self, req, parents: List[str]) -> Dict[str, str]:
+        """parent -> why, for the parents that are not above the child: itself,
+        or another document not before the child's in [hierarchy] order (the
+        CLI's levels). A parent sits in a lower-numbered level, or in the
+        child's own document (its internal flowdown); the others never are."""
         child_id = req.requirement_id
         label = self.all_requirements[child_id]["file_label"]
+        level = self.file_hierarchy.get(label)
+        result = {}
         for p in parents:
+            if p not in self.all_requirements:
+                continue
+            parent_label = self.all_requirements[p]["file_label"]
+            parent_level = self.file_hierarchy.get(parent_label)
             if p == child_id:
+                result[p] = "itself"
+            elif parent_label == label:
+                continue  # a document's own flowdown: allowed
+            elif level is not None and parent_level is not None and parent_level >= level:
+                result[p] = f"deeper level, {parent_label}"  # unranked documents are not judged
+        return result
+
+    def _report_not_upward(self, req, not_upward: Dict[str, str]) -> None:
+        """One warning per parent that is not above the child (the GUI's
+        Resolve list): an error in the source document, not traced. Naming
+        itself is harmless, but traces nowhere."""
+        child_id = req.requirement_id
+        for p, why in sorted(not_upward.items()):
+            if why == "itself":
                 log.warning("ParentID of %s names itself; it traces nowhere", child_id)
-            elif p in self.all_requirements:
-                parent_label = self.all_requirements[p]["file_label"]
-                if parent_label == label:
-                    where = "same document"
-                elif self.file_hierarchy.get(parent_label, -1) > self.file_hierarchy.get(label, -1):
-                    where = f"lower level, {parent_label}"
-                else:
-                    continue
+            else:
                 log.warning(
-                    "ParentID of %s names %s, a parent reference that doesn't point upward (%s); the link is kept",
-                    child_id, p, where,
+                    "ParentID of %s names %s, a parent reference that doesn't point upward (%s): never a parent, not traced",
+                    child_id, p, why,
                 )
 
     def _report_cycles(self) -> None:

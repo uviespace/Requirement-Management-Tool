@@ -11,7 +11,8 @@ Flow:
    marks deleted (see ``is_marked_deleted``; kept in the trace like every
    other deleted requirement). A difference the user has a stake in (a field
    edited by hand, a field the mapping no longer fills, a touched requirement
-   deleted or restored, an ID another document owns) is a conflict.
+   deleted or restored, an ID another document owns) is a conflict, and so is
+   a *lost* requirement: absent from the file and mentioned nowhere in it.
 4. The review page shows the plan; ``apply_plan`` writes it with the user's
    decisions, recording ChangeRecords and bumping versions.
 """
@@ -251,8 +252,19 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
     if kind == "excel":
         with pd.ExcelFile(path) as xls:
             sheets = [str(s) for s in xls.sheet_names]
-            selected = sheet_name if sheet_name in sheets else sheets[0]
-            df = pd.read_excel(xls, sheet_name=selected, nrows=SAMPLE_ROWS, dtype=str, keep_default_na=False)
+
+            def read(name):
+                return pd.read_excel(xls, sheet_name=name, nrows=SAMPLE_ROWS, dtype=str, keep_default_na=False)
+
+            if sheet_name in sheets:
+                selected, df = sheet_name, read(sheet_name)
+            else:  # the first sheet with an ID column: a real document opens on "Introduction"
+                for selected in sheets:
+                    df = read(selected)
+                    if any(lib.auto_target(c) == "RequirementID" for c in df.columns):
+                        break
+                else:
+                    selected, df = sheets[0], read(sheets[0])
     else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces)
         sheets, selected = [], None
         df = lib.read_table(path, nrows=SAMPLE_ROWS)
@@ -342,6 +354,7 @@ CHOICES = {
     "edited": {"keep": ("keep current", "kept"), "take": ("take the file's", "taken from file")},
     "dropped": {"keep": ("keep", "kept"), "empty": ("empty", "emptied")},
     "delete": {"keep": ("keep active", "kept active"), "delete": ("mark deleted", "marked deleted")},
+    "lost": {"keep": ("keep active", "kept active"), "delete": ("mark deleted", "marked deleted")},
     "restore": {"keep": ("keep deleted", "kept deleted"), "restore": ("restore", "restored")},
     "elsewhere": {"skip": ("skip", "skipped"), "move": ("move here", "moved")},
 }
@@ -354,7 +367,7 @@ class Item:
 
     req_key: str
     field: str  # an RM column, "Status", "Document" (another document owns the ID), "" (a new requirement)
-    # conflicts: edited | dropped | delete | restore | elsewhere; plain changes: field | new | delete | restore
+    # conflicts: edited | dropped | delete | lost | restore | elsewhere; plain changes: field | new | delete | restore
     kind: str
     old: str = ""
     new: str = ""  # the incoming value, cleaned and ruled as it would be stored
@@ -387,17 +400,18 @@ class ImportSummary:
     duplicate_keys: list = field(default_factory=list)  # same key on several source rows
     links_resolved: int = 0
     links_external: int = 0
-    links_origin: int = 0  # ParentID marked "Created" — originates in this document
+    links_origin: int = 0  # ParentID marked "Created" — originates in its own document (project-wide, like links_*)
     links_ignored: int = 0  # ParentID content that is not an identifier at all
     cleaned_values: list = field(default_factory=list)  # (req_key, column, raw) subsystem lists flattened
     applicability_forced: list = field(default_factory=list)  # req_keys whose Compliance became "-"
-    links_same_level: int = 0  # parent references that resolve to a sibling, not an ancestor
+    links_deeper: int = 0  # parent references to a deeper level: never a parent, not traced
     deleted_in_source: int = 0  # rows the file itself marks deleted (see is_marked_deleted)
     marked_deleted: list = field(default_factory=list)  # req_keys newly marked deleted by this import
     superseded: list = field(default_factory=list)  # labels of documents this import took over completely
     decided: list = field(default_factory=list)  # (req_key, field, what was done) per conflict
     unticked: list = field(default_factory=list)  # (req_key, field, incoming value) plain changes left out
     kept: list = field(default_factory=list)  # (req_key, field, value) kept by an earlier decision
+    lost: list = field(default_factory=list)  # req_keys absent from the file and mentioned nowhere in it
 
 
 @dataclass
@@ -423,6 +437,12 @@ class ImportPlan:
         sheet or ID column than a real revision."""
         return self.doomed * 2 > self.active
 
+    @property
+    def lost(self) -> list:
+        """Requirements the file dropped without a word: an error in the
+        document, never a plain change."""
+        return [c.req_key for c in self.conflicts if c.kind == "lost"]
+
     def undecided(self, decisions: dict) -> list:
         return [c for c in self.conflicts if decisions.get((c.req_key, c.field)) not in c.choices]
 
@@ -444,6 +464,23 @@ def _refuse_collisions(mapping: dict) -> None:
         )
 
 
+# Where a mention of a vanished ID does not explain it: its own row (gone) and
+# a ParentID naming it (that is a child still relying on it, which is worse).
+_NOT_A_MENTION = ("RequirementID", "ParentID")
+
+
+def _mentioned_in(key: str, incoming: dict) -> str:
+    """Where the file names this ID other than as an ID or a parent, as
+    "ROW (Column)", e.g. a change note "INS-0018 merged into INS-0003"; ""
+    when nowhere. Only the columns the mapping reads are searched."""
+    pattern = re.compile(r"(?<![\w-])" + re.escape(key) + r"(?![\w-])", re.IGNORECASE)
+    for row_key, row in incoming.items():
+        for column, value in row.items():
+            if column not in _NOT_A_MENTION and pattern.search(_clean(value)):
+                return f"{row_key} ({column})"
+    return ""
+
+
 def plan_import(
     db: Session,
     project: Project,
@@ -455,9 +492,12 @@ def plan_import(
     id_template: str | None = None,
     original_filename: str = "",
     pdf_settings: str | None = None,
+    replacing_ids: bool = False,
 ) -> ImportPlan:
     """Read the file and classify every difference to the stored document.
-    Writes nothing; ``document`` may be a new one not yet in the session."""
+    Writes nothing; ``document`` may be a new one not yet in the session.
+    ``replacing_ids``: the user changed the RequirementID mapping on purpose,
+    so the old IDs vanish by that choice, not because the document lost them."""
     from .rules import applicable_compliance
 
     kind = detect_kind(path)
@@ -684,10 +724,20 @@ def plan_import(
                       "marked deleted in source document" if key in plan.marked
                       else "present, and not marked deleted, in re-imported document")
 
-    # Requirements that vanished from a re-imported document are marked, not dropped
+    # Requirements that vanished from a re-imported document are marked, not
+    # dropped. One the file mentions nowhere is lost: a document that drops a
+    # requirement without a word has an error, so it is always asked about.
     for key, req in existing_in_doc.items():
-        if key not in incoming:
-            status_change(req, "deleted", "absent from re-imported document")
+        if key in incoming or req.status == "deleted":
+            continue
+        mention = _mentioned_in(key, incoming)
+        if mention or replacing_ids:
+            note = f"mentioned in {mention}" if mention else "the RequirementID mapping changed"
+            status_change(req, "deleted", f"absent from re-imported document; {note}")
+            continue
+        plan.conflicts.append(Item(key, "Status", "lost", req.status, "deleted",
+                                   note="absent from the file and mentioned nowhere in it"))
+        plan.doomed += 1
     plan.active = sum(req.status == "active" for req in existing_in_doc.values())
     return plan
 
@@ -766,6 +816,11 @@ def apply_plan(
         elif choice not in ("keep", "skip"):
             take(item)
     summary.kept = [(item.req_key, item.field, item.old) for item in plan.kept]
+    summary.lost = plan.lost
+    db.flush()  # a requirement moved here by take() now has this document_id
+    for req in reqs.values():  # this issue of the document sets the flag, or resolves it
+        if req.document_id == document.id:
+            req.lost = req.req_key in plan.lost
 
     for key in written:
         reqs[key].version += 1
@@ -782,7 +837,7 @@ def apply_plan(
     summary.links_external = counts.external
     summary.links_origin = counts.origin
     summary.links_ignored = counts.ignored
-    summary.links_same_level = counts.same_level
+    summary.links_deeper = counts.deeper
 
     from .supersession import auto_supersede
 
@@ -806,23 +861,51 @@ class LinkCounts:
     external: int = 0  # identifier-shaped, but no such requirement here
     origin: int = 0  # "Created" — the requirement originates in its own document
     ignored: int = 0  # not an identifier — no trace edge, see unparsed_parent_refs
-    same_level: int = 0  # resolved, but to a sibling rather than an ancestor
+    deeper: int = 0  # resolves to a requirement at a deeper level: never a parent, no edge
 
 
-def _is_same_level(child, parent, levels: dict) -> bool:
-    """Is this resolved parent reference not actually pointing upward?
-
-    A parent should be more abstract than its child, i.e. at a lower hierarchy
-    level. Same document is the common case: a requirement citing its own
-    neighbour in the ParentID cell. Unranked documents (level None) are not
-    judged — there is no order to compare against.
-    """
-    if child.document_id == parent.document_id:
-        return True
+def not_upward(child, parent, levels: dict) -> str:
+    """Why a resolved parent cannot be one, or "" if it can. A parent sits in
+    the child's level or a lower-numbered one: level 3 takes parents in levels
+    0 to 3, never in 4 or 5 ("deeper level"). Unranked documents (level None)
+    are not judged. Naming itself is allowed but traces nowhere ("itself")."""
+    if parent is child:
+        return "itself"
     child_level, parent_level = levels.get(child.document_id), levels.get(parent.document_id)
-    if child_level is None or parent_level is None:
-        return False
-    return parent_level >= child_level
+    if child_level is None or parent_level is None or parent_level <= child_level:
+        return ""
+    return "deeper level"
+
+
+def _parent_resolver(everything: list):
+    """ParentID token -> the requirement it names, or None. Exact key first, then
+    the core's norm_id (case and separators ignored; the CLI uses it too) where
+    the normalized form is unambiguous."""
+    lib = rm()
+    by_key = {r.req_key: r for r in everything}
+    norms: dict[str, list] = {}
+    for r in everything:
+        norms.setdefault(lib.norm_id(r.req_key), []).append(r)
+    by_norm = {n: reqs[0] for n, reqs in norms.items() if len(reqs) == 1}
+    return lambda token: by_key.get(token) or by_norm.get(lib.norm_id(token))
+
+
+def _levels(db: Session, project: Project) -> dict:
+    return {doc.id: doc.hierarchy_level for doc in db.query(Document).filter_by(project_id=project.id)}
+
+
+def not_upward_parent_refs(db: Session, project: Project) -> list:
+    """(child, token, parent, why) for every ParentID token naming a requirement
+    that is not above the child (``not_upward``). rebuild_links makes no edge
+    for them; this is how Resolve finds them again."""
+    everything = db.query(Requirement).filter_by(project_id=project.id).all()
+    resolve, levels = _parent_resolver(everything), _levels(db, project)
+    return [
+        (req, token, parent, why)
+        for req in everything if req.parent_refs
+        for token in rm().parent_ids(req.parent_refs)
+        if (parent := resolve(token)) is not None and (why := not_upward(req, parent, levels))
+    ]
 
 
 def rebuild_links(db: Session, project: Project) -> LinkCounts:
@@ -838,18 +921,7 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
     lib = rm()
     db.query(RequirementLink).filter_by(project_id=project.id).delete()
     everything = db.query(Requirement).filter_by(project_id=project.id).all()
-    by_key = {r.req_key: r for r in everything}
-    # Case- and separator-insensitive fallback (the core's norm_id, which the
-    # CLI uses too), only where the normalized form is unambiguous.
-    norms: dict[str, list] = {}
-    for r in everything:
-        norms.setdefault(lib.norm_id(r.req_key), []).append(r)
-    by_norm = {n: reqs[0] for n, reqs in norms.items() if len(reqs) == 1}
-
-    levels = {
-        doc.id: doc.hierarchy_level
-        for doc in db.query(Document).filter_by(project_id=project.id)
-    }
+    resolve, levels = _parent_resolver(everything), _levels(db, project)
 
     counts = LinkCounts()
     for req in everything:
@@ -858,20 +930,19 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
                 # Origin, not a reference: the requirement starts here.
                 counts.origin += 1
                 continue
-            parent = by_key.get(parent_key) or by_norm.get(lib.norm_id(parent_key))
-            if parent is req:
-                # Naming itself resolves, to the same document, but traces
-                # nowhere: no edge. Counted like any same-level reference;
-                # Resolve lists it with them (tracing.same_level_parent_refs).
+            parent = resolve(parent_key)
+            why = not_upward(req, parent, levels) if parent is not None else ""
+            if why:
+                # Never a parent: a deeper level (an error, Resolve lists it),
+                # or itself (harmless). No edge.
                 counts.resolved += 1
-                counts.same_level += 1
+                counts.deeper += why != "itself"
                 continue
             if parent is None and not looks_like_id(parent_key):
                 # Prose, placeholders and truncated ids in the source cell —
                 # tracked by tracing.unparsed_parent_refs, never a trace edge.
                 counts.ignored += 1
                 continue
-            same_level = parent is not None and _is_same_level(req, parent, levels)
             db.add(
                 RequirementLink(
                     project_id=project.id,
@@ -879,12 +950,10 @@ def rebuild_links(db: Session, project: Project) -> LinkCounts:
                     parent_id=parent.id if parent else None,
                     parent_key=parent_key,
                     resolved=parent is not None,
-                    same_level=same_level,
                 )
             )
             if parent:
                 counts.resolved += 1
-                counts.same_level += same_level
             else:
                 counts.external += 1
     return counts

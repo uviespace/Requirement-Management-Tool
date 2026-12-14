@@ -7,6 +7,7 @@
   'edited': 'edited by hand, the file says otherwise',
   'dropped': 'the column mapping no longer fills this field',
   'delete': 'touched by hand',
+  'lost': 'lost',
   'restore': 'deleted by hand, back in the file',
   'elsewhere': 'this ID belongs to another document',
 } %}
@@ -23,6 +24,11 @@
       <span class="text-muted fw-normal">from {{ original_filename }}</span></h2>
 
     {% if message %}<div class="alert alert-danger">{{ message }}</div>{% endif %}
+    {% if plan.lost %}
+    <div class="alert alert-danger fs-6"><strong>{{ plan.lost|length }} requirement(s) lost:</strong> absent from this
+      file and mentioned nowhere in it — <span class="mono">{{ plan.lost|join(", ") }}</span>. A document that drops a
+      requirement without a word has an error: decide each below, and raise it with the document's owner.</div>
+    {% endif %}
     {% if plan.mass_deletion %}
     <div class="alert alert-danger fs-6"><strong>This update would mark {{ plan.doomed }} of {{ plan.active }} requirements deleted — is this the right file, sheet and RequirementID column?</strong></div>
     {% endif %}
@@ -41,7 +47,7 @@
       {% if plan.conflicts %}
       <h3 class="h6 mt-3">Conflicts — choose for each</h3>
       {% for key, items in plan.conflicts|groupby('req_key') %}
-      <div class="card border-warning mb-2">
+      <div class="card {{ 'border-danger' if key in plan.lost else 'border-warning' }} mb-2">
         <div class="card-header mono">{{ key }}</div>
         <table class="table table-sm mb-0 review-table">
           <thead><tr><th class="review-field">Field</th><th>Now</th><th>In the file</th><th class="review-choice">Choice</th></tr></thead>
@@ -118,6 +124,7 @@
 
       <div class="d-flex gap-2 mt-3">
         <button class="btn btn-primary" data-apply>Apply</button>
+        {% if batch %}<button class="btn btn-outline-warning" formaction="/projects/{{ project.slug }}/import/batch/skip" formnovalidate>Skip this file</button>{% endif %}
         <a class="btn btn-outline-secondary" href="{{ cancel }}">Cancel</a>
       </div>
     </form>

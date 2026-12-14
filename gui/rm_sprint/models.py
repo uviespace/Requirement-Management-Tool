@@ -55,11 +55,12 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
-    # How this project's exports write Applicability/Compliance (services/
-    # vocabulary.py): rolled up from the implementing requirements or as
-    # entered, and in which tokens — JSON {"preset": "yn"|"ana"|"stored",
-    # "applicability": {value: replacement}, "compliance": {...}}.
+    # Unused: exports no longer write rolled-up values (they are suggestions).
+    # Kept because databases created with it hold it NOT NULL without a default.
     output_rollup: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The tokens this project's exports write Applicability/Compliance in
+    # (services/vocabulary.py) — JSON {"preset": "yn"|"ana"|"stored",
+    # "applicability": {value: replacement}, "compliance": {...}}.
     output_vocabulary: Mapped[str] = mapped_column(Text, default="")
 
     @property
@@ -178,6 +179,10 @@ class Requirement(Base):
     resolution_note: Mapped[str] = mapped_column(Text, default="")
 
     status: Mapped[str] = mapped_column(String(16), default="active")  # active | deleted
+    # The latest issue of its document dropped it and mentions it nowhere: an
+    # error in that document, flagged (Resolve, a red badge) whatever the review
+    # page decided, until the next issue of the document resolves it.
+    lost: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -206,8 +211,7 @@ class RequirementLink(Base):
     """One child->parent trace edge, derived from Requirement.parent_refs.
 
     resolved=False means the referenced parent key does not exist in the
-    project (an external / higher-level requirement). same_level=True means it
-    does exist but is not hierarchically above the child — see below.
+    project (an external / higher-level requirement).
     """
 
     __tablename__ = "requirementlink"
@@ -219,13 +223,10 @@ class RequirementLink(Base):
     parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("requirement.id"), default=None)
     parent_key: Mapped[str] = mapped_column(String(128))
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)
-    # The resolved parent is not above the child in the hierarchy — same
-    # document, or a document at the same or a more derived level. Two very
-    # different things look identical here: a document's own internal flowdown
-    # (legitimate), and a cross-reference to a neighbour that happens to sit in
-    # the ParentID cell (which credits a requirement to software that never
-    # touched it). Only a person can tell them apart, so this is flagged for
-    # review and never silently dropped — the edge still traces. One real project has 450.
+    # Unused, always False: references within a document or a level trace like
+    # any other, and one to a deeper level is never a parent and gets no row
+    # (importer.not_upward_parent_refs). Kept because existing databases hold
+    # the column without a default.
     same_level: Mapped[bool] = mapped_column(Boolean, default=False)
 
     child: Mapped["Requirement"] = relationship(

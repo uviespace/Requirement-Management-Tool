@@ -3,7 +3,10 @@
 An invented requirements set for a fictional mission **DEMO** and its
 instrument **INS**. Every document, identifier and sentence here is made up.
 It exercises every case the tool handles, in every input form, and comes with
-the results the CLI and the GUI should produce.
+the results the CLI and the GUI should produce. Many of these cases are edge
+cases a real document rarely has: this set is for the tests and
+[docs/CLI.md](../docs/CLI.md). The training uses `training/`, a small set laid
+out like real customer documents (`training/build_training.py` writes it).
 
 | Path | What it is |
 |------|------------|
@@ -61,15 +64,14 @@ does exactly this; run it from `gui/` with `python -m pytest tests/test_examples
 | 6 | THM (2) | THM csv | — |
 | 7 | ASW (3) | ASW rev A | ID template `SW-{Area}-{Num}`; `area`, `num` → skip |
 | 8 | OPS (4) | OPS xlsx | `1` → skip |
-| 9 | INS, update | INS rev B | as step 2; review page: every change as ticked |
+| 9 | INS, update | INS rev B | as step 2; review page: every change as ticked, `INS-0018` (lost) → mark deleted |
 | 10 | DPU (2) | DPU csv | — |
 | 11 | ASW, update | ASW rev B | as step 7; review page: every change as ticked |
 | 12 | ICU settings | — | superseded by DPU (by hand: ASW still names ICU identifiers) |
 
 To change the data, edit `build_examples.py`, run `python examples/build_examples.py`,
-and update `expected/` by hand from the case design — never from a run. Update
-[docs/TRAINING.md](../docs/TRAINING.md) too: its lessons state the expected
-numbers and values.
+and update `expected/` by hand from the case design — never from a run.
+[docs/CLI.md](../docs/CLI.md) quotes the command line's numbers on this set.
 
 ## Case catalogue
 
@@ -81,11 +83,11 @@ consistency rules. Everywhere else both tools give the same answer.
 | # | File | Row / ID | Tests | CLI should | GUI should |
 |---|------|----------|-------|------------|------------|
 | 1 | MRD | all | 18 standard headers | map every column automatically | same |
-| 2 | INS | headers | aliases `Req ID`, `Parent`, `Text`, `Status`, `Ver.`, `Comments`; `Rationale` has none | ask once for `rationale` (answer Remarks); INS-0013's Remarks is its rationale | mapping screen, Rationale → Remarks; INS-0001, INS-0013 |
+| 2 | INS | headers | aliases `Req ID`, `Parent`, `Text`, `Compliance Status`, `Ver.`, `Comments`; `Rationale` has none | ask once for `rationale` (answer Remarks); INS-0013's Remarks is its rationale | mapping screen, Rationale → Remarks; INS-0001, INS-0013 |
 | 3 | INS rev A → B | INS-0001, INS-0014 | changed text | reads rev B only | update, change recorded |
 | 4 | INS rev A → B | INS-0007 | ParentID changed 1005 → 1006 | reads rev B only | update, trace follows 1006 |
 | 5 | INS rev A → B | INS-0013 | requirement added | reads rev B only | created |
-| 6 | INS rev A → B | INS-0018 | requirement removed | absent (differs: the CLI reads one issue and keeps no history) | marked deleted, kept in trace as `INS-0018 [DELETED]` |
+| 6 | INS rev A → B | INS-0018 | requirement removed, mentioned nowhere in rev B | absent (differs: the CLI reads one issue and keeps no history) | *lost*: a red conflict on the review page (keep active / mark deleted); marked deleted, kept in trace as `INS-0018 [DELETED]`; flagged *lost* (red badge, Resolve) until INS's next issue |
 | 7 | INS rev B | INS-0009 | Notes "deleted" | deleted; leaf row kept | marked deleted, leaf `INS-0009 [DELETED]` |
 | 8 | ICU → DPU | ICU-*, DPU-* | renamed successor: new file, title, ID prefix; UpdatesMade "was ICU-…" | ICU not in cfg; ICU IDs named by ASW are external | not superseded automatically (references left behind); superseded by hand, 6 ICU requirements withdrawn |
 | 9 | ASW rev B | SW-TM-004 → ICU-0003 | lost parent, successor named in history | external ICU-0003 | Resolve: lost parent, successor DPU-0003 (named) |
@@ -111,13 +113,13 @@ consistency rules. Everywhere else both tools give the same answer.
 | 29 | THM, DPU, ASW | THM-or-02, DPU-OR-01 | identifiers containing `or` / `OR` | resolve, `or` is not stripped | same |
 | 30 | INS | INS-0016 → SRD-0042 | unresolved external parent | Level -1 (External) | Resolve: unreviewed external |
 | 31 | INS | INS-0017 | prose in ParentID ("See operations concept") | no trace edge, no external parent; a warning names INS-0017 (ParentID text that is not an identifier) | same; Resolve: unparsed `See operations concept` |
-| 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | INS-0010 is no leaf; a warning names INS-0011 (doesn't point upward, same document) | same; Resolve: same level |
-| 33 | DET | DET-003 → DPU-0004 | parent in another document of the same level | traced | traced; Resolve: same level |
-| 34 | INS | INS-0012 → SW-TM-003 | parent at a lower level | traced as written; SW-TM-003 is no leaf; a warning names INS-0012 (doesn't point upward, lower level) | same; Resolve: same level |
-| 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor; a warning names DPU-0008 (names itself) | same; Resolve: same level (it names itself), not as text that is not an identifier |
-| 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed); a cycle warning names both, and each gets a same-document warning | same (assumed); Resolve: same level |
+| 32 | INS | INS-0011 → INS-0010 | parent in the same document (sorts before the child) | traced as written: INS-0010 is no leaf | same |
+| 33 | DET | DET-003 → DPU-0004 | parent in another document of the same level | traced | traced |
+| 34 | INS | INS-0012 → SW-TM-003 | parent at a deeper level (INS 1 names ASW 3) | never a parent: not traced, INS-0012 has no ancestors and SW-TM-003 is a leaf; a warning names INS-0012 (doesn't point upward, deeper level) | same; red on the import summary and in Resolve (deeper level) |
+| 35 | DPU | DPU-0008 | self-reference (plus INS-0007) | leaf row, itself not an ancestor; a warning names DPU-0008 (names itself) | same; not listed as text that is not an identifier |
+| 36 | ASW | SW-HK-001 ↔ SW-HK-002 | A↔B cycle | both are leaf rows, each lists the other (assumed); a cycle warning names both | same (assumed) |
 | 37 | DPU | DPU-0005 | duplicate ID within a document | one requirement, the first row (Title `Compression`); a duplicate warning names it | same; import reports duplicate key |
-| 38 | DET | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | a conflict on the review page: **skip** leaves INS-0005 in INS (the course's choice, Lesson 7), **move here** takes it to DET |
+| 38 | DET | block `INS-0005` | duplicate ID across documents | first (INS) wins; a duplicate warning names it | a conflict on the review page: **skip** leaves INS-0005 in INS (the tests' choice), **move here** takes it to DET |
 | 39 | INS | INS-0015/16/17 | Compliance `N/A`, `NA`, `None` | kept as written | same |
 | 40 | INS rev B | INS-0013 | Applicability N with Compliance C | kept as C (differs: the CLI passes values through, it has no rules) | Compliance forced to `-` (the project database's consistency rule; the import summary lists it) |
 | 41 | INS | INS-0011 | line break in Compliance (`C⏎C`) | kept as written (no silent rewrite); a warning names INS-0011 | kept as written; Resolve: line breaks/control characters lists it |
@@ -136,8 +138,8 @@ consistency rules. Everywhere else both tools give the same answer.
 "(assumed)": what the correct result is for a cycle is a judgement; the
 expectation chosen is that neither member disappears.
 
-Two columns for one field (not in these files: `Status` and `Compliance`
-both alias Compliance), one rule for both tools: the column named after the
+Two columns for one field (not in these files: `Compliance Status` and
+`Compliance` both map to Compliance), one rule for both tools: the column named after the
 field fills it, else the first; the CLI asks about the others, the GUI's
 mapping screen puts them on skip.
 

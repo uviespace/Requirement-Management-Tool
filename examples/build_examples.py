@@ -53,7 +53,7 @@ MRD_ROWS = [
 
 # ── L1 instrument requirements: xlsx, non-standard headers ───────────────────
 # "Rationale" has no alias (mapped by hand to Remarks); the others are aliases.
-INS_HEADERS = ["Req ID", "Parent", "Title", "Text", "Rationale", "Applicability", "Status", "Ver.", "Comments"]
+INS_HEADERS = ["Req ID", "Parent", "Title", "Text", "Rationale", "Applicability", "Compliance Status", "Ver.", "Comments"]
 INS_REV_B = [
     ("INS-0001", 1001, "Frame cadence", "The INS shall acquire science frames at a cadence between 1 Hz and 10 Hz.", "Covers all target fields.", "Y", "C", "T", ""),
     ("INS-0002", "1002; 1004", "On-board storage", "The INS shall store at least 72 hours of science data on board.", "Bridges missed ground passes.", "Y", "C", "A", ""),

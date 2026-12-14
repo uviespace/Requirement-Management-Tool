@@ -2,7 +2,7 @@
 
 A modular Python project for normalizing requirement documents and tracing parent-child relationships across the normalized outputs. It has a command line (this folder) and a web GUI (`gui/`).
 
-**New here? Start with the training course, [docs/TRAINING.md](docs/TRAINING.md):** setup, every GUI and command-line workflow step by step on the example data, the UVIE workflow, troubleshooting and a glossary. This README is the reference.
+**New here? Start with the one-hour training, [docs/TRAINING.md](docs/TRAINING.md):** the GUI on a realistic document set, from import to delivery. [docs/ERRORS.md](docs/ERRORS.md) explains every error and how to fix it; [docs/CLI.md](docs/CLI.md) covers the command line. This README is the reference.
 
 ## Status
 
@@ -75,8 +75,8 @@ RM/
 ├── requirements_processor.py        # Normalization (behind manage)
 ├── requirements_tracer.py           # Tracing (behind trace)
 ├── compliance_matrix.py             # Splits annotated ancestry back into per-source compliance matrices (behind matrix)
-├── docs/TRAINING.md                 # Training course: GUI, CLI and UVIE workflow on the example data
-├── examples/                        # Invented DEMO example set, demo.cfg, expected results; uvie/: UVIE's workflow
+├── docs/                            # TRAINING.md (the GUI in one hour), ERRORS.md (every error and its fix), CLI.md
+├── examples/                        # training/: the training's documents; documents/: the regression set (52 cases), demo.cfg, expected results; uvie/
 ├── tests/                           # Core tests (python -m pytest tests)
 ├── utils/
 │   ├── base_processor.py            # Shared processor base class + template generation
@@ -469,9 +469,9 @@ Options:
 `gui/` contains RM-SPRINT, a web application that uses this repository as a library. It adds a per-project database and a browser interface on top of the normalization engine:
 
 - import of xlsx / csv / pdf documents with sheet selection and column mapping in the browser
-- a review page before every update of a document: conflicts with your own edits are highlighted and decided by you, the other changes are listed ticked
+- a review page before every update of a document: conflicts with your own edits, and requirements the new file drops without mentioning them, are highlighted and decided by you; the other changes are listed ticked
 - per-document requirement tables with inline Applicability and Compliance annotation
-- flowdown trace across the document hierarchy, with Applicability and Compliance traced up and down
+- flowdown trace across the document hierarchy, with Applicability and Compliance traced down and suggested up
 - review pages for unresolved parent references and superseded documents
 - change log, glossary, CSV / LaTeX export, and CSV / XLSX downloads of every table it shows
 
@@ -484,7 +484,7 @@ python3 -m venv .venv
 .venv/bin/python run.py            # http://127.0.0.1:8000
 ```
 
-See [gui/README.md](gui/README.md) for the full description and [docs/TRAINING.md](docs/TRAINING.md), Part 2, for a guided tour.
+See [gui/README.md](gui/README.md) for the full description and [docs/TRAINING.md](docs/TRAINING.md) for a guided tour.
 
 ## License
 

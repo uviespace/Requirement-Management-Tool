@@ -44,8 +44,7 @@
   "resolve": {
     "unreviewed_external": {"IRD-2001": ["INS-0015"], "SRD-0042": ["INS-0016"]},
     "unparsed": {"See operations concept": ["INS-0017"]},
-    "same_level": [["DET-003", "DPU-0004"], ["DPU-0008", "DPU-0008"], ["INS-0011", "INS-0010"],
-                   ["INS-0012", "SW-TM-003"], ["SW-HK-001", "SW-HK-002"], ["SW-HK-002", "SW-HK-001"]],
+    "deeper": [["INS-0012", "SW-TM-003"]],
     "lost_parents": [["INS-0008", "1009", []],
                      ["SW-MM-001", "ICU-0005", [["DPU-0007", "text"]]],
                      ["SW-MM-002", "DPU-0010", []],

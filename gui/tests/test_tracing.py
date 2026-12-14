@@ -33,7 +33,17 @@ def test_mixed_implementers_roll_up_to_partial_not_worst_case(db, chain, make_re
     assert traced[chain["top"].id].up_applicability == "Y"
 
 
-def test_an_unassessed_implementer_makes_the_rollup_tbd(db, chain, make_requirement, make_link):
+def test_an_nc_beside_an_unassessed_implementer_asks_for_review(db, chain, make_requirement, make_link):
+    """leaf-1 says NC, leaf-2 nothing yet: it cannot come out C, but it is not
+    sure NC either, so the suggestion is NC? rather than a hidden TBD."""
+    extra = make_requirement(chain["docs"]["leaf"], "leaf-2", applicability="Y")
+    make_link(chain["mid"], extra)
+    db.commit()
+    assert compute_traced_values(db, chain["project"])[chain["top"].id].up_compliance == "NC?"
+
+
+def test_an_unassessed_implementer_without_nc_makes_the_rollup_tbd(db, chain, make_requirement, make_link):
+    chain["leaf"].compliance = "C"
     extra = make_requirement(chain["docs"]["leaf"], "leaf-2", applicability="Y")
     make_link(chain["mid"], extra)
     db.commit()

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Import result — {{ project.code }}{% endblock %}
+{% block content %}
+{% include "_project_nav.html" %}
+
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <h5 class="mb-3">Imported {{ done|selectattr('summary')|list|length }} of {{ done|length }} file(s)</h5>
+    {% for entry in done %}
+    {% if entry.summary %}
+    {% set s = entry.summary %}
+    {% set red = s.lost or s.links_deeper or s.duplicate_keys or s.skipped_no_id %}
+    <details class="card mb-2" {% if red %}open{% endif %}>
+      <summary class="card-header">
+        <strong>{{ entry.label }}</strong> —
+        {{ s.created }} created, {{ s.updated }} updated, {{ s.unchanged }} unchanged, {{ s.removed }} marked deleted
+        {% if red %}<span class="badge text-bg-danger">needs a look</span>{% endif %}
+      </summary>
+      <div class="card-body">
+        {% with document={"label": entry.label, "id": entry.id}, summary=s %}{% include "_import_summary_body.html" %}{% endwith %}
+      </div>
+    </details>
+    {% else %}
+    <div class="alert alert-warning py-2"><strong>{{ entry.label }}</strong>: {{ entry.error }}</div>
+    {% endif %}
+    {% endfor %}
+
+    <div class="d-flex gap-2 mt-3">
+      <a class="btn btn-primary" href="/projects/{{ project.slug }}/trace">Flowdown trace</a>
+      <a class="btn btn-outline-primary" href="/projects/{{ project.slug }}/resolve">Resolve</a>
+      <a class="btn btn-outline-secondary" href="/projects/{{ project.slug }}">Back to project</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

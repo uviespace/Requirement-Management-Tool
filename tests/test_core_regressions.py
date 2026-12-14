@@ -521,6 +521,14 @@ def test_final_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf():
     tracer = _tracer({"L0": [("A-1", "B-1"), ("B-1", "A-1"), ("D-1", "A-1")]})
     assert list(tracer.filter_redundant(tracer.trace())[0]) == ["D-1"]
 
+
+def test_final_a_parent_in_a_deeper_document_is_not_traced():
+    """B-1 names C-1, a level below it: never a parent, so no cycle either."""
+    ancestry = _tracer({"L0": [("A-1", "")], "L1": [("B-1", "A-1 C-1")], "L2": [("C-1", "B-1")]}).trace()
+    assert ancestry["L1"]["B-1"] == {0: "A-1"}
+    assert ancestry["L2"]["C-1"] == {1: "B-1", 0: "A-1"}
+
+
 def test_4b_1_prose_in_parent_id_is_reported_not_traced(caplog):
     tracer = _tracer({"L0": [("1001", "")], "L1": [("R-1", "See operations concept 1001 SRD-7")]})
     with caplog.at_level(logging.WARNING):
@@ -748,12 +756,12 @@ def test_7b_9_a_column_named_after_the_field_wins_a_collision(tmp_path, monkeypa
     """CLI and GUI agree: of two columns for one field the one named after it
     fills it (else the first); the CLI gave it to the first and asked about
     the other."""
-    src = _csv(tmp_path / "col.csv", "Status;Compliance;ID;Object ID;Text\nC;NC;C-1;OBJ-1;The first.\n")
+    src = _csv(tmp_path / "col.csv", "Compliance Status;Compliance;ID;Object ID;Text\nC;NC;C-1;OBJ-1;The first.\n")
     asked = []
     monkeypatch.setattr("processors.excel_processor.debug_input", lambda p: asked.append(p) or "skip")
     [req] = ExcelProcessor(cache=None).extract_requirements(src)
     assert (req.compliance, req.requirement_id) == ("NC", "C-1")
-    assert len(asked) == 2 and "'status'" in asked[0] and "'object id'" in asked[1]
+    assert len(asked) == 2 and "'compliance status'" in asked[0] and "'object id'" in asked[1]
 
 
 MALFORMED = "Req ID,Text,Parent\nA-1,first,\nA-2,second,x,extra\n"

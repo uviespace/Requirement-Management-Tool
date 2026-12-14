@@ -23,9 +23,18 @@
         <form method="post" action="/projects/{{ project.slug }}/import/run" enctype="multipart/form-data">
           <input type="hidden" name="stored_path" value="{{ inspection.stored_path }}">
           <input type="hidden" name="original_filename" value="{{ original_filename }}">
-          {% for key, value in meta.items() %}
+          {% for key, value in meta.items() if key != 'id_template' or remap_document %}
           <input type="hidden" name="{{ key }}" value="{{ value }}">
           {% endfor %}
+          {% include "_batch_field.html" %}
+          {% if not remap_document %}
+          <div class="mb-3">
+            <label class="form-label" for="mapping-id-template">RequirementID template <span class="text-muted small">(only for a file without an ID column)</span></label>
+            <input class="form-control mono" id="mapping-id-template" name="id_template" value="{{ meta.id_template }}"
+                   placeholder="e.g. R-{Cat}-{N}/{Type}{Ver}">
+            <div class="form-text">Builds each requirement's ID from its own columns, written as <span class="mono">{column}</span>.</div>
+          </div>
+          {% endif %}
 
           {% if inspection.sheet_names|length > 1 %}
           <div class="row g-2 align-items-end mb-3">
@@ -175,6 +184,7 @@
 
           <div class="d-flex gap-2 mt-3">
             <button class="btn btn-primary">{{ 'Re-run import with this mapping' if remap_document else 'Run import' }}</button>
+            {% if batch %}<button class="btn btn-outline-warning" formaction="/projects/{{ project.slug }}/import/batch/skip" formnovalidate>Skip this file</button>{% endif %}
             <a class="btn btn-outline-secondary"
                href="{% if remap_document %}/projects/{{ project.slug }}/documents/{{ remap_document.id }}/settings{% else %}/projects/{{ project.slug }}/import{% endif %}">Cancel</a>
           </div>

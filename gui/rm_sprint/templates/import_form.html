@@ -5,8 +5,21 @@
 
 <div class="row justify-content-center">
   <div class="col-lg-7">
+    <div class="card mb-4">
+      <div class="card-header">Import several files</div>
+      <div class="card-body">
+        <form method="post" action="/projects/{{ project.slug }}/import/batch" enctype="multipart/form-data">
+          <div class="mb-3">
+            <input class="form-control" type="file" id="import-files" name="files" multiple aria-label="Files"
+                   accept=".xlsx,.xls,.xlsm,.csv,.csv_SEMICOLON,.pdf" required>
+            <div class="form-text">Select every file at once (Ctrl+A in the folder). You check one list, then they import one after the other.</div>
+          </div>
+          <button class="btn btn-primary">List the files →</button>
+        </form>
+      </div>
+    </div>
     <div class="card">
-      <div class="card-header">Import requirements file <span class="text-muted small">(xlsx / xls / xlsm / csv / csv_SEMICOLON / pdf)</span></div>
+      <div class="card-header">Import one file <span class="text-muted small">(xlsx / xls / xlsm / csv / csv_SEMICOLON / pdf)</span></div>
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/import/inspect" enctype="multipart/form-data">
           <div class="mb-3">

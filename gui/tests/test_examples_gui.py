@@ -41,14 +41,15 @@ STEPS = [
      {"pdf_settings": json.dumps({"scheme": "table", **PDF_MARGINS})}),  # ID, Parent, Text: aliases
     ("05 DET", "DET", 2, "L2_DET_detector_readout_requirements.pdf",
      {"pdf_settings": json.dumps({"scheme": "keyword_line", **PDF_MARGINS}),
-      # the review page's choice for an ID INS already owns (Lesson 7): leave it there
+      # the review page's choice for an ID INS already owns: leave it there
       "decisions": {("INS-0005", "Document"): "skip"}}),
     ("06 THM", "THM", 2, "L2_THM_thermal_requirements.csv", {}),
     ("07 ASW rev A", "ASW", 3, "L3_ASW_software_requirements_revA.csv_SEMICOLON",
      {"id_template": "SW-{Area}-{Num}", "column_mappings": {"area": "skip", "num": "skip"}}),
     ("08 OPS", "OPS", 4, "OPS_operations_requirements.xlsx", {"column_mappings": {"1": "skip"}}),
     ("09 INS rev B", "INS", 1, "L1_INS_instrument_requirements_revB.xlsx",
-     {"column_mappings": {"rationale": "Remarks"}}),
+     # INS-0018 is lost (absent, mentioned nowhere): the review page asks
+     {"column_mappings": {"rationale": "Remarks"}, "decisions": {("INS-0018", "Status"): "delete"}}),
     ("10 DPU", "DPU", 2, "L2_DPU_subsystem_requirements.csv", {}),
     ("11 ASW rev B", "ASW", 3, "L3_ASW_software_requirements_revB.csv_SEMICOLON",
      {"id_template": "SW-{Area}-{Num}", "column_mappings": {"area": "skip", "num": "skip"}}),
@@ -176,10 +177,15 @@ def test_unparsed_parent_references(world):
     assert got == EXPECTED["resolve"]["unparsed"]
 
 
-def test_parents_at_the_same_or_a_lower_level(world):
+def test_a_parent_at_a_deeper_level_is_listed_and_never_traced(world, trace):
+    """Level 1 naming level 3 (case 34): no ancestor, and the one named stays a
+    leaf. The same level (DET-003 → DPU-0004) and the same document
+    (INS-0011 → INS-0010) trace as written."""
     got = [[ref.child.req_key, ref.parent.req_key]
-           for ref in tracing.same_level_parent_refs(world["db"], world["project"])]
-    assert got == EXPECTED["resolve"]["same_level"]
+           for ref in tracing.deeper_level_refs(world["db"], world["project"])]
+    assert got == EXPECTED["resolve"]["deeper"]
+    assert "ASW" not in trace["INS-0012"][0] and "SW-TM-003" in trace
+    assert trace["DET-003"][0]["DPU"] == {"DPU-0004"} and trace["INS-0011"][0]["INS"] == {"INS-0010"}
 
 
 def test_lost_parent_references(world):

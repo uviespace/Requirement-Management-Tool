@@ -14,6 +14,7 @@
   {% for key, value in meta.items() %}
   <input type="hidden" name="{{ key }}" value="{{ value }}">
   {% endfor %}
+  {% include "_batch_field.html" %}
 
   <div class="card mb-3">
     <div class="card-header">{{ original_filename }} <span class="badge text-bg-secondary">{{ page_count }} pages</span></div>
@@ -141,6 +142,7 @@
 
       <div class="d-flex gap-2 mt-3">
         <button type="submit" class="btn btn-primary">Continue to column mapping →</button>
+        {% if batch %}<button class="btn btn-outline-warning" formaction="/projects/{{ project.slug }}/import/batch/skip" formnovalidate>Skip this file</button>{% endif %}
         <a class="btn btn-outline-secondary" href="/projects/{{ project.slug }}/import">Cancel</a>
       </div>
     </div>

@@ -1,9 +1,8 @@
-"""Lesson 19 of docs/TRAINING.md (correcting an import) on the DEMO set: the
-numbers the course states, pinned. If one of them changes, the course is wrong.
+"""Correcting an import on the DEMO regression set (docs/ERRORS.md, "A
+document changes shape"): a re-map and back, and the wrong file.
 
-The world is the course's state when the lesson starts: the imports of
-Lessons 4 to 11 (test_examples_gui.STEPS), ICU superseded by DPU, Lesson 12's
-"not applicable" on MRD 1010, and the hand edits of Lessons 15 and 16.
+The world: the imports of test_examples_gui.STEPS, ICU superseded by DPU, a
+"not applicable" on MRD 1010, and hand edits of INS-0013 and INS-0014.
 """
 import pytest
 from test_examples_gui import DOCS, STEPS
@@ -18,7 +17,7 @@ pytestmark = pytest.mark.rm
 
 RATIONALE = ["INS-0001", "INS-0002", "INS-0005", "INS-0013"]  # the rows with a rationale
 EDITS = {"Notes": "Checked against the thermal analysis.", "Compliance": "PC",
-         "ComplianceNotes": "Margin under review"}  # INS-0014, Lessons 15 and 16
+         "ComplianceNotes": "Margin under review"}  # INS-0014, by hand
 
 
 @pytest.fixture(scope="module")
@@ -38,18 +37,18 @@ def course():
         stored = importer.save_upload(project, filename, (DOCS / filename).read_bytes())
         importer.run_import(db, project, docs[label], stored, original_filename=filename, **kwargs)
         db.commit()
-    supersession.set_superseded(db, docs["ICU"], docs["DPU"])  # Lesson 11
+    supersession.set_superseded(db, docs["ICU"], docs["DPU"])
 
     def req(key):
         return db.query(Requirement).filter_by(req_key=key).one()
 
-    record_change(db, req("1010"), "Resolution", "to review", "not applicable", source="manual")  # Lesson 12
+    record_change(db, req("1010"), "Resolution", "to review", "not applicable", source="manual")
     req("1010").resolution = "not_applicable"
-    write_fields(db, req("INS-0013"), {"Compliance": "C"}, source="manual")  # Lesson 15
+    write_fields(db, req("INS-0013"), {"Compliance": "C"}, source="manual")
     enforce_applicability(db, req("INS-0013"))
     write_fields(db, req("INS-0014"), {"Compliance": EDITS["Compliance"],
                                        "ComplianceNotes": EDITS["ComplianceNotes"]}, source="manual")
-    write_fields(db, req("INS-0014"), {"Notes": EDITS["Notes"]}, source="manual",  # Lesson 16
+    write_fields(db, req("INS-0014"), {"Notes": EDITS["Notes"]}, source="manual",
                  note="Training lesson: edit form")
     db.commit()
     yield db, project, docs, req
@@ -112,9 +111,10 @@ def test_the_wrong_file(course):
     plan = importer.plan_import(db, project, docs["MRD"], stored, original_filename=filename)
     assert (plan.doomed, plan.active, plan.mass_deletion) == (9, 9, True)
     thm = sorted(r.req_key for r in db.query(Requirement).filter_by(document_id=docs["THM"].id))
-    assert _kinds(plan.conflicts) == sorted([("1010", "Status", "delete")]
+    mrd = sorted(r.req_key for r in db.query(Requirement).filter_by(document_id=docs["MRD"].id, status="active"))
+    # every MRD requirement is lost: absent from THM's file and mentioned nowhere in it
+    assert _kinds(plan.conflicts) == sorted([(k, "Status", "lost") for k in mrd]
                                             + [(k, "Document", "elsewhere") for k in thm])
-    assert len(thm) == 5
-    assert [i.kind for i in plan.changes] == ["delete"] * 8
+    assert (len(mrd), len(thm), plan.changes) == (9, 5, [])
     db.rollback()  # Cancel: nothing was written
     assert db.query(Requirement).filter_by(document_id=docs["MRD"].id, status="active").count() == 9

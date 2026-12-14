@@ -55,6 +55,31 @@
   --bs-info-border-subtle: #0d4a72;
 }
 
+/* Bootstrap 5.3's .table-warning/.table-danger are hard-coded light (pale
+   bg, black text) in both themes, so dark-mode .text-muted inside them
+   vanishes. Re-point them at the theme-aware *-subtle colors. */
+/* text-bg-light stays a white badge in dark mode, and muted text on it is
+   unreadable (the "origin" and legit-external badges): the theme's grey instead */
+[data-bs-theme="dark"] .badge.text-bg-light {
+  background-color: var(--bs-secondary-bg) !important;
+  color: var(--bs-body-color) !important;
+}
+[data-bs-theme="dark"] .badge.text-bg-light.text-muted { color: var(--bs-secondary-color) !important; }
+
+[data-bs-theme="dark"] .table-warning { --row-bg: var(--bs-warning-bg-subtle); --row-edge: var(--bs-warning-border-subtle); }
+[data-bs-theme="dark"] .table-danger { --row-bg: var(--bs-danger-bg-subtle); --row-edge: var(--bs-danger-border-subtle); }
+[data-bs-theme="dark"] :is(.table-warning, .table-danger) {
+  --bs-table-color: var(--bs-body-color);
+  --bs-table-bg: var(--row-bg);
+  --bs-table-border-color: var(--row-edge);
+  --bs-table-striped-color: var(--bs-body-color);
+  --bs-table-striped-bg: var(--row-bg);
+  --bs-table-hover-color: var(--bs-body-color);
+  --bs-table-hover-bg: color-mix(in srgb, var(--row-bg), var(--row-edge) 35%);
+  --bs-table-active-color: var(--bs-body-color);
+  --bs-table-active-bg: color-mix(in srgb, var(--row-bg), var(--row-edge) 35%);
+}
+
 .btn-primary {
   --bs-btn-color: #fff;
   --bs-btn-bg: var(--uniwien-blue);

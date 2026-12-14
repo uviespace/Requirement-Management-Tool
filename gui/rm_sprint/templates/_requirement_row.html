@@ -10,6 +10,15 @@
 
   Every column is always emitted; visibility is a client-side class toggle.
 #}
+{%- macro suggestion(field, value, arrow='') -%}
+  {#- A traced value (↑ from the implementers, ↓ from the ancestors) as a button
+      that copies it into the row's field; Save stores it. TBD and a mix ("N, Y",
+      "C/x") are nothing to copy; NC? is copied as NC, to be reviewed first. -#}
+  {%- if value == 'TBD' or ', ' in value or '/' in value -%}{{ arrow }}{{ value }}
+  {%- else -%}<button type="button" class="btn btn-link btn-sm p-0 align-baseline text-secondary take-up"
+    data-field="{{ field }}" data-value="{{ value.rstrip('?') }}" title="copy into {{ field|capitalize }}, then Save">{{ arrow }}{{ value }}</button>
+  {%- endif -%}
+{%- endmacro -%}
 <tr class="{{ 'link-row link-row-' ~ rel if expanded }}{{ ' table-danger text-decoration-line-through' if r.status == 'deleted' }}"
     data-req-id="{{ r.id }}"{% if expanded %} data-rel="{{ rel }}"{% endif %}>
   {% for c in columns %}
@@ -21,6 +30,8 @@
       </span>
       {%- if not expanded and orphaned.get(r.id) %}<span class="badge text-bg-warning ms-1"
         title="Every upward flowdown path for this requirement has been deleted — a direct parent, or an ancestor further up, is gone">orphaned</span>{% endif -%}
+      {%- if not expanded and r.lost %}<span class="badge text-bg-danger ms-1"
+        title="The latest issue of its document dropped it and mentions it nowhere — an error in that document, until its next issue resolves it">lost</span>{% endif -%}
       {%- if expanded %}<div class="text-muted small ps-3">{{ rel }}, {{ 'from' if rel == 'parent' else 'in' }} {{ r.document.label }}</div>{% endif -%}
 
     {%- elif c.kind == 'parents' -%}
@@ -63,11 +74,11 @@
         <input class="form-control form-control-sm" name="{{ c.attr }}" form="inline-{{ r.id }}"
                value="{{ r|attr(c.attr) }}"{% if c.key == 'compliance' %} placeholder="C/PC/NC"{% endif %}>
         {%- if c.key == 'applicability' and t and t.up_applicability %}
-        <div class="text-secondary small">↑ {{ t.up_applicability }}{% if t.up_applicability_deeper %}
+        <div class="text-secondary small" title="suggested from the implementers; not stored — click it to copy it into the field, then Save">{{ suggestion(c.attr, t.up_applicability, "↑ ") }}{% if t.up_applicability_deeper %}
           <span class="deeper" title="{{ t.up_applicability_deeper }} requirement(s) deeper than the Direct Links below contribute to this value">+{{ t.up_applicability_deeper }}</span>{% endif %}</div>
         {%- endif -%}
         {%- if c.key == 'compliance' and t and t.up_compliance %}
-        <div class="text-secondary small">↑ {{ t.up_compliance }}{% if t.up_compliance_deeper %}
+        <div class="text-secondary small" title="{{ 'most likely NC: no implementer is C, one is NC, the others PC or not assessed yet — review before you accept it' if t.up_compliance == 'NC?' else 'suggested from the implementers; not stored — click it to copy it into the field, then Save' }}">{{ suggestion(c.attr, t.up_compliance, "↑ ") }}{% if t.up_compliance_deeper %}
           <span class="deeper" title="{{ t.up_compliance_deeper }} requirement(s) deeper than the Direct Links below contribute to this value">+{{ t.up_compliance_deeper }}</span>{% endif %}</div>
         {%- endif -%}
       {%- endif -%}
@@ -76,10 +87,10 @@
       {%- if not expanded and t -%}
         <span class="text-secondary small">
           {%- if c.key == 'down_applicability' -%}
-            {{ t.down_applicability }}{% if t.down_applicability_deeper %}
+            {{ suggestion('applicability', t.down_applicability) }}{% if t.down_applicability_deeper %}
             <span class="deeper" title="{{ t.down_applicability_deeper }} requirement(s) deeper than the Direct Links above contribute to this value">+{{ t.down_applicability_deeper }}</span>{% endif %}
           {%- else -%}
-            {{ t.down_compliance }}{% if t.down_compliance_deeper %}
+            {{ suggestion('compliance', t.down_compliance) }}{% if t.down_compliance_deeper %}
             <span class="deeper" title="{{ t.down_compliance_deeper }} requirement(s) deeper than the Direct Links above contribute to this value">+{{ t.down_compliance_deeper }}</span>{% endif %}
           {%- endif -%}
         </span>

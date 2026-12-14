@@ -14,6 +14,7 @@ import pytest
 from rm_sprint.models import ChangeRecord, Document, Project, Requirement
 from rm_sprint.services import importer
 from rm_sprint.services.changes import record_change, write_fields
+from rm_sprint.services.tracing import lost_requirements
 
 pytestmark = pytest.mark.rm
 
@@ -91,23 +92,44 @@ def test_an_unchanged_file_plans_nothing(db, base):
 
 def test_plain_changes_of_every_kind(db, base):
     project, doc = base
-    importer.run_import(db, project, doc, _upload(project, BASE.replace("R-3;three;n3\n", "")))
+    importer.run_import(db, project, doc, _upload(project, BASE.replace("R-3;three;n3\n", "")),
+                        decisions={("R-3", "Status"): "delete"})
     db.commit()  # R-3 deleted by an import
     assert _req(db, "R-3").status == "deleted"
-    text = BASE.replace("two", "TWO").replace("R-4;four;n4\n", "R-5;five;n5\n")
+    text = BASE.replace("two", "TWO").replace("R-4;four;n4\n", "R-5;five;replaces R-4\n")
     plan = _plan(db, project, doc, text)
     assert plan.conflicts == []
     assert _kinds(plan.changes) == {
         ("R-2", "Title", "field"),   # a file-owned field whose value changes
         ("R-5", "", "new"),          # a new requirement
-        ("R-4", "Status", "delete"),  # an untouched requirement, absent from the file
+        ("R-4", "Status", "delete"),  # an untouched requirement, absent from the file, mentioned in it
         ("R-3", "Status", "restore"),  # deleted by an import, back in the file
     }
 
 
+def test_a_lost_requirement_is_asked_about_on_every_import(db, base):
+    """Absent and mentioned nowhere: a conflict even untouched, and asked again
+    after it was kept active — the document still has the error. It stays
+    flagged, whatever was decided, until an issue of the document resolves it."""
+    project, doc = base
+    text = BASE.replace("R-4;four;n4\n", "")
+    plan = _plan(db, project, doc, text)
+    assert (_kinds(plan.conflicts), plan.lost) == ({("R-4", "Status", "lost")}, ["R-4"])
+    summary = importer.apply_plan(db, project, plan, {("R-4", "Status"): "keep"})
+    assert (_req(db, "R-4").status, _req(db, "R-4").lost, summary.lost) == ("active", True, ["R-4"])
+    assert [r.req_key for r in lost_requirements(db, project)] == ["R-4"]
+    plan = _plan(db, project, doc, text)
+    assert _kinds(plan.conflicts) == {("R-4", "Status", "lost")}
+    importer.apply_plan(db, project, plan, {("R-4", "Status"): "keep"})
+    assert _req(db, "R-4").lost
+    # an issue that says what became of it resolves it (the earlier "keep" is remembered)
+    importer.apply_plan(db, project, _plan(db, project, doc, text + "R-5;five;R-4 withdrawn\n"))
+    assert (_req(db, "R-4").status, _req(db, "R-4").lost, lost_requirements(db, project)) == ("active", False, [])
+
+
 def test_applying_a_plan_takes_every_ticked_change(db, base):
     project, doc = base
-    text = BASE.replace("two", "TWO").replace("R-4;four;n4\n", "R-5;five;n5\n")
+    text = BASE.replace("two", "TWO").replace("R-4;four;n4\n", "R-5;five;replaces R-4\n")
     summary = importer.apply_plan(db, project, _plan(db, project, doc, text))
     assert (summary.created, summary.updated, summary.unchanged, summary.removed) == (1, 1, 2, 1)
     assert (_req(db, "R-2").title, _req(db, "R-4").status, _req(db, "R-5").title) == ("TWO", "deleted", "five")
@@ -237,7 +259,7 @@ def test_a_field_the_mapping_no_longer_fills_is_a_conflict_whoever_owns_it(db, b
 def test_deleting_a_touched_requirement_is_a_conflict(db, base):
     project, doc = base
     _edit(db, "R-4", Notes="by hand")
-    text = BASE.replace("R-4;four;n4\n", "")
+    text = BASE.replace("R-4;four;n4\n", "R-5;five;replaces R-4\n")
     plan = _plan(db, project, doc, text)
     assert _kinds(plan.conflicts) == {("R-4", "Status", "delete")}
     summary = importer.apply_plan(db, project, plan, {("R-4", "Status"): "keep"})
@@ -420,21 +442,20 @@ def test_a_stale_review_is_shown_again(review_form, client, db, base):
 
 def test_a_change_the_review_page_did_not_list_is_not_applied(review_form, client, db, base):
     """A plain change applies only if the page listed it: one that came up
-    since (here five deletions, a mass deletion) is shown first."""
+    since (here R-1's Title, changed in another tab) is shown first."""
     project, doc = base
     page = _post(client, project, _update(project, doc, BASE.replace("two", "TWO"))).text
-    # meanwhile, in another tab, an update adds five requirements this file lacks
-    more = BASE + "".join(f"R-{n};t{n};n{n}\n" for n in range(5, 10))
-    importer.run_import(db, project, doc, _upload(project, more, name="other.csv"))
+    # meanwhile, in another tab, an update changes a title this file has otherwise
+    importer.run_import(db, project, doc, _upload(project, BASE.replace("one", "uno"), name="other.csv"))
     db.commit()
     before = _written(db)
     again = _post(client, project, review_form(page))
     assert "The document changed since the review — decide the highlighted items." in again.text
-    assert "mark 5 of 9 requirements deleted" in again.text and again.text.count("table-danger") == 5
+    assert again.text.count("table-danger") == 1
     db.expire_all()
     assert _written(db) == before
     done = _post(client, project, review_form(again.text))
-    assert "Imported into document" in done.text and _req(db, "R-9").status == "deleted"
+    assert "Imported into document" in done.text and _req(db, "R-1").title == "one"
 
 
 def test_every_choice_on_the_review_page_names_its_requirement_and_field(client, db, base):
@@ -449,10 +470,11 @@ def test_every_choice_on_the_review_page_names_its_requirement_and_field(client,
     for label in re.findall(r"<label\b[^>]*>", page):
         target = re.search(r'for="([^"]+)"', label)
         assert target and f'id="{target.group(1)}"' in page, label
-    assert re.search(r'<fieldset[^>]*>\s*<legend class="visually-hidden">R-1 Title</legend>', page)
+    for group in ("R-1 Title", "R-4 Status"):  # R-4 is lost: decided, never ticked
+        assert re.search(r'<fieldset[^>]*>\s*<legend class="visually-hidden">' + group + '</legend>', page)
     boxes = re.findall(r'<input class="form-check-input" type="checkbox"[^>]*>', page)
     assert sorted(re.search(r'aria-label="([^"]+)"', box)[1] for box in boxes) == [
-        "Apply: R-2 Title", "Apply: R-4 Status", "Apply: R-5 new requirement"]
+        "Apply: R-2 Title", "Apply: R-5 new requirement"]
 
 
 def test_cancel_returns_to_where_the_update_started(client, db, base):

@@ -9,9 +9,10 @@ database and a web interface on top: per-project requirements, a document
 hierarchy, flowdown tracing, compliance annotation, change history and
 CSV/LaTeX export.
 
-**New here?** [../docs/TRAINING.md](../docs/TRAINING.md) is a training course:
-Part 2 walks through every page of the GUI on the example data, Part 4 the
-UVIE workflow. This README is the reference.
+**New here?** [../docs/TRAINING.md](../docs/TRAINING.md) is a one-hour training
+on a realistic document set: bulk import, trace, Resolve, compliance, a new
+issue, delivery. [../docs/ERRORS.md](../docs/ERRORS.md) explains every error
+and its fix. This README is the reference.
 
 ## Quick start
 
@@ -42,6 +43,16 @@ A typical session:
 
 ### Import
 
+- **Several files at once**: **Import several files** takes a whole selection
+  and lists it once. Label and revision come from the file name
+  (`DEMO-INST-RS-001_i2.0_…` → `DEMO-INST-RS-001`, `2.0`); a file
+  whose document code or label matches a document updates it. After one
+  confirmation the files import from the top level down, one after another.
+  A file stops only where it needs a choice (a PDF's setup, a column without
+  a target, a missing ID template, the review of an update), and the queue
+  goes on once it is applied or skipped. One summary lists every file.
+- **Sheet**: a workbook opens on the first sheet with an ID column (a
+  specification's *Requirements Table*, not its *Introduction*).
 - **Formats**: xlsx / xls / xlsm, csv, pdf. A `.csv` file may be separated by
   `;`, `,` or tabs, in UTF-8 or cp1252. A `.csv_SEMICOLON` file is read with
   brace-delimited fields, the format LaTeX's `csvsimple` reads. A CSV line
@@ -63,7 +74,10 @@ A typical session:
   that put each field on its own labelled line. A live preview shows what the
   current settings extract.
 - **Re-import** of a new revision diffs the file field by field against the
-  database. Requirements that vanished are marked deleted, never dropped. Rows
+  database. Requirements that vanished are marked deleted, never dropped; one
+  the file also mentions nowhere (outside its ID and ParentID columns) is
+  *lost*, an error in the document: always a conflict, and flagged until
+  the next issue of the document resolves it. Rows
   the source itself marks as deleted (Title, Definition or Notes starting with
   "[DELETED]" or "deleted") are treated the same way. Only the columns the file
   carries are compared; a field the file has no column for keeps its stored
@@ -75,8 +89,11 @@ A typical session:
   *Conflicts* come first, highlighted, each with a choice and no default:
   a field you own that the file changes (keep current / take the file's), a
   field the previous import filled and this one no longer does (keep /
-  empty), a requirement you touched that the file deletes (keep active / mark
-  deleted) or one you deleted that it restores (keep deleted / restore), and
+  empty), a *lost* requirement (absent and mentioned nowhere in the file,
+  flagged in red at the top and on the summary; keep active / mark deleted,
+  asked on every import), a requirement you touched that the file deletes
+  (keep active / mark deleted) or one you deleted that it restores (keep
+  deleted / restore), and
   an ID another document owns (skip / move here; also for a new document,
   which otherwise is created at once). Below them the *plain changes*, ticked:
   file-owned fields, new requirements, deletions and restores of untouched
@@ -84,7 +101,7 @@ A typical session:
   value over the file's, or unticking a change, writes a `review` entry to the
   change log with the rejected value: the same value in a later file is kept
   without asking ("kept by an earlier decision"), a different one is a conflict
-  again. Only the moved-ID question is asked on every import. When more than
+  again. Only the moved-ID and lost questions are asked on every import. When more than
   half of the active requirements would be deleted (a wrong file, sheet or ID
   column looks like that) the page opens with a warning. The server plans the
   update again on **Apply**; a conflict without a choice, or a change the page
@@ -129,19 +146,23 @@ A typical session:
 
 Each table shows a requirement's own values and, in gray, the values traced
 through the flowdown. Only the standard Applicability column is traced;
-SubSysApplicability never is.
+SubSysApplicability never is. A traced value is a button: a click copies it
+into the row's own field, and **Save** stores it (`NC?` is copied as `NC`;
+`TBD` and mixed values such as `N, Y` are not offered).
 
-**Upward (↑)**, a requirement gets the rollup of its *implementers*: its live
-descendants in the most derived document level.
+**Upward (↑)**, a requirement gets a *suggestion* rolled up from its
+*implementers*: its live descendants in the most derived document level. It is
+never stored or exported; copy or type it into the requirement's own field to accept it.
 
-| Implementers' Compliance | Rolled up |
+| Implementers' Compliance | Suggested |
 |--------------------------|-----------|
 | all `C` | `C` |
+| only `NC` | `NC` |
+| no `C`, `NC` with `PC` or unassessed | `NC?`: most likely NC, review it |
 | `C` mixed with `PC` or `NC` | `PC` |
-| no `C`, some `NC` | `NC` |
 | no `C`, only `PC` | `PC` |
 | only not applicable | `-` |
-| anything unassessed | `TBD` |
+| any other mix with an unassessed one | `TBD` |
 
 Applicability rolls up to `Y` if any implementer applies, to `N` if every one
 says it does not, and to `TBD` otherwise. A requirement that does not apply has
@@ -168,15 +189,26 @@ requirements stay in the trace, struck through.
 
 One page for everything the trace could not close on its own:
 
+- **Lost requirements** (red): the latest issue of their document dropped
+  them and mentions them nowhere. Flagged, whatever the review page decided,
+  until the next issue of the document resolves it. A red `lost` badge marks
+  them in the requirement tables too.
+- **Parent references to a deeper level** (red): a ParentID naming a
+  requirement in a higher-numbered level than the child's. Level 3 takes
+  parents in levels 0 to 3, never in 4 or 5, so it is not traced: an error in
+  the source document. The same level and the same document trace as written.
 - **Unresolved parent references**: decide per referenced ID whether it is a
   legitimate external requirement or belongs to a document still to be
   imported. The decision applies to every requirement naming that ID and
   survives re-imports.
 - **Requirements without flowdown**: decide per requirement whether a flowdown
-  still has to be established, or none is needed.
+  still has to be established, or none is needed. The deepest level (below
+  another one) has no flowdown by nature and is not listed.
+- **Requirements without a parent**: below the top level, a requirement whose
+  ParentID names nothing and does not say `Created`. For the deepest level
+  this is the one check.
 - **Check-only lists**, where the fix belongs in the source document: ParentID
-  cells holding text that is not an identifier, parent references that do not
-  point upward in the hierarchy, parent references lost to a withdrawn
+  cells holding text that is not an identifier, parent references lost to a withdrawn
   requirement (with candidates for what replaced it), and Compliance or
   Applicability values containing line breaks or control characters.
 
@@ -220,9 +252,9 @@ value, new value, source, timestamp and an optional note.
   traced ↑/↓ values included. CSVs start with a byte order mark for Excel and
   write cells as they are (a cell starting with `=` may be read as a formula;
   use the XLSX).
-- **Output settings** per project: write Applicability and Compliance as
-  entered or rolled up (the ↑ value), in `Y`/`N` or `A`/`NA` vocabulary or as
-  stored, with your own replacements on top.
+- **Output settings** per project: write Applicability and Compliance in
+  `Y`/`N` or `A`/`NA` vocabulary or as stored, with your own replacements on
+  top. Exports write the entered values, never the ↑ suggestions.
 - Deleted requirements are not exported. An export is **blocked**, not just
   warned about, if a requirement in scope would not appear in the output or a
   value cannot be represented in the chosen format.
@@ -276,7 +308,7 @@ gui/
 │   │   ├── tracing.py       # flowdown trace, traced values, review lists for Resolve
 │   │   ├── requirements_table.py  # a document's requirements table: columns and rows (page and download)
 │   │   ├── table_exports.py # every page table as a CSV / XLSX download
-│   │   ├── vocabulary.py    # rollup rule and output vocabulary
+│   │   ├── vocabulary.py    # rollup suggestion rule and output vocabulary
 │   │   ├── rules.py         # consistency rules applied on every write
 │   │   ├── supersession.py  # superseded documents and lost parent references
 │   │   ├── exporter.py      # CSV, LaTeX, trace CSV; export accounting

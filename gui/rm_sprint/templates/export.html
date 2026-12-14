@@ -6,7 +6,7 @@
 
 <p class="text-muted">
   The requirement exports and the flowdown trace write Applicability/Compliance
-  <strong>{{ "rolled up" if project.output_rollup else "as entered" }}</strong>,
+  as entered (a ↑ value is a suggestion, never exported in its place),
   vocabulary <strong>{{ presets[vocabulary.preset].label }}</strong>{% if vocabulary.custom.applicability or vocabulary.custom.compliance %} with own replacements{% endif %}
   — see Output settings. Deleted requirements are not exported (the flowdown trace keeps them, marked).
   The table downloads (the flowdown trace among them) write what the pages show: stored values,
@@ -89,17 +89,6 @@
       <div class="card-header">Output settings <span class="text-muted small">(all exports)</span></div>
       <div class="card-body">
         <form method="post" action="/projects/{{ project.slug }}/output-settings">
-          <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" name="rollup" value="1" id="output-rollup"
-                   {% if project.output_rollup %}checked{% endif %}>
-            <label class="form-check-label" for="output-rollup">Roll up Applicability/Compliance</label>
-            <div class="form-text">
-              From the live requirements implementing each one — those in the most derived
-              document level (the ↑ value in the tables):
-              all C → C, mixed → PC, no C but NC → NC, only not applicable → -, anything unassessed → TBD.
-              A requirement nothing implements keeps its own values.
-            </div>
-          </div>
           <div class="mb-2">
             <label class="form-label small mb-1" for="output-preset">Vocabulary</label>
             <select class="form-select form-select-sm" name="preset" id="output-preset">

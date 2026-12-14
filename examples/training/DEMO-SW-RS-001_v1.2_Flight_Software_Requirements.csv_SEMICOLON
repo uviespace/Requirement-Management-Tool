@@ -1,0 +1,15 @@
+Cat;N;Type;Ver;ShortText;Text;Comment;CloseOut;Test;CodeTrace;TopLevelReq;ReferenceId
+ACQ;01;F;1;Readout timer;The software shall raise the readout command from the 1 Hz timer interrupt.;;;UT-ACQ-01;acq_timer.c;R-ICU-0010;R-ASW-0010
+ACQ;02;F;1;Exposure handler;The software shall range-check the exposure time of every exposure command.;;;UT-ACQ-02;acq_cmd.c;R-ICU-0020;R-ASW-0020, R-ICU-0020
+CEN;01;F;1;Centre of gravity;The software shall compute the weighted centre of gravity of the guiding window.;;;UT-CEN-01;cen_cog.c;R-ICU-0030;R-ASW-0030
+CEN;02;F;1;Centroid output;The software shall write the centroid to the 1553 subaddress 5.;;;IT-CEN-02;cen_out.c;R-ICU-0040;R-ASW-0040
+HK;01;F;1;Housekeeping sampling;The software shall sample the 24 housekeeping channels from the 1 Hz task.;;;UT-HK-01;hk_sample.c;R-ICU-0050;R-ASW-0050
+HK;02;F;1;Housekeeping report;The software shall build PUS service 3 packets from the latest samples.;;;UT-HK-02;hk_report.c;R-ICU-0050;R-ASW-0060
+EVT;01;F;1;Limit monitoring;The software shall compare each housekeeping sample with its limits.;;;UT-EVT-01;evt_limits.c;R-ICU-0060;R-ASW-0070
+TIM;01;F;2;Time update;The software shall set on-board time from the spacecraft time message.;;;IT-TIM-01;tim_sync.c;R-ICU-0070;R-ASW-0080, R-ASW-0090
+MON;01;F;1;Watchdog kick;The software shall service the watchdog from the lowest-priority task.;;;UT-MON-01;mon_wd.c;R-ICU-0090;R-ASW-0100
+MON;02;F;1;Safe mode entry;The software shall stop all science tasks before it enters safe mode.;;;IT-MON-02;mon_safe.c;R-ICU-0090;R-ASW-0110
+DET;01;F;1;Annealing heater;The software shall regulate the annealing heater to 300 K within 2 K.;;;UT-DET-01;det_anneal.c;R-INS-0090;R-INS-0090
+MEM;01;F;1;Scrub task;The software shall read and rewrite 64 KiB of working memory per second.;;;UT-MEM-01;mem_scrub.c;R-ICU-0100;R-ASW-0120
+BOOT;02;F;1;Memory test;The software shall run a march test over the working memory before it starts the application.;;;UT-BOOT-02;boot_ram.c;;R-ASW-0130
+BOOT;01;F;1;Image checksum;The software shall verify the checksum of its image before it starts.;Derived by the software team.;;UT-BOOT-01;boot_crc.c;;Created

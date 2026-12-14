@@ -9,6 +9,7 @@ uses. The PDF reader is the core's (processors/pdf_extract.py).
 """
 import json
 import re
+from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -106,6 +107,7 @@ async def import_inspect(
     stored_path: str = Form(""),
     sheet_name: str = Form(""),
     meta: dict = Depends(_meta_form),
+    batch: str = Form(""),
 ):
     project = get_project_or_404(db, project_slug)
     try:
@@ -122,26 +124,35 @@ async def import_inspect(
             return redirect(f"/projects/{project.slug}/import", err="Please choose a file")
 
         if importer.detect_kind(path) == "pdf":
-            pdf_extract = rm().pdf_extract
-            _width_pt, height_pt = pdf_extract.page_size(path)
-            return templates.TemplateResponse(
-                request=request,
-                name="pdf_setup.html",
-                context={
-                    "project": project,
-                    "stored_path": str(path),
-                    "original_filename": original_filename,
-                    "page_count": pdf_extract.page_count(path),
-                    "page_height_pt": height_pt,
-                    "meta": meta,
-                    "default_fields_json": json.dumps(pdf_extract.DEFAULT_KEYWORD_FIELDS),
-                },
-            )
-
+            return _pdf_setup_page(request, project, path, original_filename, meta, batch)
         inspection = importer.inspect_file(path, sheet_name=sheet_name or None)
     except ValueError as exc:
         return redirect(f"/projects/{project.slug}/import", err=str(exc))
 
+    return _mapping_page(request, project, inspection, original_filename, meta, batch,
+                         _saved_mapping(db, project, meta, inspection))
+
+
+def _pdf_setup_page(request, project, path, original_filename, meta, batch):
+    pdf_extract = rm().pdf_extract
+    _width_pt, height_pt = pdf_extract.page_size(path)
+    return templates.TemplateResponse(
+        request=request,
+        name="pdf_setup.html",
+        context={
+            "project": project,
+            "stored_path": str(path),
+            "original_filename": original_filename,
+            "page_count": pdf_extract.page_count(path),
+            "page_height_pt": height_pt,
+            "meta": meta,
+            "batch": batch,
+            "default_fields_json": json.dumps(pdf_extract.DEFAULT_KEYWORD_FIELDS),
+        },
+    )
+
+
+def _mapping_page(request, project, inspection, original_filename, meta, batch, saved_mapping):
     return templates.TemplateResponse(
         request=request,
         name="import_mapping.html",
@@ -150,7 +161,8 @@ async def import_inspect(
             "inspection": inspection,
             "original_filename": original_filename,
             "meta": meta,
-            "saved_mapping": _saved_mapping(db, project, meta, inspection),
+            "batch": batch,
+            "saved_mapping": saved_mapping,
         },
     )
 
@@ -224,6 +236,7 @@ def import_pdf_confirm(
     original_filename: str = Form(""),
     pdf_form: dict = Depends(_pdf_form),
     meta: dict = Depends(_meta_form),
+    batch: str = Form(""),
 ):
     project = get_project_or_404(db, project_slug)
     try:
@@ -234,17 +247,9 @@ def import_pdf_confirm(
     except ValueError as exc:
         return redirect(f"/projects/{project.slug}/import", err=str(exc))
 
-    return templates.TemplateResponse(
-        request=request,
-        name="import_mapping.html",
-        context={
-            "project": project,
-            "inspection": inspection,
-            "original_filename": original_filename,
-            "meta": {**meta, "pdf_settings": json.dumps(settings_dict)},
-            "saved_mapping": _saved_mapping(db, project, meta, inspection),
-        },
-    )
+    return _mapping_page(request, project, inspection, original_filename,
+                         {**meta, "pdf_settings": json.dumps(settings_dict)}, batch,
+                         _saved_mapping(db, project, meta, inspection))
 
 
 class _RoomyRequest(Request):
@@ -298,26 +303,28 @@ def import_run(
     reviewed: str = Form(""),
     offered: list[str] = Form([]),  # every plain change the review page listed
     take: list[str] = Form([]),  # those still ticked
+    batch: str = Form(""),  # JSON {"queue", "done"} while a bulk import runs (_run_batch)
     form=Depends(_posted),
 ):
     """Phase 1 plans the import and, for an update, shows the review page;
     nothing is written. Phase 2 (``reviewed``) plans again and applies it with
     the posted decisions, or shows the review again if one is missing."""
     project = get_project_or_404(db, project_slug)
+
+    def fail(err):
+        return _bail(request, db, project, batch, label or original_filename, err)
+
     try:
         path = importer.validate_stored_path(stored_path)
     except ValueError as exc:
-        return redirect(f"/projects/{project.slug}/import", err=str(exc))
+        return fail(str(exc))
 
     # Resolve target document
     new = doc_mode == "new"
     if new:
         label = label.strip() or Path(original_filename or path.name).stem
         if db.query(Document).filter_by(project_id=project.id, label=label).first():
-            return redirect(
-                f"/projects/{project.slug}/import",
-                err=f"Document '{label}' already exists — pick it under 'update existing' instead",
-            )
+            return fail(f"Document '{label}' already exists — pick it under 'update existing' instead")
         # added to the session only when the import is applied
         document = Document(
             project_id=project.id,
@@ -331,7 +338,7 @@ def import_run(
     else:
         document = project_row(db, Document, doc_mode, project)
         if document is None:
-            return redirect(f"/projects/{project.slug}/import", err="Unknown document selected")
+            return fail("Unknown document selected")
 
     column_mappings = {
         src: (target or "skip") for src, target in zip(src_cols, target_cols)
@@ -342,6 +349,7 @@ def import_run(
     # matching, is marked deleted, and its links and annotations are orphaned.
     # The form states the count and asks for an acknowledgement; enforcing it
     # here rather than in a dialog means a stale or scripted post can't skip it.
+    identity_changed = False
     if orig_id_source or orig_id_template:
         new_id_source = next(
             (src for src, tgt in zip(src_cols, target_cols) if tgt == "RequirementID"), ""
@@ -367,6 +375,7 @@ def import_run(
             id_template=id_template.strip() or None,
             original_filename=original_filename,
             pdf_settings=pdf_settings or None,
+            replacing_ids=identity_changed,
         )
         decisions = {(c.req_key, c.field): form.get(c.decision_name) for c in plan.conflicts}
         unticked = set(offered) - set(take)
@@ -384,7 +393,7 @@ def import_run(
                 ("hierarchy_level", "" if hierarchy_level is None else hierarchy_level),
                 ("source_kind", source_kind), ("id_template", id_template),
                 ("orig_id_source", orig_id_source), ("orig_id_template", orig_id_template),
-                ("id_change_ack", id_change_ack), ("pdf_settings", pdf_settings),
+                ("id_change_ack", id_change_ack), ("pdf_settings", pdf_settings), ("batch", batch),
                 *[("src_cols", src) for src in src_cols], *[("target_cols", tgt) for tgt in target_cols],
             ]
             return templates.TemplateResponse(
@@ -399,6 +408,7 @@ def import_run(
                     "cancel": f"/projects/{project.slug}/documents/{document.id}/settings"
                     if orig_id_source or orig_id_template else f"/projects/{project.slug}/import",
                     "undecided": {c.decision_name for c in undecided},
+                    "batch": batch,
                 },
             )
         if not new and revision.strip():
@@ -406,15 +416,18 @@ def import_run(
         summary = importer.apply_plan(db, project, plan, decisions, unticked)
     except InteractiveInputRequired:
         db.rollback()  # never the library's terminal prompt: it means nothing here
-        return redirect(
-            f"/projects/{project.slug}/import",
-            err="The import needs a choice the mapping screen did not provide — check the sheet "
-            "and the column mapping. Nothing was changed.",
+        return fail(
+            "The import needs a choice the mapping screen did not provide — check the sheet "
+            "and the column mapping. Nothing was changed."
         )
     except Exception as exc:  # surface RM parsing errors to the user
         db.rollback()
-        return redirect(f"/projects/{project.slug}/import", err=f"Import failed: {exc}")
+        return fail(f"Import failed: {exc}")
 
+    if batch:
+        state = json.loads(batch)
+        state["done"].append({"label": document.label, "id": document.id, "summary": asdict(summary)})
+        return _run_batch(request, db, project, state)
     return templates.TemplateResponse(
         request=request,
         name="import_summary.html",
@@ -425,6 +438,154 @@ def import_run(
 router.add_api_route(
     "/projects/{project_slug}/import/run", import_run, methods=["POST"], route_class_override=_ReviewRoute
 )
+
+
+# ---- Bulk import: choose the files once, confirm one list, then each file runs
+# in turn. A file stops the queue only where it needs the user (a PDF's setup,
+# a column without a target, a review); the queue rides along those pages in a
+# hidden "batch" field and resumes when the file is applied or skipped.
+
+_REVISION = re.compile(r"[ _-](?:i|iss\.?\s?|issue\s?|rev\.?\s?|v)(\d+(?:\.\d+)*[a-z]?)(?=[ _.-]|$)", re.I)
+_DOC_CODE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){2,}")
+
+
+def guess_target(filename: str, documents: list) -> dict:
+    """The list row for a file: an issue tag in the name ("_i4.2", "Iss 8.0",
+    "v1.1") is its revision, a leading document code ("DEMO-INST-RS-001")
+    its label. A document with that code or label is updated, else one is made."""
+    stem = filename.removesuffix(".csv_SEMICOLON") if filename.endswith(".csv_SEMICOLON") else Path(filename).stem
+    found = _REVISION.search(stem)
+    revision = found.group(1) if found else ""
+    code = (_DOC_CODE.match(stem) or [""])[0]
+    label = code or (stem[: found.start()] + stem[found.end():] if found else stem).strip(" _-")
+    existing = next((d for d in documents if (code and d.doc_code == code) or d.label == label), None)
+    if existing:
+        return {"doc_mode": str(existing.id), "label": existing.label, "doc_code": existing.doc_code,
+                "hierarchy_level": "" if existing.hierarchy_level is None else str(existing.hierarchy_level),
+                "revision": revision, "source_kind": existing.source_kind, "id_template": existing.id_template}
+    return {"doc_mode": "new", "label": label, "doc_code": code, "hierarchy_level": "",
+            "revision": revision, "source_kind": "third_party", "id_template": ""}
+
+
+@router.post("/projects/{project_slug}/import/batch")
+async def import_batch(
+    project_slug: str, request: Request, db: Session = Depends(get_db), files: list[UploadFile] = File([])
+):
+    project = get_project_or_404(db, project_slug)
+    documents = ordered_documents(project)
+    rows = []
+    for upload in files:
+        content = await upload.read()
+        if not upload.filename or not content:
+            continue
+        name = Path(upload.filename).name
+        path = importer.save_upload(project, name, content)
+        rows.append({"stored_path": str(path), "original_filename": name, **guess_target(name, documents)})
+    if not rows:
+        return redirect(f"/projects/{project.slug}/import", err="Please choose one or more files")
+    return templates.TemplateResponse(
+        request=request, name="import_batch.html",
+        context={"project": project, "documents": documents, "rows": rows},
+    )
+
+
+@router.post("/projects/{project_slug}/import/batch/run")
+def import_batch_run(
+    project_slug: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    stored_path: list[str] = Form([]),
+    original_filename: list[str] = Form([]),
+    doc_mode: list[str] = Form([]),
+    label: list[str] = Form([]),
+    hierarchy_level: list[str] = Form([]),
+    revision: list[str] = Form([]),
+):
+    project = get_project_or_404(db, project_slug)
+    queue = []
+    for path, name, mode, lab, level, rev in zip(
+        stored_path, original_filename, doc_mode, label, hierarchy_level, revision
+    ):
+        if mode == "skip":
+            continue
+        existing = project_row(db, Document, mode, project) if mode != "new" else None
+        queue.append({
+            "stored_path": path, "original_filename": name, "doc_mode": mode,
+            "label": existing.label if existing else lab.strip(),
+            "revision": rev.strip(),
+            "hierarchy_level": level.strip() if existing is None  # an update keeps its document's level
+            else "" if existing.hierarchy_level is None else str(existing.hierarchy_level),
+            "doc_code": existing.doc_code if existing else (_DOC_CODE.match(name) or [""])[0],
+            "source_kind": existing.source_kind if existing else "third_party",
+            "id_template": existing.id_template if existing else "",
+        })
+    # the top of the hierarchy first, files without a level last; an issue after the one before it
+    queue.sort(key=lambda i: (int(i["hierarchy_level"]) if i["hierarchy_level"].isdigit() else 99,
+                              i["original_filename"]))
+    return _run_batch(request, db, project, {"queue": queue, "done": []})
+
+
+def _batch_skip(project_slug: str, request: Request, db: Session = Depends(get_db),
+                batch: str = Form(...), label: str = Form(""), original_filename: str = Form("")):
+    project = get_project_or_404(db, project_slug)
+    return _bail(request, db, project, batch, label or original_filename, "skipped, not imported")
+
+
+router.add_api_route(
+    "/projects/{project_slug}/import/batch/skip", _batch_skip, methods=["POST"], route_class_override=_ReviewRoute
+)
+
+
+def _bail(request, db, project, batch, label, err):
+    """A file that cannot be imported: alone, back to the import page with the
+    message; in a bulk import, noted for the summary and the next file runs."""
+    if not batch:
+        return redirect(f"/projects/{project.slug}/import", err=err)
+    state = json.loads(batch)
+    state["done"].append({"label": label, "error": err})
+    return _run_batch(request, db, project, state)
+
+
+def _run_batch(request, db, project, state: dict):
+    # one request imports several files: what the last one wrote (a new
+    # document in project.documents) must be read again, not from the session
+    db.expire_all()
+    if not state["queue"]:
+        return templates.TemplateResponse(
+            request=request, name="import_batch_done.html", context={"project": project, "done": state["done"]}
+        )
+    item = state["queue"].pop(0)
+    batch = json.dumps(state)
+    if item["doc_mode"] == "new":  # an earlier file of the list made it: this one is its next issue
+        made = db.query(Document).filter_by(project_id=project.id, label=item["label"]).first()
+        if made:
+            item = {**item, "doc_mode": str(made.id), "id_template": made.id_template}
+    meta = {"doc_mode": item["doc_mode"], "label": item["label"], "title": "", "doc_code": item["doc_code"],
+            "revision": item["revision"], "hierarchy_level": item["hierarchy_level"],
+            "source_kind": item["source_kind"], "id_template": item["id_template"]}
+    name = item["original_filename"]
+    try:
+        path = importer.validate_stored_path(item["stored_path"])
+        if importer.detect_kind(path) == "pdf":
+            return _pdf_setup_page(request, project, path, name, meta, batch)
+        inspection = importer.inspect_file(path)
+    except ValueError as exc:
+        return _bail(request, db, project, batch, item["label"] or name, str(exc))
+
+    saved = _saved_mapping(db, project, meta, inspection)
+    chosen = {c: saved[c] for c in inspection.unmapped if saved.get(c)}
+    has_id = "RequirementID" in [*inspection.auto_mapping.values(), *chosen.values()] or meta["id_template"]
+    if len(chosen) < len(inspection.unmapped) or not has_id:
+        return _mapping_page(request, project, inspection, name, meta, batch, saved)
+    return import_run(
+        project.slug, request, db, stored_path=str(path), original_filename=name,
+        sheet_name=inspection.sheet_name or "", doc_mode=meta["doc_mode"], label=meta["label"], title="",
+        doc_code=meta["doc_code"], revision=meta["revision"],
+        hierarchy_level=int(meta["hierarchy_level"]) if meta["hierarchy_level"].isdigit() else None,
+        source_kind=meta["source_kind"], id_template=meta["id_template"],
+        src_cols=list(chosen), target_cols=list(chosen.values()), orig_id_source="", orig_id_template="",
+        id_change_ack="", pdf_settings="", reviewed="", offered=[], take=[], batch=batch, form={},
+    )
 
 
 @router.get("/projects/{project_slug}/documents/{document_id}/settings")
@@ -609,7 +770,7 @@ def document_settings_save(
     except ValueError as exc:
         db.rollback()
         return redirect(f"/projects/{project.slug}/documents/{document.id}/settings", err=str(exc))
-    if relevelled:  # every link's same_level flag is judged by the levels
+    if relevelled:  # which references reach a deeper level is judged by the levels
         db.flush()
         importer.rebuild_links(db, project)
     db.commit()

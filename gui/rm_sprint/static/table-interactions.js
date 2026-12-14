@@ -329,6 +329,15 @@
 
   function initInlineEditing(table) {
     table.addEventListener("click", function (e) {
+      // a traced value (↑ or ↓): copy it into the row's field; like any edit, Save stores it
+      var take = e.target.closest(".take-up");
+      if (take) {
+        var input = take.closest("tr").querySelector("input[name='" + take.dataset.field + "']");
+        input.value = take.dataset.value;
+        input.dispatchEvent(new Event("input", { bubbles: true })); // the N → "-" echo below
+        input.focus();
+        return;
+      }
       var editable = e.target.closest(".cell-editable");
       if (editable && !e.target.closest("textarea")) {
         openEditor(editable);

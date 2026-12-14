@@ -2,19 +2,20 @@
 
 Two separate things live here because every output needs both, in this order:
 
-1. **Rollup** — what a requirement's Applicability/Compliance come to once the
-   requirements implementing it are taken into account. The rule is the one the
-   existing quality report is built with (``fold_compliance``), taken over a
-   requirement's implementers — its live
-   descendants in the most derived document level, the software on a real project
+1. **Rollup** — a *suggestion* for a requirement's Applicability/Compliance
+   once the requirements implementing it are taken into account: the tables show
+   it as the grey ↑ value, and nothing writes it — the user types the value they
+   accept. Taken over a requirement's implementers — its live descendants in the
+   most derived document level, the software on a real project
    (tracing.compute_traced_values):
 
-       all C                 -> C
-       C mixed with PC / NC  -> PC     (mixed evidence is partial, not worst-case)
-       no C, some NC         -> NC
-       no C, only PC         -> PC
-       only not-applicable   -> -
-       anything unassessed   -> TBD    (a blank is nobody's judgement, never NC)
+       all C                            -> C
+       only NC                          -> NC
+       no C, NC with PC or unassessed   -> NC?    (most likely NC: review it)
+       C mixed with PC / NC             -> PC     (mixed evidence is partial, not worst-case)
+       no C, only PC                    -> PC
+       only not-applicable              -> -
+       anything else unassessed         -> TBD    (a blank is nobody's judgement, never NC)
 
    Applicability: applies if any implementer applies; does not apply if every one says
    so; otherwise TBD. A requirement that does not apply has Compliance "-".
@@ -22,9 +23,6 @@ Two separate things live here because every output needs both, in this order:
 2. **Output vocabulary** — the tokens an export writes. Stored values are left as
    the sources wrote them (A or Y, N, NA or -); a project picks Y/N or A/NA for
    its outputs and may override any single token on top of that.
-
-Rolled values use RM_SPRINT's own tokens (Y / N / TBD, C / PC / NC / - / TBD),
-so they pass through the same replacement table as stored ones.
 """
 import json
 from dataclasses import dataclass, field
@@ -33,6 +31,9 @@ from .importer import clean_short_value
 from .rules import NOT_APPLICABLE_COMPLIANCE
 
 UNASSESSED = "TBD"
+# No implementer complies and one does not: most likely NC, but the others
+# (PC, or not assessed yet) leave room, so the suggestion asks for a review.
+REVIEW_NC = "NC?"
 APPLIES, DOES_NOT_APPLY = "Y", "N"
 
 _APPLIES_TOKENS = {"Y", "A", "YES"}
@@ -65,9 +66,11 @@ def fold_applicability(values) -> str:
 
 
 def fold_compliance(values) -> str:
-    """The report's fold. Anything outside C/PC/NC/not-applicable — blank,
-    "TBD", a project's own "Y" — is unassessed: it states no judgement this
-    rule can combine, and reading it as NC would invent one."""
+    """Anything outside C/PC/NC/not-applicable — blank, "TBD", a project's own
+    "Y" — is unassessed: it states no judgement this rule can combine, and
+    reading it as NC would invent one. An NC without any C is the exception:
+    whatever the unassessed ones turn out to be, the result cannot be C, so it
+    is suggested as REVIEW_NC rather than hidden behind TBD."""
     seen = set()
     for value in values:
         token = _token(value)
@@ -77,17 +80,17 @@ def fold_compliance(values) -> str:
             seen.add(token)
         else:
             seen.add(UNASSESSED)
-    if not seen or seen == {NOT_APPLICABLE_COMPLIANCE}:
+    seen.discard(NOT_APPLICABLE_COMPLIANCE)
+    if not seen:
         return NOT_APPLICABLE_COMPLIANCE
+    if seen == {"NC"}:
+        return "NC"
+    if "NC" in seen and "C" not in seen:
+        return REVIEW_NC
     if UNASSESSED in seen:
         return UNASSESSED
-    seen.discard(NOT_APPLICABLE_COMPLIANCE)
     if seen == {"C"}:
         return "C"
-    if "C" in seen:
-        return "PC"
-    if "NC" in seen:
-        return "NC"
     return "PC"
 
 
@@ -176,38 +179,22 @@ def format_replacements(table: dict) -> str:
     return "\n".join(f"{value} = {replacement}" for value, replacement in (table or {}).items())
 
 
-def rolled_values(requirement, traced) -> tuple[str, str]:
-    """What a rollup output prints for this requirement: the rolled-up pair when
-    something implements it, its own values when nothing does."""
-    if traced is not None and traced.up_count:
-        return traced.up_applicability, traced.up_compliance
-    return requirement.applicability or "", requirement.compliance or ""
-
-
 @dataclass
 class OutputValues:
-    """Applicability/Compliance as one project's exports should write them."""
+    """Applicability/Compliance as one project's exports should write them: the
+    entered values in its vocabulary. A rolled-up value is a suggestion and is
+    never exported in place of what the user entered."""
 
     vocabulary: OutputVocabulary
-    rollup: bool = False
-    traced: dict = field(default_factory=dict)  # requirement id -> TracedValues, rollup only
 
     @classmethod
     def for_project(cls, db, project) -> "OutputValues":
-        from .tracing import compute_traced_values
-
-        vocabulary = OutputVocabulary.from_json(project.output_vocabulary)
-        traced = compute_traced_values(db, project) if project.output_rollup else {}
-        return cls(vocabulary=vocabulary, rollup=bool(project.output_rollup), traced=traced)
+        return cls(vocabulary=OutputVocabulary.from_json(project.output_vocabulary))
 
     def pair(self, requirement) -> tuple[str, str]:
-        if self.rollup:
-            applicability, compliance = rolled_values(requirement, self.traced.get(requirement.id))
-        else:
-            applicability, compliance = requirement.applicability or "", requirement.compliance or ""
         return (
-            self.vocabulary.apply("applicability", applicability),
-            self.vocabulary.apply("compliance", compliance),
+            self.vocabulary.apply("applicability", requirement.applicability or ""),
+            self.vocabulary.apply("compliance", requirement.compliance or ""),
         )
 
 

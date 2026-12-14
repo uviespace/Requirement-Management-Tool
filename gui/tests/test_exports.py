@@ -125,14 +125,14 @@ def test_folded_and_excluded_rows_are_accounted_for(db, chain):
 
 
 @pytest.mark.rm
-def test_csv_export_writes_the_projects_output_values(db, chain):
-    """Rollup on, A/NA vocabulary: top-1 has nothing of its own and prints what
-    implements it; the leaf has no implementers and prints its own values."""
+def test_csv_export_writes_the_entered_values_never_the_rollup(db, chain):
+    """A/NA vocabulary: top-1 has nothing of its own and exports nothing — its
+    rolled-up value is a suggestion, not an answer; the leaf exports its own."""
     from rm_sprint.services.render_profiles import RFC4180 as profile
     from rm_sprint.services.vocabulary import OutputValues, OutputVocabulary
 
     project = chain["project"]
-    project.output_rollup = True
+    project.output_rollup = True  # a database that still holds the old setting
     project.output_vocabulary = OutputVocabulary(preset="ana").to_json()
     chain["leaf"].applicability, chain["leaf"].compliance = "N", "-"
     db.commit()
@@ -141,7 +141,7 @@ def test_csv_export_writes_the_projects_output_values(db, chain):
     rows = profile.read_rows(export_csv([chain["top"], chain["leaf"]], profile, output).decode())
     header, top, leaf = rows
     appl, comp = header.index("Applicability"), header.index("Compliance")
-    assert (top[appl], top[comp]) == ("NA", "NA")
+    assert (top[appl], top[comp]) == ("", "")
     assert (leaf[appl], leaf[comp]) == ("NA", "NA")
 
 
@@ -149,13 +149,12 @@ def test_output_settings_are_saved_from_the_form(client, db, chain):
     project = chain["project"]
     response = client.post(
         f"/projects/{project.slug}/output-settings",
-        data={"rollup": "1", "preset": "yn", "compliance": "= TBD\nY = C"},
+        data={"preset": "yn", "compliance": "= TBD\nY = C"},
         follow_redirects=False,
     )
     assert response.status_code == 303
     assert "/export?msg=" in response.headers["location"]
     db.refresh(project)
-    assert project.output_rollup is True
     from rm_sprint.services.vocabulary import OutputVocabulary
 
     vocabulary = OutputVocabulary.from_json(project.output_vocabulary)
@@ -246,10 +245,13 @@ def world(db, make_requirement):
     """A project in which every table has rows:
 
         mission  M-1 (names CUST-1: external by definition)
-        sys      S-1, S-2 (also names UNKNOWN-7), S-3 deleted, S-4 (was O-1)
+        sys      S-1, S-2 (also names UNKNOWN-7), S-3 deleted, S-4 (was O-1; names W-2,
+                 a deeper level)
         old      O-1, superseded by sys
         sw       W-1 (applicability "Y\\n"), W-2 (prose as ParentID), W-3 (names its
                  sibling W-1), W-4 (parent S-3 deleted), W-5 (parent O-1), W-6 deleted
+
+    S-4 and W-2 have no parent; sw, the deepest level, has no flowdown to resolve.
     """
     project = Project(code="X", name="Exports")
     db.add(project)
@@ -268,7 +270,7 @@ def world(db, make_requirement):
         definition="System one; with ; semicolons.")
     req("sys", "S-2", "M-1 UNKNOWN-7", applicability="Y", compliance="PC", definition='Quote " and\nnewline')
     req("sys", "S-3", "M-1", status="deleted", definition="Withdrawn.")
-    req("sys", "S-4", updates_made="was O-1", definition="Replaces the old one.")
+    req("sys", "S-4", "W-2", updates_made="was O-1", definition="Replaces the old one.")
     req("old", "O-1", definition="Replaced thing.")
     req("sw", "W-1", "S-1", applicability="Y\n", compliance="NC", definition="Software one.")
     req("sw", "W-2", "see section three", applicability="Y", definition="Prose in the ParentID cell.")
@@ -302,8 +304,9 @@ def _expected_rows(world):
         "resolve-top-parents": ("/resolve", "", lambda c: len(c["parents"].top_refs)),
         "resolve-unparsed": ("/resolve", "", lambda c: len(c["parents"].unparsed)),
         "resolve-special-values": ("/resolve", "", lambda c: len(c["special_values"])),
-        "resolve-same-level": ("/resolve", "", lambda c: len(c["same_level"])),
+        "resolve-deeper": ("/resolve", "", lambda c: len(c["deeper"])),
         "resolve-lost": ("/resolve", "", lambda c: len(c["lost"])),
+        "resolve-parentless": ("/resolve", "", lambda c: len(c["parentless"])),
         "resolve-flowdown": ("/resolve", "", lambda c: sum(
             len(g.unreviewed) + len(g.implement) + len(g.not_applicable) for g in c["groups"])),
         "superseded": ("/superseded", "", lambda c: len(c["view"].rows)),
@@ -483,14 +486,14 @@ def test_a_legacy_decision_or_resolution_value_downloads_as_written(client, db, 
     from rm_sprint.models import ParentKeyDecision
 
     db.add(ParentKeyDecision(project_id=world["project"].id, parent_key="UNKNOWN-7", decision="legacy"))
-    db.query(Requirement).filter_by(project_id=world["project"].id, req_key="W-2").one().resolution = "retired"
+    db.query(Requirement).filter_by(project_id=world["project"].id, req_key="S-2").one().resolution = "retired"
     db.commit()
     parents = _as_dicts(_read(_download(client, world, "resolve-parents"), "csv"))
     assert [r["Status"] for r in parents if r["Parent key"] == "UNKNOWN-7"] == ["legacy"]
     flowdown = _as_dicts(_read(_download(client, world, "resolve-flowdown"), "csv"))
-    assert [r["Status"] for r in flowdown if r["ID"] == "W-2"] == ["retired"]
-    w2 = db.query(Requirement).filter_by(project_id=world["project"].id, req_key="W-2").one()
-    response = client.post(f"{world['base']}/requirements/{w2.id}/resolution", data={"resolution": "implement"},
+    assert [r["Status"] for r in flowdown if r["ID"] == "S-2"] == ["retired"]
+    s2 = db.query(Requirement).filter_by(project_id=world["project"].id, req_key="S-2").one()
+    response = client.post(f"{world['base']}/requirements/{s2.id}/resolution", data={"resolution": "implement"},
                            follow_redirects=False)  # changing a legacy value records it as it was
     assert response.status_code == 303 and "err=" not in response.headers["location"]
 
