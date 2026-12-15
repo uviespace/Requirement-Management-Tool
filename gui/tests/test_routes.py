@@ -15,8 +15,8 @@ import re
 
 import pytest
 
-from rm_sprint.models import ChangeRecord, Document, RequirementLink
-from rm_sprint.services.requirements_table import TABLE_COLUMNS
+from rm_gui.models import ChangeRecord, Document, RequirementLink
+from rm_gui.services.requirements_table import TABLE_COLUMNS
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -365,7 +365,7 @@ def _stored_upload(project):
     path-traversal defence — so a re-map test needs a genuinely stored file to
     reach the behaviour it is about.
     """
-    from rm_sprint.services import importer
+    from rm_gui.services import importer
 
     return importer.save_upload(
         project, "mini.csv", (FIXTURES / "mini.csv").read_bytes()

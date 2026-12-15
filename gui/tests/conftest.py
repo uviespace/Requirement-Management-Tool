@@ -1,30 +1,30 @@
 """Shared test setup.
 
 The first thing this file does is repoint the application at a throwaway data
-directory, and it does so *before* importing anything from rm_sprint. That
-ordering is not stylistic: rm_sprint.config builds its Settings at import time
-and rm_sprint.database opens the engine from those settings at import time, so
-by the time any rm_sprint module has been imported the database choice is
+directory, and it does so *before* importing anything from rm_gui. That
+ordering is not stylistic: rm_gui.config builds its Settings at import time
+and rm_gui.database opens the engine from those settings at import time, so
+by the time any rm_gui module has been imported the database choice is
 already made and cannot be taken back. Setting the environment here — conftest
 is imported before test modules — is what guarantees a test can never write to
-data/rm_sprint.sqlite3.
+data/rm.sqlite3.
 """
 import os
 import shutil
 import tempfile
 from pathlib import Path
 
-_TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="rm-sprint-tests-"))
-os.environ["RM_SPRINT_DATA_DIR"] = str(_TEST_DATA_DIR)
-os.environ["RM_SPRINT_DB_URL"] = f"sqlite:///{_TEST_DATA_DIR / 'test.sqlite3'}"
+_TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="rm-gui-tests-"))
+os.environ["RM_GUI_DATA_DIR"] = str(_TEST_DATA_DIR)
+os.environ["RM_GUI_DB_URL"] = f"sqlite:///{_TEST_DATA_DIR / 'test.sqlite3'}"
 
 # Only now is it safe to import the application.
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from rm_sprint.database import Base, SessionLocal, engine, get_db  # noqa: E402
-from rm_sprint.main import app  # noqa: E402
-from rm_sprint.models import (  # noqa: E402
+from rm_gui.database import Base, SessionLocal, engine, get_db  # noqa: E402
+from rm_gui.main import app  # noqa: E402
+from rm_gui.models import (  # noqa: E402
     Document,
     Project,
     Requirement,
@@ -42,13 +42,13 @@ def pytest_sessionfinish(session, exitstatus):
 def guard_production_database():
     """Fail the whole run rather than let it touch the real database.
 
-    Cheap insurance against someone importing rm_sprint from a root-level
+    Cheap insurance against someone importing rm_gui from a root-level
     conftest later, which would silently restore the production settings and
     point every test at live project data.
     """
     url = str(engine.url)
     assert str(_TEST_DATA_DIR) in url, f"tests are pointed at {url}"
-    assert "data/rm_sprint.sqlite3" not in url
+    assert "data/rm.sqlite3" not in url
 
 
 @pytest.fixture
@@ -186,7 +186,7 @@ def review_form():
     import html
     import re
 
-    from rm_sprint.services.importer import decision_name
+    from rm_gui.services.importer import decision_name
 
     def submit(page, decisions=(), untick=()):
         data = {}

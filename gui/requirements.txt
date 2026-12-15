@@ -1,4 +1,4 @@
-# RM_SPRINT - Requirements Management web app
+# RM GUI - Requirements Management web app
 # Web stack
 fastapi>=0.110,<1.0       # with starlette, which it installs
 uvicorn[standard]>=0.29   # run.py
@@ -6,7 +6,7 @@ jinja2>=3.1               # fastapi.templating needs it
 python-multipart>=0.0.9   # fastapi needs it to read forms and uploads
 SQLAlchemy>=2.0,<3.0
 
-# RM engine dependencies (the RM repo is used as a library, see rm_sprint/rm_bridge.py)
+# RM engine dependencies (the RM repo is used as a library, see rm_gui/rm_bridge.py)
 pandas>=2.2.0,<3.0.0
 openpyxl>=3.1.0,<4.0.0    # also imported directly: glossary and table downloads
 PyMuPDF>=1.24.3,<2.0.0    # imported as pymupdf, which 1.24.3 introduced

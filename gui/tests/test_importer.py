@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from rm_sprint.models import ChangeRecord, Document, Project
-from rm_sprint.services import importer
+from rm_gui.models import ChangeRecord, Document, Project
+from rm_gui.services import importer
 
 pytestmark = pytest.mark.rm
 
@@ -39,7 +39,7 @@ def imported(db):
 
 
 def _by_key(db, project):
-    from rm_sprint.models import Requirement
+    from rm_gui.models import Requirement
 
     return {
         r.req_key: r
@@ -75,7 +75,7 @@ def test_subsystem_lists_are_flattened_not_lost(db, imported):
 def test_a_line_break_in_compliance_is_kept_and_listed(db, imported):
     """M-004's Compliance is wrapped across two lines in the source. It is kept
     as written (no silent rewrite at import) and Resolve lists it (4b ruling)."""
-    from rm_sprint.services.tracing import special_char_values
+    from rm_gui.services.tracing import special_char_values
 
     assert _by_key(db, imported["project"])["M-004"].compliance == "C\nC"
     assert [(v.column, v.raw) for v in special_char_values(db, imported["project"])] == [
@@ -131,7 +131,7 @@ def test_a_re_import_asks_before_it_overwrites_a_manual_edit(db, imported):
     """Losing a hand-typed value to a re-import is acceptable when the user
     chose it; losing it silently is not. Provenance comes from the change log —
     the most recent change to a field decides whether it counts as manual."""
-    from rm_sprint.services.changes import record_change
+    from rm_gui.services.changes import record_change
 
     req = _by_key(db, imported["project"])["M-002"]
     record_change(db, req, "Title", req.title, "Edited by hand", source="manual")
@@ -152,7 +152,7 @@ def test_a_re_import_asks_before_it_overwrites_a_manual_edit(db, imported):
 def test_a_row_that_vanishes_is_marked_not_dropped(db, imported):
     """Requirements are never deleted by an import: history and existing links
     would go with them. They are marked, and reappear if the row comes back."""
-    from rm_sprint.models import Requirement
+    from rm_gui.models import Requirement
 
     extra = Requirement(
         project_id=imported["project"].id,
@@ -274,7 +274,7 @@ def test_rows_the_source_marks_deleted_are_kept_but_deleted(db, imported_sw):
 def test_deleted_requirements_keep_their_trace_links(db, imported_sw):
     """Both directions: the deleted row still names its parent, and its child
     still resolves to it instead of becoming an unresolved external reference."""
-    from rm_sprint.models import RequirementLink
+    from rm_gui.models import RequirementLink
 
     rows = _by_key(db, imported_sw["project"])
     edges = {

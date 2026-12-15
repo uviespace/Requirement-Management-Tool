@@ -18,12 +18,6 @@ INTERNAL_DOCS*
 # GitHub Workflows
 .github
 
-# Processors
-/processors/*
-!processors/__init__.py
-!processors/excel_processor.py
-!processors/pdf_extract.py
-
 # Data Directories
 /archive/
 requirement_documents/*
@@ -33,18 +27,13 @@ data/
 # generated output
 output/*
 examples/output/
-UI/output/
 # configs reference private documents; only the invented example ships
 *.cfg
 !examples/demo.cfg
 !examples/uvie/uvie.cfg
 # private notes / scratch
 RM_Notes.txt
-testfile
 *@*
-
-# Legacy Files
-requirement_template_gen1*
 
 # Debug files
 *debug*

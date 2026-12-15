@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from rm_sprint.models import Document, Project
-from rm_sprint.services import importer
+from rm_gui.models import Document, Project
+from rm_gui.services import importer
 
 pytestmark = pytest.mark.rm
 

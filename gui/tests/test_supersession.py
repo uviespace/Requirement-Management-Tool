@@ -10,9 +10,9 @@ still names an old identifier.
 """
 import pytest
 
-from rm_sprint.models import ChangeRecord, Document, Project, Requirement
-from rm_sprint.services import importer
-from rm_sprint.services.supersession import (
+from rm_gui.models import ChangeRecord, Document, Project, Requirement
+from rm_gui.services import importer
+from rm_gui.services.supersession import (
     _mention_re,
     auto_supersede,
     lost_parent_refs,

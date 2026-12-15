@@ -11,10 +11,10 @@ silently and a different one is a conflict again.
 """
 import pytest
 
-from rm_sprint.models import ChangeRecord, Document, Project, Requirement
-from rm_sprint.services import importer
-from rm_sprint.services.changes import record_change, write_fields
-from rm_sprint.services.tracing import lost_requirements
+from rm_gui.models import ChangeRecord, Document, Project, Requirement
+from rm_gui.services import importer
+from rm_gui.services.changes import record_change, write_fields
+from rm_gui.services.tracing import lost_requirements
 
 pytestmark = pytest.mark.rm
 

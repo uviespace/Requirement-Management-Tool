@@ -28,12 +28,12 @@ git clone https://github.com/ChristopherGra/Requirement-Management-Tool.git
 cd Requirement-Management-Tool/gui
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-RM_SPRINT_DATA_DIR=data/training .venv/bin/python run.py
+RM_GUI_DATA_DIR=data/training .venv/bin/python run.py
 ```
 
 → `Uvicorn running on http://127.0.0.1:8000`. Leave the terminal open.
 
-On Windows: `.venv\Scripts\pip`, and `set RM_SPRINT_DATA_DIR=data\training`
+On Windows: `.venv\Scripts\pip`, and `set RM_GUI_DATA_DIR=data\training`
 then `.venv\Scripts\python run.py`. `data/training` keeps the course apart
 from your real projects; delete the folder to start over.
 

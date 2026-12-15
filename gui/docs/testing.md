@@ -1,4 +1,4 @@
-# Testing RM-SPRINT
+# Testing the RM GUI
 
 A crash course, then the reasoning behind how this suite is built.
 
@@ -145,16 +145,16 @@ No amount of unit testing reaches those.
 
 ### Why tests never touch your data
 
-`tests/conftest.py` sets `RM_SPRINT_DATA_DIR` and `RM_SPRINT_DB_URL` to a
-temporary directory **before importing anything from `rm_sprint`**. That
+`tests/conftest.py` sets `RM_GUI_DATA_DIR` and `RM_GUI_DB_URL` to a
+temporary directory **before importing anything from `rm_gui`**. That
 ordering is the whole safety mechanism: `config.py` builds its settings at import
 time and `database.py` opens the engine from them at import time, so once any
-`rm_sprint` module is imported the database choice is already made.
+`rm_gui` module is imported the database choice is already made.
 
 A session-scoped `guard_production_database` fixture then asserts the engine is
 pointed at that temporary path, so if someone later adds a root-level
 `conftest.py` that imports the app too early, the run fails loudly instead of
-quietly writing to `data/rm_sprint.sqlite3`.
+quietly writing to `data/rm.sqlite3`.
 
 This is not paranoia. While building these features by hand I had to clean test
 rows out of a live change log three separate times.
@@ -197,7 +197,7 @@ glance rather than scroll through.
   and a mock would not have caught the `autoflush=False` behaviour that the
   first version of `test_rules.py` ran into.
 - **No testing of RM itself.** RM is a separate project. What is tested here is
-  RM-SPRINT's use of it — including the workaround for its column aliases.
+  the GUI's use of it — including the workaround for its column aliases.
 
 ### Adding a test
 

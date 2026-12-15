@@ -14,13 +14,13 @@ import pytest
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from rm_sprint.models import ChangeRecord, Document, Glossary, Project, Requirement
-from rm_sprint.rm_bridge import rm
-from rm_sprint.services import importer, table_exports
-from rm_sprint.services.exporter import ExportBlocked, account_export, escape_latex, export_csv
-from rm_sprint.services.supersession import set_superseded
-from rm_sprint.services.tracing import compute_traced_values
-from rm_sprint.services.render_profiles import (
+from rm_gui.models import ChangeRecord, Document, Glossary, Project, Requirement
+from rm_gui.rm_bridge import rm
+from rm_gui.services import importer, table_exports
+from rm_gui.services.exporter import ExportBlocked, account_export, escape_latex, export_csv
+from rm_gui.services.supersession import set_superseded
+from rm_gui.services.tracing import compute_traced_values
+from rm_gui.services.render_profiles import (
     CSVSIMPLE,
     PROFILES,
     RFC4180,
@@ -128,8 +128,8 @@ def test_folded_and_excluded_rows_are_accounted_for(db, chain):
 def test_csv_export_writes_the_entered_values_never_the_rollup(db, chain):
     """A/NA vocabulary: top-1 has nothing of its own and exports nothing — its
     rolled-up value is a suggestion, not an answer; the leaf exports its own."""
-    from rm_sprint.services.render_profiles import RFC4180 as profile
-    from rm_sprint.services.vocabulary import OutputValues, OutputVocabulary
+    from rm_gui.services.render_profiles import RFC4180 as profile
+    from rm_gui.services.vocabulary import OutputValues, OutputVocabulary
 
     project = chain["project"]
     project.output_rollup = True  # a database that still holds the old setting
@@ -155,7 +155,7 @@ def test_output_settings_are_saved_from_the_form(client, db, chain):
     assert response.status_code == 303
     assert "/export?msg=" in response.headers["location"]
     db.refresh(project)
-    from rm_sprint.services.vocabulary import OutputVocabulary
+    from rm_gui.services.vocabulary import OutputVocabulary
 
     vocabulary = OutputVocabulary.from_json(project.output_vocabulary)
     assert vocabulary.preset == "yn"
@@ -214,7 +214,7 @@ def test_escape_latex_maps_characters_pdflatex_has_no_setup_for(char, latex):
 def test_standalone_latex_compiles_with_units_and_a_backslash(db, chain, tmp_path):
     """The preview is only useful if it compiles: ⁻ Ω µ ° and a path with a
     backslash all used to stop pdflatex."""
-    from rm_sprint.services.exporter import export_latex_standalone
+    from rm_gui.services.exporter import export_latex_standalone
 
     chain["mid"].definition = "Input 50 Ω, 3 µA, 10⁻³ K⁻¹, 85 °C, ≤ 5 %, path C:\\data\\{x}_y & z"
     chain["mid"].title = "Ω µ ⁻ ° ± × ≥"
@@ -483,7 +483,7 @@ def test_a_flowdown_download_can_be_limited_to_one_document(client, world):
 
 def test_a_legacy_decision_or_resolution_value_downloads_as_written(client, db, world):
     """A value from before the label set changed is shown raw, not a 500."""
-    from rm_sprint.models import ParentKeyDecision
+    from rm_gui.models import ParentKeyDecision
 
     db.add(ParentKeyDecision(project_id=world["project"].id, parent_key="UNKNOWN-7", decision="legacy"))
     db.query(Requirement).filter_by(project_id=world["project"].id, req_key="S-2").one().resolution = "retired"

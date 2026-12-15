@@ -1,6 +1,6 @@
 (() => {
   'use strict'
-  const STORAGE_KEY = 'rmsprint-theme'
+  const STORAGE_KEY = 'rm-theme'
   const button = document.getElementById('themeMenuButton')
   const icon = button ? button.querySelector('.theme-icon') : null
   const items = document.querySelectorAll('[data-theme-value]')
