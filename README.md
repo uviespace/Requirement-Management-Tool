@@ -1,357 +1,170 @@
 # Requirements Management Tool
 
-A modular Python project for normalizing requirement documents and tracing parent-child relationships across the normalized outputs. It has a command line (this folder) and a web GUI (`gui/`).
+A web GUI for the requirements of a project's document hierarchy. Import each
+requirement document, trace every requirement to its parents, resolve what the
+trace cannot close, assess Applicability and Compliance, take in new issues of
+a document, and export the results. It runs on your own machine, in the
+browser, with a database per installation.
 
-**New here? Start with the one-hour training, [docs/TRAINING.md](docs/TRAINING.md):** the GUI on a realistic document set, from import to delivery. [docs/ERRORS.md](docs/ERRORS.md) explains every error and how to fix it; [docs/CLI.md](docs/CLI.md) covers the command line. This README is the reference.
+**New here?** [docs/TRAINING.md](docs/TRAINING.md) is a one-hour training on a
+realistic document set: bulk import, trace, Resolve, compliance, a new issue,
+delivery. [docs/ERRORS.md](docs/ERRORS.md) explains every message the GUI
+shows and how to fix it. This README is the reference.
 
-## Status
+The same engine also runs as a command line, without a database:
+see [Command line](#command-line).
 
-**WIP**
+**All content in this repository is generic and fictional.** The requirement
+documents are invented: `examples/training/` for the training, and the DEMO
+set in `examples/` (mission "DEMO", instrument "INS"), whose
+[README](examples/README.md) catalogues every case it covers, with the
+results the GUI and the command line should produce. `examples/uvie/` adds
+UVIE's own software requirements below it and walks through UVIE's workflow.
+No real project data is included.
 
-## Important Note About Sample Data
-
-**All content in this repository is generic and fictional.** The only requirement documents are the invented DEMO example set in `examples/` (mission "DEMO", instrument "INS"), with the results the CLI and the GUI should produce for it; `examples/README.md` catalogues every case it covers. `examples/uvie/` adds UVIE's own software requirements below it and walks through UVIE's workflow. No real project data is included.
-
-## Features
-
-### Core Functionality
-- **Multi-Format Support**: Process Excel (.xlsx, .xls, .xlsm), CSV, and PDF files
-- **Intelligent Column Mapping**: Automatic mapping with interactive fallback for unmapped columns
-- **Smart Caching**: Remembers user choices (sheet selection, column mappings) across sessions
-- **Text Normalization**: Unicode normalization and compliance value standardization (C/NC/PC)
-- **Batch Processing**: Process entire directories with file type filtering
-- **DOORS Integration**: Export to DOORS-compatible CSV (semicolon delimiter) or Excel
-- **Integrated Trace Workflow**: Normalize configured sources first, then run the tracer against the generated normalized files
-- **Reference Fill**: Write your own requirements file back in its own format with its reference column refreshed from the trace (see [Reference Fill](#reference-fill))
-- **Web GUI**: Browser interface with a project database, compliance annotation, change history, CSV/LaTeX export and CSV/XLSX downloads of every table (see [Web GUI](#web-gui))
-
-## Installation
+## Install and start
 
 Python 3.10 or newer.
 
 ```bash
-# Clone repository
 git clone https://github.com/ChristopherGra/Requirement-Management-Tool.git
-cd Requirement-Management-Tool
-
-# Create virtual environment
-python3 -m venv rm_env
-source rm_env/bin/activate  # On Windows: rm_env\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
+cd Requirement-Management-Tool/gui
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python run.py            # http://127.0.0.1:8000
 ```
 
-## Quick Start
-
-`requirements_cli.py` is the one command line; every command takes `--help`.
-
-```bash
-# Normalize, then trace, every source of a config
-python3 requirements_cli.py pipeline -c examples/demo.cfg
-
-# Normalization only
-python3 requirements_cli.py manage input.xlsx
-python3 requirements_cli.py manage input.csv -o output.csv
-python3 requirements_cli.py manage --batch examples/documents/ --type pdf
-python3 requirements_cli.py manage --template requirements_template.xlsx
-python3 requirements_cli.py manage --clear-cache          # reset cached choices
-
-# Tracing only, over sources already normalized (here: the config the pipeline generated)
-python3 requirements_cli.py trace -c examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg
-
-# Split an annotated trace into per-source compliance matrices
-python3 requirements_cli.py matrix -c examples/demo.cfg
-
-# Trace, and write UVIE's file back with its reference column refreshed
-python3 requirements_cli.py pipeline -c examples/uvie/uvie.cfg
-```
-
-## Repository Layout
-
-```text
-RM/
-├── requirements_cli.py              # The command line: manage / trace / pipeline / matrix
-├── requirements_processor.py        # Normalization (behind manage)
-├── requirements_tracer.py           # Tracing (behind trace)
-├── compliance_matrix.py             # Splits annotated ancestry back into per-source compliance matrices (behind matrix)
-├── docs/                            # TRAINING.md (the GUI in one hour), ERRORS.md (every error and its fix), CLI.md
-├── examples/                        # training/: the training's documents; documents/: the regression set (52 cases), demo.cfg, expected results; uvie/
-├── tests/                           # Core tests (python -m pytest tests)
-├── utils/
-│   ├── base_processor.py            # Shared processor base class + template generation
-│   ├── cache.py                     # FileCache implementation
-│   ├── constants.py                 # column schema, column mapping, compliance mapping
-│   ├── io_helpers.py                # Input/output helpers and prompts
-│   ├── text_processing.py           # Text normalization helpers
-│   └── tracer/
-│       ├── config.py                # .cfg parser and tracer config model
-│       ├── loader.py                # Requirement loading for trace inputs
-│       ├── tracer.py                # Core ancestry tracing engine
-│       ├── exporter.py              # Trace export and debug file writing
-│       ├── reference_fill.py        # A source written back with its reference column refreshed
-│       └── pipeline.py              # Normalize-then-trace orchestration
-├── processors/
-│   ├── excel_processor.py           # Excel and CSV normalization
-│   └── pdf_extract.py               # PDF reader (table and keyword-line schemes), CLI and GUI
-├── gui/                             # Web GUI (RM-SPRINT), see gui/README.md
-├── requirement_documents/           # Your own input documents (ignored by git)
-└── output/                          # Generated outputs (ignored by git)
-```
-
-## Commands
-
-`requirements_cli.py` is the one entry point:
-
-| Command | Purpose |
-|---------|---------|
-| `manage` | Normalizes documents (`requirements_processor.py`) |
-| `trace` | Traces sources that are already normalized (`requirements_tracer.py`) |
-| `pipeline` | Normalizes configured sources, writes normalized intermediates, then runs the tracer |
-| `matrix` | Splits an annotated trace into per-source compliance matrices (`compliance_matrix.py`) |
-
-The three modules no longer run on their own: `python requirements_tracer.py …` exits with a pointer to `requirements_cli.py trace`, and likewise for the others.
-
-Paths given on the command line (`-o`, `--output-dir`, `--normalized-dir`, `--ancestry`) are relative to the folder you run the command from; paths inside a `.cfg` are relative to the `.cfg`. The mapping cache (`.cache/`) also lives in the current folder. Run the CLI from the repository root.
-
-### `pipeline`
-
-Options:
-
-| Flag | Description |
-|------|-------------|
-| `-c`, `--config` | Required tracer config file |
-| `-o`, `--output-dir` | Override the trace output directory |
-| `--normalized-dir` | Override where normalized intermediates are written (default `<output dir>/normalized_for_trace/`) |
-| `--debug` | Force tracer debug file output |
-| `--no-filter` | Export all ancestry rows instead of only leaf rows |
-| `-v`, `--verbose` | Enable INFO/DEBUG logging |
-
-Examples:
-
-```bash
-python requirements_cli.py manage examples/documents/L2_DPU_subsystem_requirements.csv
-python requirements_cli.py trace -c examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg --debug
-python requirements_cli.py pipeline -c examples/demo.cfg --output-dir output --normalized-dir output/normalized_for_trace -v
-```
-
-### `manage`
-
-Normalization only. Use this when you only need to convert source documents into the standardised schema.
-
-Supported modes:
-
-- Process a single file.
-- Process all matching files in a directory.
-- Process all sources declared in a tracer `.cfg` file.
-- Generate a blank template file.
-- Clear cached interactive choices.
-
-Examples:
-
-```bash
-# Single file
-python requirements_cli.py manage examples/documents/L2_DPU_subsystem_requirements.csv
-
-# Custom output path
-python requirements_cli.py manage examples/documents/L2_DPU_subsystem_requirements.csv -o output/dpu_normalized.xlsx
-
-# Batch processing
-python requirements_cli.py manage --batch examples/documents/
-python requirements_cli.py manage --batch examples/documents/ --type pdf
-
-# Normalize all sources declared in a config file
-python requirements_cli.py manage -c examples/demo.cfg -o output/normalized_from_cfg
-
-# Generate a template
-python requirements_cli.py manage --template requirements_template.csv
-
-# Clear cache
-python requirements_cli.py manage --clear-cache
-```
-
-Options:
-
-| Flag | Description |
-|------|-------------|
-| `input` | Optional single input file |
-| `-c`, `--config` | Normalize all sources declared in a `.cfg` file |
-| `-o`, `--output` | Output file for single-file mode, or output directory for config mode |
-| `--batch` | Process all supported files in a directory |
-| `--type` | Filter batch mode by `all`, `pdf`, `excel`, or `csv` |
-| `--template` | Generate a blank template file |
-| `--clear-cache` | Clear `.cache/file_processing_cache.json` |
-
-How normalization behaves:
-
-- Excel and CSV files use the Excel processor. A `.csv` file may be separated by `;`, `,` or tabs, in UTF-8 or cp1252; a `.csv_SEMICOLON` file is read with brace-delimited fields (LaTeX `csvsimple`). A CSV line with more fields than the header stops the read with a one-line error naming the file and the line (`Error: bad.csv: … Expected 3 fields in line 3, saw 4`, exit status 1); nothing is dropped silently.
-- PDF files use the PDF processor with the keyword-line scheme (`Label : value` lines, blocks from one `ID` to the next; the lines after `Compliance Comment` stay in ComplianceNotes, a running header or footer at a page break included, since the CLI trims none). A block whose end label is missing is kept, ended by the next start label, and a WARNING names it. Table PDFs give 0 requirements here, with a WARNING; import them in the GUI, which also has the table scheme.
-- Unmapped columns trigger an interactive mapping prompt; the answer is cached per file. When two columns map to the same field, the one named after the field fills it (else the first) and the other is asked about; the GUI preselects the same column.
-- Multi-sheet Excel files prompt for a sheet if none is given (`file.xlsx :: Sheet` in a `.cfg`); `trace` does not prompt and stops with the list of sheets.
-- Text is cleaned and compliance values are normalized to `C`, `NC`, or `PC` when they are spelled out (`Compliant`, `partially compliant`, …); other values are kept as written.
-- Special characters (`Ω`, `≤`, `µ`, `±`, …) are kept as they are in every output. A LaTeX document that reads such a file needs `inputenc` and `newunicodechar` for characters its font lacks.
-- Outputs preserve the project-standard 18-column order. `-o` picks the format by its extension (`.csv` or `.xlsx`); the default is `output/<file name>_normalized.csv`.
-
-### `trace`
-
-Tracing only. Use this when your requirement sources are already in the 18-column form, such as the files a `pipeline` run normalized (its generated config lists them). On raw documents use `pipeline`: `trace` does not normalize, so it stops (ERROR, exit 1) at a source without the `RequirementID`/`ParentID` columns and at a PDF source; both messages say to run `pipeline`.
-
-Examples:
-
-```bash
-python requirements_cli.py trace -c examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg
-python requirements_cli.py trace -c examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg -o output/custom/
-python requirements_cli.py trace -c examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg --debug
-python requirements_cli.py trace -c examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg --no-filter -v
-```
-
-Options:
-
-| Flag | Description |
-|------|-------------|
-| `-c`, `--config` | Required tracer configuration file |
-| `-o`, `--output-dir` | Override the output directory from config |
-| `--debug` | Force debug JSON file output |
-| `--no-filter` | Skip redundant-ancestry filtering |
-| `-v`, `--verbose` | Enable DEBUG-level logging |
-
-## Tracer Configuration Format
-
-The tracer and the pipeline share the same `.cfg` file format. Source paths and `output_dir` resolve relative to the config file location. Shortened from `examples/demo.cfg`:
-
-```ini
-[general]
-output_dir = output/examples
-debug = false
-
-[sources]
-# label = filepath [:: sheet_name]
-MRD = documents/L0_MRD_mission_requirements.xlsx
-INS = documents/L1_INS_instrument_requirements_revB.xlsx
-ASW = documents/L3_ASW_software_requirements_revB.csv_SEMICOLON
-
-[hierarchy]
-# Ordered from most abstract to most derived
-order = MRD, INS, ASW
-
-[transforms]
-# Optional: build RequirementID from raw columns of a source
-ASW = SW-{Area}-{Num}
-
-[extra_links]
-# Optional non-linear links matched after the main hierarchy is built
-OPS = documents/OPS_operations_requirements.xlsx
-
-[export]
-ancestry_xlsx = demo_trace.csv
-
-[reference_fill]
-# Optional, not in demo.cfg (see examples/uvie/uvie.cfg): write a source
-# back with one column refreshed from the trace
-source = ASW
-column = Parent
-output = asw_refreshed.csv_SEMICOLON
-```
-
-Config rules:
-
-- Each label in `[hierarchy]` must appear in `[sources]`.
-- `:: sheet_name` is optional and only applies to spreadsheet sources.
-- `[transforms]`, `[extra_links]` and `[reference_fill]` are optional.
-- `[reference_fill]`: `source` is a label of `[sources]` or `[extra_links]`, its file an `.xlsx`, `.csv` or `.csv_SEMICOLON`, `column` a header of it; `output` is written in `output_dir` (default `<file name>_refreshed<suffix>`) and may not be the source file itself.
-- The pipeline rewrites these inputs into a generated config that points at normalized intermediate files (without `[reference_fill]`: the fill reads the original source file, so it runs from your config).
-
-## Pipeline Mode
-
-`requirements_cli.py pipeline` exists for raw source documents that are not yet normalized.
-
-What it does:
-
-1. Loads the tracer config.
-2. Normalizes every source and extra-link input into `<output_dir>/normalized_for_trace/` by default (for `examples/demo.cfg`: `examples/output/examples/normalized_for_trace/`).
-3. Writes `trace_pipeline.generated.cfg`, the trace config over the normalized files (`trace -c` on it repeats the trace, not the reference fill).
-4. Runs the same tracing engine against the normalized outputs.
-
-Example:
-
-```bash
-python requirements_cli.py pipeline -c examples/demo.cfg --output-dir output
-```
-
-Generated artifacts usually include:
-
-- `<output_dir>/normalized_for_trace/<label>_normalized.xlsx` (label in lower case, e.g. `mrd_normalized.xlsx`)
-- `<output_dir>/normalized_for_trace/trace_pipeline.generated.cfg`
-- The final ancestry export named by `[export].ancestry_xlsx`
-
-## Trace Inputs And Behavior
-
-All trace inputs must follow the 18-column standardised schema. Missing columns are added as empty during loading.
-
-Important behaviors:
-
-- `ParentID` may contain several parent identifiers, separated by spaces, `,`, `;`, line breaks or the word `and` (a word inside an identifier, as in `THM-or-02`, stays). A parent matches a loaded requirement exactly, or ignoring case and separators where that is unambiguous (`dpu-0003` names `DPU-0003`). A reference with a document-part prefix such as `ABC-A` (2 to 6 letters, a hyphen, one letter), a document code in capitals and a digit-led identifier names that identifier: `ABC-A IRD 2001` names `IRD-2001`. A parent that names no loaded requirement is external when it is identifier-shaped: at least one digit, and only letters, digits and `- _ . / :` (`1001`, `L1-SYS-001`). Any other word ("See operations concept") is not traced, and a WARNING shows the requirement and its whole ParentID cell; the cell's identifiers are still traced, so the `5` in "see section 5" becomes an external parent. `Created` (an origin) and `Untraced` name no parent; `[DELETED]`, as the reference fill writes it after a deleted parent, is not a token at all (`T-2 [DELETED]` names `T-2`).
-- Compliance and Applicability are trimmed at the edges (`C` + line break is `C`); a line break or control character inside one is kept as written and reported in a WARNING. In xlsx files, which cannot hold control characters, they are written as `_xHHHH_` (as Excel does) and read back.
-- `RequirementID` may contain space-separated identifiers and is split into separate logical entries. With an ID template, a row whose placeholders are all blank (a spacer row) has no ID and is skipped.
-- A requirement whose Title, Definition or Notes starts with `[DELETED]` or the word `deleted` is tagged as deleted in trace output.
-- Tracing builds ancestry upward through `child -> parent` relationships and groups ancestors by hierarchy level.
-- Extra-link sources are matched into existing ancestry paths after the main hierarchy is built.
-- Default output is filtered to leaf requirements unless `--no-filter` is used.
-
-## Trace Outputs
-
-Primary export:
-
-- One row per leaf requirement by default.
-- `Level -1 (External)` captures unmatched external parent IDs.
-- `Level 0 (<label>)` through `Level N (<label>)` capture ancestry by configured hierarchy level.
-- `TopLevel_Definition` captures the nearest ancestor definition available in the path.
-- The leaf requirement row also includes the full 18-column standardised payload.
-
-Debug files are written when `debug = true` in the config or when `--debug` is passed:
-
-| File | Contents |
-|------|----------|
-| `debug_all_requirements_<stage>.json` | All loaded requirements |
-| `debug_file_sources_<stage>.json` | Source label assigned to each requirement ID |
-| `debug_parent_to_child_<stage>.json` | Forward relationship map |
-| `debug_child_to_parent_<stage>.json` | Reverse relationship map |
-| `debug_ancestry_<stage>.json` | Full ancestry mapping before or after filter |
-| `debug_missing_as_key_<stage>.txt` | IDs present as ancestors but not exported as leaf rows |
-
-`<stage>` is `after_scrape` or `after_filter`.
-
-## Reference Fill
-
-A team that keeps its own requirements in a file of its own (UVIE: a
-`.csv_SEMICOLON` for LaTeX, IDs built by an ID template) names each
-requirement's parents in a reference column. With `[reference_fill]` in the
-config, `trace` and `pipeline` also write that file back into `output_dir`,
-in its own format (xlsx sheet, csv delimiter or csvsimple braces, column and
-row order kept), with only that column rewritten:
-
-- the requirement's nearest traced parents, its **leaf ancestors**: of all
-  its ancestors, those none of whose children is also one of its ancestors
-  (a parent named together with its own ancestor keeps only the parent; if
-  that leaves none, a cycle, all of them). Sorted, separated by `, `; a
-  deleted one marked ` [DELETED]`; an external parent kept as written.
-- `Created` when there is none and the requirement's ParentID says `Created`
-  (no parent by design);
-- `Untraced` otherwise. A warning lists these requirements.
-
-Rows are matched by their RequirementID, built as the import builds it (the
-source's ID template, else its ID column: the header RM's aliases know, or the
-one you mapped to RequirementID when the normalize step asked); a row without one keeps its cell.
-The source file is never overwritten. An `.xlsx` keeps its values, formatting and other sheets, but openpyxl drops its shapes, images and form controls. If the fill fails (a column the file
-lacks, an unsupported format), the command exits non-zero and the error names
-the file it did NOT refresh; a file of that name from an earlier run is left
-as it was. The GUI offers the same file as a download under a document's
-Settings. `examples/uvie/README.md` walks through UVIE's workflow, CLI and GUI.
-
-## 18-Column Standardised Schema
-
-| Column | Description |
-|--------|-------------|
+On Windows: `.venv\Scripts\pip` and `.venv\Scripts\python run.py`.
+
+`run.py` also takes `--host`, `--port` and `--reload` (restart on code
+changes). Everything the GUI stores goes to `gui/data/`; for a separate
+folder, for example to follow the training without touching your projects:
+`RM_GUI_DATA_DIR=data/training .venv/bin/python run.py`.
+
+## A typical session
+
+1. Create a project.
+2. Import each requirement document and give it a hierarchy level
+   (0 = most abstract); **Import several files** takes them all at once.
+   Create empty documents for requirements you write yourself.
+3. Open **Resolve** and work through what the import could not trace.
+4. Annotate Applicability and Compliance in the document tables.
+5. When a new issue of a document arrives, import it over the old one and
+   decide its conflicts on the review page.
+6. Export from the **Export** tab.
+
+## Import
+
+- **Several files at once**: **Import several files** takes a whole selection
+  and lists it once. Label and revision come from the file name
+  (`DEMO-INST-RS-001_i2.0_…` → `DEMO-INST-RS-001`, `2.0`); a file
+  whose document code or label matches a document updates it. After one
+  confirmation the files import from the top level down, one after another.
+  A file stops only where it needs a choice (a PDF's setup, a column without
+  a target, a missing ID template, the review of an update), and the queue
+  goes on once it is applied or skipped. One summary lists every file.
+- **Formats**: xlsx / xls / xlsm, csv, pdf. A `.csv` file may be separated by
+  `;`, `,` or tabs, in UTF-8 or cp1252. A `.csv_SEMICOLON` file is read with
+  brace-delimited fields, the format LaTeX's `csvsimple` reads. A CSV line
+  with more fields than the header stops the import with an error naming the
+  line.
+- **Sheet**: a workbook opens on the first sheet with an ID column (a
+  specification's *Requirements Table*, not its *Introduction*).
+- **Column mapping** happens in the browser. Recognised columns are mapped
+  automatically, so the form only asks about the rest. When several columns
+  want the same field, the form says so and preselects the column named after
+  the field; the others start on *skip*. On an update the form starts from the
+  document's stored mapping, the one its last import applied: a column the
+  stored mapping sends somewhere other than its automatic field (a re-map) is
+  listed under *Columns to map* with its stored target.
+- **ID template**: the RequirementID can be built from several source columns,
+  e.g. `REQ-{Area}-{Number}`.
+- **PDF**: a setup step comes before the column mapping. You drop pages (title
+  page, table of contents), trim the running header and footer, and pick a
+  readout scheme: *table* for ruled tables, or *keyword-line* for documents
+  that put each field on its own labelled line. A live preview shows what the
+  current settings extract.
+- **New issue**: importing a new revision diffs the file field by field
+  against the database. Requirements that vanished are marked deleted, never
+  dropped; one the file also mentions nowhere (outside its ID and ParentID
+  columns) is *lost*, an error in the document: always a conflict, and flagged
+  until the next issue of the document resolves it. Rows the source itself
+  marks as deleted (Title, Definition or Notes starting with "[DELETED]" or
+  "deleted") are treated the same way. Only the columns the file carries are
+  compared; a field the file has no column for keeps its stored value.
+- **Remap**: the sheet, mapping and ID template of each import are stored with
+  the document, so a column that landed in the wrong field can be corrected
+  under the document's Settings and the import re-run against the stored file.
+  The field the column used to fill becomes a conflict on the review page:
+  keep it or empty it.
+- **Reference column**: a document's Settings also download the stored file
+  in its own format (xlsx, csv, `.csv_SEMICOLON`) with one column, by default
+  the one mapped to ParentID, rewritten from the current trace: each
+  requirement's nearest traced parents (deleted ones marked `[DELETED]`),
+  else `Created` when its ParentID says so, else `Untraced`. Nothing else in
+  the file changes. [examples/uvie/README.md](examples/uvie/README.md) walks
+  through this workflow.
+- The **import summary** reports what happened: created, updated and deleted
+  rows, resolved and unresolved parent references, duplicate IDs, tidied
+  values, and what was decided on the review page (kept, taken from file,
+  emptied, kept active, moved, skipped, and the unticked changes).
+
+### The review page
+
+Every update of an existing document shows what it would change before
+anything is written. Who owns a field is read from the change log: a field
+last written by an import (or never changed) belongs to the file, one edited
+by hand or decided on a review page to you.
+
+*Conflicts* come first, highlighted, each with a choice and no default:
+
+| Conflict | Choices |
+|---|---|
+| a field you own that the file changes | keep current / take the file's |
+| a field the previous import filled and this one no longer does | keep / empty |
+| a *lost* requirement (absent and mentioned nowhere in the file; flagged in red at the top and on the summary) | keep active / mark deleted |
+| a requirement you touched that the file deletes | keep active / mark deleted |
+| a requirement you deleted that the file restores | keep deleted / restore |
+| an ID another document owns (also for a new document, which otherwise is created at once) | skip / move here |
+
+Below them the *plain changes*, ticked: file-owned fields, new requirements,
+deletions and restores of untouched ones. **Apply** stays disabled until every
+conflict has a choice.
+
+Keeping a value over the file's, or unticking a change, writes a `review`
+entry to the change log with the rejected value: the same value in a later
+file is kept without asking ("kept by an earlier decision"), a different one
+is a conflict again. Only the moved-ID and lost questions are asked on every
+import. When more than half of the active requirements would be deleted (a
+wrong file, sheet or ID column looks like that) the page opens with a warning.
+
+The server plans the update again on **Apply**; a conflict without a choice,
+or a change the page did not list (the document changed meanwhile), shows the
+page again with those rows in red and writes nothing. A move here that also
+restores or deletes the requirement shows that as a Status row. **Cancel**
+returns to the import form, or to the document's Settings after a re-map.
+
+## Requirement tables
+
+- Requirements are viewed **per document**. There is no all-requirements
+  table; the flowdown trace is the cross-document view.
+- Filter by status (active / deleted / all), search ID, title and definition,
+  sort, and group by applicability. Visible columns and column widths are a
+  per-project preference kept in the browser.
+- Applicability, Compliance, Compliance Notes, Definition and Notes are edited
+  **inline**; every field is available on the edit form. New requirements can
+  be created in any document, which is how internal documents are filled; the
+  change log records their fields as created. Two saves of the same
+  requirement from different pages: the second is refused ("saved elsewhere
+  since"), nothing is lost.
+- Parent and child IDs expand in place to show the linked requirements.
+- **Consistency rule**: a requirement whose Applicability is `N` gets
+  Compliance `-`. The rule is applied on every write, including imports.
+
+Every requirement has the same 18 fields, the columns of the CSV export:
+
+| Field | Description |
+|-------|-------------|
 | `ParentID` | Parent requirement identifier or identifiers |
 | `RequirementID` | Unique requirement identifier |
 | `Type` | Requirement type |
@@ -371,124 +184,199 @@ Settings. `examples/uvie/README.md` walks through UVIE's workflow, CLI and GUI.
 | `OriginalESAIdentifier` | Original ESA requirement ID |
 | `UpdatesMade` | Manual updates or changes |
 
-## Interactive Features And Cache
+## Traced Applicability and Compliance
 
-Interactive normalization choices are cached in `.cache/file_processing_cache.json`.
+Each table shows a requirement's own values and, in gray, the values traced
+through the flowdown. Only the standard Applicability column is traced;
+SubSysApplicability never is. A traced value is a button: a click copies it
+into the row's own field, and **Save** stores it (`NC?` is copied as `NC`;
+`TBD` and mixed values such as `N, Y` are not offered).
 
-Cached values include:
+**Upward (↑)**, a requirement gets a *suggestion* rolled up from its
+*implementers*: its live descendants in the most derived document level. It is
+never stored or exported; copy or type it into the requirement's own field to
+accept it.
 
-- Selected sheets for multi-sheet Excel files.
-- Manual column mappings for partially matched inputs.
+| Implementers' Compliance | Suggested |
+|--------------------------|-----------|
+| all `C` | `C` |
+| only `NC` | `NC` |
+| no `C`, `NC` with `PC` or unassessed | `NC?`: most likely NC, review it |
+| `C` mixed with `PC` or `NC` | `PC` |
+| no `C`, only `PC` | `PC` |
+| only not applicable | `-` |
+| any other mix with an unassessed one | `TBD` |
 
-Cache invalidation is based on file path, modification time, and size. To clear it manually:
+Applicability rolls up to `Y` if any implementer applies, to `N` if every one
+says it does not, and to `TBD` otherwise. A requirement that does not apply has
+Compliance `-`.
+
+**Downward (↓)**, a requirement shows what its ancestors say: worst-case
+Compliance (`NC` > `PC` > `C`) and the union of their Applicability values.
+
+Deleted requirements keep their trace links but carry no values, and a chain
+stops at them.
+
+## Flowdown trace
+
+Parent references are resolved into links across the document hierarchy. The
+trace view shows one row per leaf requirement with its ancestors in one column
+per document (headed `L<n> · <label>`: n is the document's hierarchy level;
+documents sorted by level, then by creation). The leaf itself is shown in bold
+in its own document's column, above its ancestors in that document; the
+download (`Level <n> (<label>)`) lists the same ancestors. Parents that do not
+resolve within the project appear as external. Deleted requirements stay in
+the trace, struck through.
+
+## Resolve
+
+One page for everything the trace could not close on its own:
+
+- **Lost requirements** (red): the latest issue of their document dropped
+  them and mentions them nowhere. Flagged, whatever the review page decided,
+  until the next issue of the document resolves it. A red `lost` badge marks
+  them in the requirement tables too.
+- **Parent references to a deeper level** (red): a ParentID naming a
+  requirement in a higher-numbered level than the child's. Level 3 takes
+  parents in levels 0 to 3, never in 4 or 5, so it is not traced: an error in
+  the source document. The same level and the same document trace as written.
+- **Unresolved parent references**: decide per referenced ID whether it is a
+  legitimate external requirement or belongs to a document still to be
+  imported. The decision applies to every requirement naming that ID and
+  survives re-imports.
+- **Requirements without flowdown**: decide per requirement whether a flowdown
+  still has to be established, or none is needed. The deepest level (below
+  another one) has no flowdown by nature and is not listed.
+- **Requirements without a parent**: below the top level, a requirement whose
+  ParentID names nothing and does not say `Created`. For the deepest level
+  this is the one check.
+- **Check-only lists**, where the fix belongs in the source document: ParentID
+  cells holding text that is not an identifier, parent references lost to a
+  withdrawn requirement (with candidates for what replaced it), and Compliance
+  or Applicability values containing line breaks or control characters.
+
+Both reviews close automatically once the missing link exists.
+
+## Superseded documents
+
+Naming a document's successor under its Settings disables it: its requirements
+are withdrawn and stay only as the record of what the old identifiers said. An
+import does this automatically when the new document has taken over every
+reference into an old one at the same level. The **Superseded** tab puts each
+withdrawn requirement beside the one that replaced it, with a word-level diff
+of the two texts.
+
+## Glossary and change log
+
+Import acronyms per project from CSV, Excel or LaTeX (`\newacronym`,
+`\newglossaryentry`). Acronyms found in requirement text show their definition
+on hover.
+
+Every change, from an import or made by hand, is recorded per field with old
+value, new value, source, timestamp and an optional note.
+
+## Export
+
+- **CSV** in the 18 fields above, per document or for the whole project. The
+  default is semicolon-separated with standard quoting; the csvsimple buttons
+  (`?profile=csvsimple`) write brace-delimited fields for LaTeX's `csvsimple`.
+- **LaTeX**: by default a snippet of `\print…` macros to `\input` into a master
+  document that provides the `pnptable` environment. `?standalone=1` gives a
+  self-contained document that compiles on its own: it loads `inputenc` and
+  writes symbols such as `Ω` as math commands. CSV and XLSX keep every
+  character as it is; a LaTeX document reading such a CSV through `csvsimple`
+  needs `inputenc` and `newunicodechar` for characters its font lacks.
+- **Table downloads**: every table a page shows (document tables, Overview,
+  flowdown trace, each Resolve list, Superseded, glossary, change log) as CSV
+  or XLSX under `/projects/<slug>/export/table/<name>.csv|.xlsx`, with the
+  page's filter, search and sort. Values are written as the page shows them,
+  traced ↑/↓ values included. CSVs start with a byte order mark for Excel and
+  write cells as they are (a cell starting with `=` may be read as a formula;
+  use the XLSX).
+- **Output settings** per project: write Applicability and Compliance in
+  `Y`/`N` or `A`/`NA` vocabulary or as stored, with your own replacements on
+  top. Exports write the entered values, never the ↑ suggestions.
+- Deleted requirements are not exported. An export is **blocked**, not just
+  warned about, if a requirement in scope would not appear in the output or a
+  value cannot be represented in the chosen format.
+
+## Configuration
+
+Environment variables:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `RM_GUI_DATA_DIR` | `gui/data` | SQLite database, uploads, cache; a relative path is relative to the current folder |
+| `RM_GUI_DB_URL` | `sqlite:///<data dir>/rm.sqlite3` | Any SQLAlchemy URL, e.g. MariaDB |
+| `RM_GUI_RM_PATH` | `..` (repository root) | Location of the engine the GUI imports |
+
+The data folder holds the database and every uploaded document. `gui/data/` is
+ignored by git; delete it (with the GUI stopped) to reset everything.
+
+## Known limits
+
+- No user accounts or permissions. Run the GUI on your own machine, or behind
+  something that provides login; do not expose it on a network
+  (`--host 0.0.0.0`).
+- Form posts are refused ("Cross-site request refused", 403) when their Origin
+  or Referer names another address than the Host header. A reverse proxy that
+  rewrites Host must be configured to keep it.
+- A requirement ID exists once per project.
+- Changing which column becomes the RequirementID on a remap replaces every
+  requirement of the document; trace links and annotations do not follow.
+- A document imported from a PDF cannot be re-mapped; import it again.
+- A lost requirement is recognised by its ID's absence from the columns the
+  mapping reads; a mention in a skipped column does not count.
+- The successor candidates for lost parent references (*same text*, *similar
+  text*) are a heuristic; read both texts before relying on them.
+- The reference-column download keeps a `.csv_SEMICOLON` byte for byte except
+  the refreshed column; a plain `.csv` keeps the values but maybe not the
+  quoting; an `.xlsx` keeps values, formatting and other sheets, but not
+  shapes, images or form controls.
+- UTF-16 CSV is not supported; save it as UTF-8.
+- Resolve takes several seconds on very large projects.
+
+## Command line
+
+`requirements_cli.py` in the repository root normalizes and traces requirement
+files without the GUI: no database, no history, no review page, no table PDFs.
+Use it for scripted runs. It has its own environment:
 
 ```bash
-python requirements_cli.py manage --clear-cache
+python3 -m venv rm_env
+source rm_env/bin/activate        # Windows: rm_env\Scripts\activate
+pip install -r requirements.txt
+python requirements_cli.py --help
 ```
 
-## Programmatic Usage
+| Command | Purpose |
+|---------|---------|
+| `manage` | Normalize documents (Excel, CSV, PDF) into the 18 fields |
+| `trace` | Trace sources that are already normalized |
+| `pipeline` | Normalize the sources a `.cfg` lists, then trace them |
+| `matrix` | Split an annotated trace into per-source compliance matrices |
 
-Normalization:
+[docs/CLI.md](docs/CLI.md) is its tutorial on the example set and its
+reference: every flag, the `.cfg` format, the trace rules and outputs.
 
-```python
-from pathlib import Path
+## Repository layout
 
-from processors import ExcelProcessor
-from utils import FileCache
-
-cache = FileCache()
-processor = ExcelProcessor(cache)
-requirements = processor.extract_requirements(Path("input.xlsx"))
-df = processor.requirements_to_dataframe(requirements)
-df = processor.normalize_dataframe(df)
-processor.export(df, Path("output.csv"))
+```text
+├── gui/                       # the web GUI; gui/README.md: architecture, data model, tests
+├── requirements_cli.py        # the command line: manage / trace / pipeline / matrix
+├── requirements_processor.py  # normalization (manage)
+├── requirements_tracer.py     # tracing (trace)
+├── compliance_matrix.py       # compliance matrices (matrix)
+├── processors/                # Excel/CSV and PDF readers, used by the GUI and the command line
+├── utils/                     # field schema, column aliases, text cleanup, the tracer
+├── docs/                      # TRAINING.md, ERRORS.md, CLI.md
+├── examples/                  # training/: the training's documents; the DEMO regression set; uvie/
+└── tests/                     # engine and command-line tests
 ```
-
-Tracing, over sources already normalized (here: the config a `pipeline` run generated):
-
-```python
-from requirements_tracer import run_trace
-from utils.tracer.config import load_config
-
-config = load_config("examples/output/examples/normalized_for_trace/trace_pipeline.generated.cfg")
-run_trace(config, output_dir="output", debug=True, no_filter=False)
-```
-
-Pipeline, for raw documents (normalize, then trace):
-
-```python
-from utils.tracer.pipeline import run_normalize_and_trace
-
-run_normalize_and_trace("examples/demo.cfg")
-```
-
-## Compliance Matrices (`matrix`)
-
-`requirements_cli.py matrix` dissects an annotated ancestry output back into per-source normalized compliance matrices.
-
-### Workflow
-
-1. Run the pipeline to produce a combined ancestry export (e.g. `examples/output/examples/demo_trace.csv`). To annotate requirements that are not leaves, trace again with `--no-filter`: a requirement's annotation reaches its matrix only through a row of its own; requirements without one are taken unannotated from the normalized file.
-2. Manually annotate that file in Excel — filling in `Compliance`, `Applicability`, and related columns.
-3. Run `requirements_cli.py matrix` to split the annotated rows back out into one compliance matrix file per configured source.
-
-Output files are written to `<output_dir>/compliance/` and named `<source file name>_normalized_compliance_matrix.csv` (or `.xlsx`), or after the sheet when the `.cfg` names one (`:: Sheet`).
-
-### Usage
-
-```bash
-# Basic usage — reads ancestry path and output dir from the .cfg file
-python requirements_cli.py matrix -c examples/demo.cfg
-
-# Point at a specific annotated ancestry file
-python requirements_cli.py matrix -c examples/demo.cfg --ancestry output/nofilter/demo_trace_annotated.csv
-
-# Override where compliance matrices are written
-python requirements_cli.py matrix -c examples/demo.cfg --output-dir output/compliance/
-
-# Override the normalized intermediates directory
-python requirements_cli.py matrix -c examples/demo.cfg --normalized-dir output/normalized_for_trace/
-
-# Write .xlsx instead of .csv
-python requirements_cli.py matrix -c examples/demo.cfg --fmt xlsx
-```
-
-Options:
-
-| Flag | Description |
-|------|-------------|
-| `-c`, `--config` | Required tracer `.cfg` file |
-| `--ancestry` | Path to the annotated ancestry file (overrides config default) |
-| `--output-dir` | Override the compliance output directory |
-| `--normalized-dir` | Override the normalized intermediates directory |
-| `--fmt` | Output format: `csv` (default) or `xlsx` |
-| `-v`, `--verbose` | Enable DEBUG-level logging |
-
-## Web GUI
-
-`gui/` contains RM-SPRINT, a web application that uses this repository as a library. It adds a per-project database and a browser interface on top of the normalization engine:
-
-- import of xlsx / csv / pdf documents with sheet selection and column mapping in the browser
-- a review page before every update of a document: conflicts with your own edits, and requirements the new file drops without mentioning them, are highlighted and decided by you; the other changes are listed ticked
-- per-document requirement tables with inline Applicability and Compliance annotation
-- flowdown trace across the document hierarchy, with Applicability and Compliance traced down and suggested up
-- review pages for unresolved parent references and superseded documents
-- change log, glossary, CSV / LaTeX export, and CSV / XLSX downloads of every table it shows
-
-It has its own dependencies and virtual environment:
-
-```bash
-cd gui
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python run.py            # http://127.0.0.1:8000
-```
-
-See [gui/README.md](gui/README.md) for the full description and [docs/TRAINING.md](docs/TRAINING.md) for a guided tour.
 
 ## License
 
-This project is licensed under the MIT License. See `LICENSE`.
+MIT. See `LICENSE`.
 
 ## Author
 
