@@ -171,3 +171,26 @@ def test_csv_keeps_its_delimiter_and_quoting(tmp_path):
 def test_a_cycle_among_the_ancestors_keeps_them_all():
     children = {"A": {"B"}, "B": {"A"}}
     assert reference_cell({"B", "A"}, lambda a: children.get(a, ()), lambda a: False, False) == "A, B"
+
+
+def test_rows_above_the_header_are_kept_and_skipped(tmp_path):
+    """A specification sheet opens with a title block: the table starts at its
+    header row, and the rows above it are written back untouched."""
+    wb = Workbook()
+    for row in (["ASW REQUIREMENTS", None, None], ["ID", "Text", "Ref"], ["A-1", "one", "old"]):
+        wb.active.append(row)
+    wb.save(tmp_path / "s.xlsx")
+    content = refill_source(tmp_path / "s.xlsx", "Ref", lambda ids: ids[0] + "!", header_row=2)
+    (tmp_path / "out.xlsx").write_bytes(content)
+    assert [[c.value for c in row] for row in load_workbook(tmp_path / "out.xlsx").active.iter_rows()] == [
+        ["ASW REQUIREMENTS", None, None], ["ID", "Text", "Ref"], ["A-1", "one", "A-1!"],
+    ]
+
+    (tmp_path / "s.csv").write_text("Exported 2026-12-15\nID,Text,Ref\nA-1,one,x\n")
+    assert refill_source(tmp_path / "s.csv", "Ref", lambda ids: ids[0] + "!", header_row=2).decode() == (
+        "Exported 2026-12-15\nID,Text,Ref\nA-1,one,A-1!\n"
+    )
+    (tmp_path / "own.csv_SEMICOLON").write_text("% typeset by csvsimple\n" + OWN)
+    content = refill_source(tmp_path / "own.csv_SEMICOLON", "ReferenceId", lambda ids: "R", id_template="R-{Cat}-{N}",
+                            header_row=2).decode()
+    assert content.startswith("% typeset by csvsimple\nCat;N;Text;ReferenceId\nA;1;{Text; with a semicolon};R\n")

@@ -30,6 +30,7 @@ class ExcelProcessor(BaseProcessor):
         input_path: Path,
         sheet_name: Optional[str] = None,
         id_template: Optional[str] = None,
+        header_row: int = 1,
     ) -> List[Requirement]:
         """
         Extract requirements from Excel/CSV file.
@@ -39,6 +40,7 @@ class ExcelProcessor(BaseProcessor):
             sheet_name: Optional sheet override for Excel files
             id_template: Optional template to synthesise RequirementID from raw
                          columns, e.g. ``R-{Cat}-{N}/{Type}``
+            header_row: The row holding the column names, counted from 1
             
         Returns:
             List of Requirement objects
@@ -46,7 +48,7 @@ class ExcelProcessor(BaseProcessor):
         input_path = Path(input_path)
         
         # Load DataFrame with sheet selection if needed
-        df = self._load_spreadsheet(input_path, sheet_name=sheet_name)
+        df = self._load_spreadsheet(input_path, sheet_name=sheet_name, header_row=header_row)
         
         if id_template:
             df = apply_id_template(df, id_template, input_path.name)
@@ -63,16 +65,18 @@ class ExcelProcessor(BaseProcessor):
         self,
         input_path: Path,
         sheet_name: Optional[str] = None,
+        header_row: int = 1,
     ) -> pd.DataFrame:
         """Read a CSV file, or one sheet of an Excel file (see _load_excel_with_sheet_selection)."""
         if input_path.suffix.lower() in EXCEL_EXTS:
-            return self._load_excel_with_sheet_selection(input_path, sheet_name=sheet_name)
-        return read_table(input_path)
+            return self._load_excel_with_sheet_selection(input_path, sheet_name=sheet_name, header_row=header_row)
+        return read_table(input_path, header_row=header_row)
     
     def _load_excel_with_sheet_selection(
         self,
         input_path: Path,
         sheet_name: Optional[str] = None,
+        header_row: int = 1,
     ) -> pd.DataFrame:
         """
         Load Excel file with interactive sheet selection if multiple sheets.
@@ -96,11 +100,11 @@ class ExcelProcessor(BaseProcessor):
                     f"Available sheets: {sheet_names}"
                 )
             print(f"\nUsing configured sheet selection: '{sheet_name}'")
-            return read_table(input_path, sheet_name)
+            return read_table(input_path, sheet_name, header_row=header_row)
         
         if len(sheet_names) == 1:
             # Only one sheet, read directly
-            return read_table(input_path)
+            return read_table(input_path, header_row=header_row)
         
         # Multiple sheets - check cache first
         cached_choices = self.cache.get_choices(str(input_path)) if self.cache else {}
@@ -116,7 +120,7 @@ class ExcelProcessor(BaseProcessor):
                 self.cache.save_choices(str(input_path), sheet_name=selected_sheet)
         
         print(f"Reading sheet: '{selected_sheet}'")
-        return read_table(input_path, selected_sheet)
+        return read_table(input_path, selected_sheet, header_row=header_row)
     
     def _prompt_for_sheet(self, input_path: Path, sheet_names: List[str]) -> str:
         """

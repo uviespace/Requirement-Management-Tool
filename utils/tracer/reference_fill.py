@@ -62,7 +62,7 @@ def _column(columns, name: str):
     )
 
 
-def refill_source(path, column: str, fill, *, sheet=None, id_template=None, id_column=None) -> bytes:
+def refill_source(path, column: str, fill, *, sheet=None, id_template=None, id_column=None, header_row=1) -> bytes:
     """The file at ``path`` in its own format with ``column``'s cells rewritten.
 
     A row's RequirementIDs are built as an import builds them: the ID template
@@ -70,14 +70,14 @@ def refill_source(path, column: str, fill, *, sheet=None, id_template=None, id_c
     aliases make RequirementID). ``fill(ids)`` gives the row's new cell; a row
     without an ID keeps its own. Everything else stays as it was: the columns
     and their order, the rows and their order, the delimiter or csvsimple
-    braces, the workbook's other sheets and cells.
+    braces, the workbook's other sheets and cells, the rows above ``header_row``.
     """
     path = Path(path)
     writers = {".xlsx": _write_xlsx, ".csv": _write_csv, ".csv_semicolon": _write_csvsimple}
     write = writers.get(path.suffix.lower())
     if write is None:
         raise ValueError(f"{path.name}: only .xlsx, .csv and .csv_SEMICOLON files can be written back")
-    df = read_table(path, sheet)
+    df = read_table(path, sheet, header_row=header_row)
     target = _column(df.columns, column)
     if target is None:
         raise ValueError(
@@ -94,13 +94,13 @@ def refill_source(path, column: str, fill, *, sheet=None, id_template=None, id_c
             raise ValueError(f"{path.name}: no RequirementID column and no ID template")
         ids = df[id_col]
     values = [fill(row_ids) if row_ids else None for row_ids in ids.map(requirement_ids)]
-    return write(path, sheet, list(df.columns).index(target), values)
+    return write(path, sheet, list(df.columns).index(target), values, header_row)
 
 
-def _write_xlsx(path: Path, sheet, position: int, values: list) -> bytes:
+def _write_xlsx(path: Path, sheet, position: int, values: list, header_row: int) -> bytes:
     workbook = load_workbook(path)
     ws = workbook[sheet] if sheet else workbook.worksheets[0]  # read_table's sheet
-    for row, value in enumerate(values, start=2):  # read_table: header in row 1, from column A
+    for row, value in enumerate(values, start=header_row + 1):  # read_table: from column A
         if value is not None:
             ws.cell(row=row, column=position + 1, value=value)
     out = io.BytesIO()
@@ -117,8 +117,15 @@ def _decoded(path: Path):
         return raw.decode("cp1252"), "cp1252"
 
 
-def _write_csv(path: Path, sheet, position: int, values: list) -> bytes:
+def _below(text: str, header_row: int):
+    """The lines above the header, kept as they are, and the table from its header on."""
+    lines = text.splitlines(keepends=True)
+    return "".join(lines[:header_row - 1]), "".join(lines[header_row - 1:])
+
+
+def _write_csv(path: Path, sheet, position: int, values: list, header_row: int) -> bytes:
     text, codec = _decoded(path)
+    head, text = _below(text, header_row)
     delimiter = sniff_delimiter(path)
     rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
     if sum(map(bool, rows)) != len(values) + 1:  # read_table skips blank lines, as here
@@ -131,14 +138,15 @@ def _write_csv(path: Path, sheet, position: int, values: list) -> bytes:
             row[position] = value
     out = io.StringIO()
     csv.writer(out, delimiter=delimiter, lineterminator="\r\n" if "\r\n" in text else "\n").writerows(rows)
-    return out.getvalue().encode(codec)
+    return (head + out.getvalue()).encode(codec)
 
 
-def _write_csvsimple(path: Path, sheet, position: int, values: list) -> bytes:
+def _write_csvsimple(path: Path, sheet, position: int, values: list, header_row: int) -> bytes:
     """Line by line, every other field as written (braces included)."""
     text, codec = _decoded(path)
+    head, text = _below(text, header_row)
     cells = iter([None, *values])  # csvsimple_rows skips empty lines, as here
-    out = []
+    out = [head]
     for line in text.splitlines(keepends=True):
         body = line.splitlines()[0]
         end = line[len(body):]

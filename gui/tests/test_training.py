@@ -115,8 +115,9 @@ def test_every_number_the_course_states(course):
     assert "DEMO-SW-RS-001_v1.2_Flight_Software_Requirements.csv_SEMICOLON" in stop.text
     assert [d.label for d in db.query(Document).order_by(Document.hierarchy_level)] == [
         "DEMO-PL-RS-001", "DEMO-INST-RS-001", "DEMO-INST-RS-004", "DEMO-INST-RS-015"]
+    to_map = stop.text.split("Columns to map")[1]
+    assert re.findall(r'name="src_cols" value="([^"]+)"', to_map) == ["cat", "n", "closeout", "test", "codetrace"]
     mapping = _form(stop, "/import/run")
-    assert [v for n, v in mapping["fields"] if n == "src_cols"] == ["cat", "n", "closeout", "test", "codetrace"]
     done = _post(client, mapping, lambda n, v: "R-{Cat}-{N}/{Type}{Ver}" if n == "id_template" else v)
     page = _text(done)
     assert "Imported 5 of 5 file(s)" in page

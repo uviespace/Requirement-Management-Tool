@@ -62,6 +62,7 @@
           <p class="text-muted small mb-3">
             Imported from <span class="mono">{{ document.original_filename }}</span>
             {% if document.sheet_name %}, sheet <span class="mono">{{ document.sheet_name }}</span>{% endif %}
+            {% if (document.header_row or 1) > 1 %}, header in row {{ document.header_row }}{% endif %}
             {% if document.imported_at %} on {{ document.imported_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}
           </p>
           {% endif %}

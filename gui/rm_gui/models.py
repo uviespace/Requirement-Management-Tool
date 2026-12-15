@@ -120,6 +120,7 @@ class Document(Base):
     # hand — several documents typically come from different sheets of one
     # workbook, and the sheet is not recoverable from the file alone.
     sheet_name: Mapped[str] = mapped_column(Text, default="")
+    header_row: Mapped[int] = mapped_column(Integer, default=1)  # counted from 1: a title block can sit above it
     column_mappings: Mapped[str] = mapped_column(Text, default="")  # JSON: source column -> RM column
     id_template: Mapped[str] = mapped_column(Text, default="")
     pdf_settings: Mapped[str] = mapped_column(Text, default="")  # JSON: page range, header/footer crop, scheme

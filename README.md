@@ -57,9 +57,10 @@ folder, for example to follow the training without touching your projects:
 
 - **Several files at once**: **Import several files** takes a whole selection
   and lists it once. Label and revision come from the file name
-  (`DEMO-INST-RS-001_i2.0_…` → `DEMO-INST-RS-001`, `2.0`); a file
-  whose document code or label matches a document updates it. After one
-  confirmation the files import from the top level down, one after another.
+  (`DEMO-INST-RS-001_i2.0_…` → `DEMO-INST-RS-001`, `2.0`; `_I2R2` reads as
+  `2.2`); a file whose document code or label matches a document updates
+  it. After one confirmation the files import from the top level down, one
+  after another.
   A file stops only where it needs a choice (a PDF's setup, a column without
   a target, a missing ID template, the review of an update), and the queue
   goes on once it is applied or skipped. One summary lists every file.
@@ -70,15 +71,27 @@ folder, for example to follow the training without touching your projects:
   line.
 - **Sheet**: a workbook opens on the first sheet with an ID column (a
   specification's *Requirements Table*, not its *Introduction*).
-- **Column mapping** happens in the browser. Recognised columns are mapped
-  automatically, so the form only asks about the rest. When several columns
+- **Header row**: the row holding the column names, numbered as Excel numbers
+  rows (for a CSV, its line). The rows above it, such as a title block or a
+  row of column groups, are not read. **Re-analyze** after changing the sheet
+  or the header row. An update opens on the sheet and header row its document
+  was imported with.
+- **Preview**: below the mapping, the first requirements as the import reads
+  them with the settings on the page, in the fields the file fills. It updates
+  as you change the mapping or the ID template, and counts the rows without an
+  ID and the IDs on several rows: a wrong header row, ID column or template
+  shows there before anything is imported. It writes nothing.
+- **Column mapping** happens in the browser. Recognised columns come with a
+  suggested field, preselected: change any of them, or set it to *skip*. The
+  form asks about the rest. When several columns
   want the same field, the form says so and preselects the column named after
   the field; the others start on *skip*. On an update the form starts from the
   document's stored mapping, the one its last import applied: a column the
   stored mapping sends somewhere other than its automatic field (a re-map) is
   listed under *Columns to map* with its stored target.
 - **ID template**: the RequirementID can be built from several source columns,
-  e.g. `REQ-{Area}-{Number}`.
+  e.g. `REQ-{Area}-{Number}`. A template replaces the file's own ID column,
+  which it may use: `OIRD-{ID}` puts a prefix on the IDs of column `ID`.
 - **PDF**: a setup step comes before the column mapping. You drop pages (title
   page, table of contents), trim the running header and footer, and pick a
   readout scheme: *table* for ruled tables, or *keyword-line* for documents
@@ -92,7 +105,7 @@ folder, for example to follow the training without touching your projects:
   marks as deleted (Title, Definition or Notes starting with "[DELETED]" or
   "deleted") are treated the same way. Only the columns the file carries are
   compared; a field the file has no column for keeps its stored value.
-- **Remap**: the sheet, mapping and ID template of each import are stored with
+- **Remap**: the sheet, header row, mapping and ID template of each import are stored with
   the document, so a column that landed in the wrong field can be corrected
   under the document's Settings and the import re-run against the stored file.
   The field the column used to fill becomes a conflict on the review page:

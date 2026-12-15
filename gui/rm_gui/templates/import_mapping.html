@@ -1,6 +1,27 @@
 {% extends "base.html" %}
 {% block title %}Column mapping — {{ project.code }}{% endblock %}
 {% block content %}
+{# One source column and the RM field it goes to, preselected with ``chosen``.
+   The hidden src_cols right before its select is what the run pairs up. #}
+{% macro column_row(src, chosen, note='') %}
+<tr>
+  <td class="mono pe-3">
+    {{ src }}{{ note }}
+    {% if inspection.samples.get(src) %}
+    <div class="text-muted small">{% for v in inspection.samples[src] %}"{{ v[:60] }}"{% if not loop.last %}, {% endif %}{% endfor %}</div>
+    {% endif %}
+  </td>
+  <td>
+    <input type="hidden" name="src_cols" value="{{ src }}">
+    <select class="form-select form-select-sm" name="target_cols" aria-label="Target of {{ src }}">
+      <option value="skip" {% if chosen == 'skip' %}selected{% endif %}>— skip —</option>
+      {% for tgt in inspection.targets %}
+      <option value="{{ tgt }}" {% if chosen == tgt %}selected{% endif %}>{{ tgt }}</option>
+      {% endfor %}
+    </select>
+  </td>
+</tr>
+{% endmacro %}
 {% include "_project_nav.html" %}
 <nav aria-label="breadcrumb"><ol class="breadcrumb">
   <li class="breadcrumb-item"><a href="/projects/{{ project.slug }}/import">Import</a></li>
@@ -20,7 +41,7 @@
         <form id="remap-sheet" method="get"
               action="/projects/{{ project.slug }}/documents/{{ remap_document.id }}/remap"></form>
         {% endif %}
-        <form method="post" action="/projects/{{ project.slug }}/import/run" enctype="multipart/form-data">
+        <form id="import-mapping-form" method="post" action="/projects/{{ project.slug }}/import/run" enctype="multipart/form-data">
           <input type="hidden" name="stored_path" value="{{ inspection.stored_path }}">
           <input type="hidden" name="original_filename" value="{{ original_filename }}">
           {% for key, value in meta.items() if key != 'id_template' or remap_document %}
@@ -29,33 +50,50 @@
           {% include "_batch_field.html" %}
           {% if not remap_document %}
           <div class="mb-3">
-            <label class="form-label" for="mapping-id-template">RequirementID template <span class="text-muted small">(only for a file without an ID column)</span></label>
+            <label class="form-label" for="mapping-id-template">RequirementID template <span class="text-muted small">(replaces an ID column, which it may use)</span></label>
             <input class="form-control mono" id="mapping-id-template" name="id_template" value="{{ meta.id_template }}"
                    placeholder="e.g. R-{Cat}-{N}/{Type}{Ver}">
             <div class="form-text">Builds each requirement's ID from its own columns, written as <span class="mono">{column}</span>.</div>
           </div>
           {% endif %}
 
-          {% if inspection.sheet_names|length > 1 %}
+          {% if inspection.file_kind != 'pdf' %}
+          {# A re-map re-analyzes through its own route (form="remap-sheet") so
+             the document context and its saved mapping survive the round trip;
+             its run posts the sheet and row it was analyzed with (hidden below). #}
           <div class="row g-2 align-items-end mb-3">
+            {% if inspection.sheet_names|length > 1 %}
             <div class="col-auto">
-              <label class="form-label">Sheet</label>
-              <select class="form-select" name="sheet_name"
+              <label class="form-label" for="mapping-sheet">Sheet</label>
+              <select class="form-select" id="mapping-sheet" name="sheet_name"
                       {% if remap_document %}form="remap-sheet"{% endif %}>
                 {% for s in inspection.sheet_names %}
                 <option value="{{ s }}" {% if s == inspection.sheet_name %}selected{% endif %}>{{ s }}</option>
                 {% endfor %}
               </select>
             </div>
+            {% endif %}
             <div class="col-auto">
-              {# A re-map re-analyzes through its own route so the document
-                 context and its saved mapping survive the round trip. #}
+              <label class="form-label" for="mapping-header-row">Header row</label>
+              <input class="form-control" type="number" min="1" step="1" id="mapping-header-row" name="header_row"
+                     value="{{ inspection.header_row }}" style="width: 7rem;"
+                     {% if remap_document %}form="remap-sheet"{% endif %}>
+            </div>
+            <div class="col-auto">
               <button class="btn btn-outline-secondary"
-                      {% if remap_document %}form="remap-sheet"{% else %}formaction="/projects/{{ project.slug }}/import/inspect"{% endif %}>Re-analyze with this sheet</button>
+                      {% if remap_document %}form="remap-sheet"{% else %}formaction="/projects/{{ project.slug }}/import/inspect"{% endif %}>Re-analyze</button>
+            </div>
+            <div class="col-12 form-text mt-1">
+              The row holding the column names, numbered as Excel numbers rows: the rows above it, such as a title
+              block, are not read. Re-analyze after changing the sheet or the row, to map its columns.
             </div>
           </div>
-          {% else %}
+          {% endif %}
+          {% if remap_document or inspection.sheet_names|length <= 1 %}
           <input type="hidden" name="sheet_name" value="{{ inspection.sheet_name or '' }}">
+          {% endif %}
+          {% if remap_document %}
+          <input type="hidden" name="header_row" value="{{ inspection.header_row }}">
           {% endif %}
 
           {% if inspection.collisions %}
@@ -92,26 +130,7 @@
           <h6>Column mapping</h6>
           <table class="table table-sm w-auto">
             <tbody>
-              {% for src in inspection.columns %}
-              <tr>
-                <td class="mono pe-3">
-                  {{ src }}
-                  {% if inspection.samples.get(src) %}
-                  <div class="text-muted small">{% for v in inspection.samples[src] %}"{{ v[:60] }}"{% if not loop.last %}, {% endif %}{% endfor %}</div>
-                  {% endif %}
-                </td>
-                <td>
-                  <input type="hidden" name="src_cols" value="{{ src }}">
-                  <select class="form-select form-select-sm" name="target_cols"
-                          {% if current[src] == 'RequirementID' %}data-id-source="1"{% endif %}>
-                    <option value="skip" {% if current[src] == 'skip' %}selected{% endif %}>— skip —</option>
-                    {% for tgt in inspection.targets %}
-                    <option value="{{ tgt }}" {% if current[src] == tgt %}selected{% endif %}>{{ tgt }}</option>
-                    {% endfor %}
-                  </select>
-                </td>
-              </tr>
-              {% endfor %}
+              {% for src in inspection.columns %}{{ column_row(src, current[src]) }}{% endfor %}
             </tbody>
           </table>
 
@@ -134,12 +153,12 @@
           {% else %}
 
           {% if inspection.auto_mapping %}
-          <h6>Automatically mapped columns</h6>
-          <p>
-            {% for src, tgt in inspection.auto_mapping.items() %}
-            <span class="badge text-bg-light border me-1 mb-1">{{ src }} → <strong>{{ tgt }}</strong></span>
-            {% endfor %}
-          </p>
+          <h6>Suggested by the column names — change any of them</h6>
+          <table class="table table-sm w-auto">
+            <tbody>
+              {% for src, tgt in inspection.auto_mapping.items() %}{{ column_row(src, tgt) }}{% endfor %}
+            </tbody>
+          </table>
           {% endif %}
 
           {% if inspection.unmapped %}
@@ -147,30 +166,12 @@
           <table class="table table-sm w-auto">
             <tbody>
               {% for src in inspection.unmapped %}
-              {% set chosen = (saved_mapping or {}).get(src) or inspection.defaults.get(src, 'skip') %}
-              <tr>
-                <td class="mono pe-3">
-                  {{ src }}
-                  {% if src in inspection.defaults %}<span class="badge text-bg-warning">same target as another column</span>{% endif %}
-                  {% if inspection.samples.get(src) %}
-                  <div class="text-muted small">{% for v in inspection.samples[src] %}"{{ v[:60] }}"{% if not loop.last %}, {% endif %}{% endfor %}</div>
-                  {% endif %}
-                </td>
-                <td>
-                  <input type="hidden" name="src_cols" value="{{ src }}">
-                  <select class="form-select form-select-sm" name="target_cols">
-                    <option value="skip" {% if chosen == 'skip' %}selected{% endif %}>— skip —</option>
-                    {% for tgt in inspection.targets %}
-                    <option value="{{ tgt }}" {% if chosen == tgt %}selected{% endif %}>{{ tgt }}</option>
-                    {% endfor %}
-                  </select>
-                </td>
-              </tr>
+              {{ column_row(src, (saved_mapping or {}).get(src) or inspection.defaults.get(src, 'skip'),
+                            ' <span class="badge text-bg-warning">same target as another column</span>'|safe
+                            if src in inspection.defaults else '') }}
               {% endfor %}
             </tbody>
           </table>
-          {% elif inspection.auto_mapping %}
-          <p class="text-success">All columns mapped automatically.</p>
           {% endif %}
           {% if meta.doc_mode != 'new' %}
           <div class="alert alert-info py-2 small mb-0">
@@ -193,4 +194,17 @@
     </div>
   </div>
 </div>
+
+<div class="card mt-3">
+  <div class="card-header">
+    Preview <span class="text-muted small">— the first requirements as this import reads them with the settings above</span>
+  </div>
+  <div class="card-body" id="import-preview" aria-live="polite"
+       data-preview-url="/projects/{{ project.slug }}/import/preview">
+    <p class="text-muted mb-0">Loading preview…</p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ static_url('import-preview.js') }}"></script>
 {% endblock %}

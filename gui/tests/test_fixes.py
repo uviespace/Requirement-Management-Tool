@@ -933,3 +933,131 @@ def test_every_label_of_the_course_forms_names_its_field(client, db):
         for label in labels:
             target = re.search(r'for="([^"]+)"', label)
             assert target and f'id="{target.group(1)}"' in html, (url, label)
+
+
+# ------------------------------------------------- header row and preview
+
+def _titled_workbook(tmp_path):
+    """A specification sheet as ESA writes them: a title block above the
+    header, and a cover sheet first."""
+    import pandas as pd
+
+    path = tmp_path / "spec.xlsx"
+    with pd.ExcelWriter(path) as writer:
+        pd.DataFrame([["Cover page"]]).to_excel(writer, sheet_name="Cover", header=False, index=False)
+        pd.DataFrame([["ASW REQUIREMENTS", "", ""], ["PARENT", "ID", "DESCRIPTION"],
+                      ["H-1", "ASW-1", "First."], ["H-1", "ASW-2", "Second."]]).to_excel(
+            writer, sheet_name="ASW", header=False, index=False)
+    return path
+
+
+@pytest.mark.rm
+def test_a_header_row_is_chosen_stored_and_kept_for_the_next_issue(client, db, tmp_path):
+    """The header row is part of the recipe: the import reads from it, the
+    document keeps it, and the next issue of the workbook opens on the same
+    sheet and row instead of the first ones."""
+    project, _ = _project_doc(db)
+    db.commit()
+    stored = importer.save_upload(project, "spec.xlsx", _titled_workbook(tmp_path).read_bytes())
+    page = client.post(f"/projects/{project.slug}/import/inspect",
+                       data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "2"}).text
+    parent = re.search(r'name="src_cols" value="parent">\s*<select.*?</select>', page, re.S).group()
+    assert "Suggested by the column names" in page and '<option value="ParentID" selected>' in parent
+    client.post(f"/projects/{project.slug}/import/run",
+                data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "2", "label": "ASW"})
+    doc = db.query(Document).filter_by(project_id=project.id, label="ASW").one()
+    assert (doc.sheet_name, doc.header_row) == ("ASW", 2)
+    assert sorted(r.req_key for r in doc.requirements) == ["ASW-1", "ASW-2"]
+
+    again = importer.save_upload(project, "spec.xlsx", _titled_workbook(tmp_path).read_bytes())
+    page = client.post(f"/projects/{project.slug}/import/inspect",
+                       data={"stored_path": str(again), "doc_mode": str(doc.id)}).text
+    assert 'name="header_row"\n                     value="2"' in page
+    assert '<option value="ASW" selected>' in page
+
+
+@pytest.mark.rm
+def test_a_re_map_posts_the_sheet_and_row_it_was_analyzed_with(client, db, tmp_path):
+    """The re-map's sheet picker belongs to its own re-analyze form, so its run
+    posted no sheet at all: the engine fell back to a cached sheet and the
+    document forgot its own."""
+    project, _ = _project_doc(db)
+    db.commit()
+    stored = importer.save_upload(project, "spec.xlsx", _titled_workbook(tmp_path).read_bytes())
+    client.post(f"/projects/{project.slug}/import/run",
+                data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "2", "label": "ASW"})
+    doc = db.query(Document).filter_by(project_id=project.id, label="ASW").one()
+    page = client.get(f"/projects/{project.slug}/documents/{doc.id}/remap").text
+    assert '<input type="hidden" name="sheet_name" value="ASW">' in page
+    assert '<input type="hidden" name="header_row" value="2">' in page
+    # the reference fill writes below the title block, which it keeps
+    from openpyxl import load_workbook
+    import io
+
+    content = client.get(f"/projects/{project.slug}/documents/{doc.id}/refreshed-source?column=parent").content
+    rows = [[c.value for c in row] for row in load_workbook(io.BytesIO(content))["ASW"].iter_rows()]
+    assert rows[:2] == [["ASW REQUIREMENTS", None, None], ["PARENT", "ID", "DESCRIPTION"]]
+    assert [row[1] for row in rows[2:]] == ["ASW-1", "ASW-2"]
+
+
+@pytest.mark.rm
+def test_the_preview_shows_what_the_settings_read(client, db, tmp_path):
+    """The mapping page previews the import with the settings on it: the
+    right header row gives requirements, a wrong one says why it gives none,
+    and an ID template shows the IDs it builds."""
+    project, _ = _project_doc(db)
+    db.commit()
+    stored = importer.save_upload(project, "spec.xlsx", _titled_workbook(tmp_path).read_bytes())
+    url = f"/projects/{project.slug}/import/preview"
+    good = client.post(url, data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "2"}).text
+    assert "<strong>2</strong> requirement(s)" in good and "ASW-1" in good and "Second." in good
+    assert ">ParentID</th>" in good and ">Title</th>" not in good  # only the fields the file fills
+
+    # header row 1, as the page maps it: the title block's columns, skipped
+    wrong = client.post(url, data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "1",
+                                   "src_cols": ["asw requirements", "unnamed: 1", "unnamed: 2"],
+                                   "target_cols": ["skip"] * 3}).text
+    assert "No row yields a RequirementID" in wrong
+    # the row changed on the page but not yet re-analyzed: its columns have no target there
+    stale = client.post(url, data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "1"}).text
+    assert "Re-analyze" in stale
+
+    # a template replaces the ID column RM maps by itself, and may use it
+    templated = client.post(url, data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "2",
+                                       "id_template": "X-{ID}"}).text
+    assert "X-ASW-1" in templated and ">ASW-1<" not in templated
+
+    clash = client.post(url, data={"stored_path": str(stored), "sheet_name": "ASW", "header_row": "2",
+                                   "src_cols": ["description"], "target_cols": ["ParentID"]}).text
+    assert "all map to ParentID" in clash
+    # a preview writes nothing
+    assert not db.query(Document).filter_by(project_id=project.id).filter(Document.label != "D").count()
+
+
+@pytest.mark.rm
+def test_a_suggested_target_can_be_changed_on_the_first_import(client, db, tmp_path):
+    """A column RM recognises by its name is a suggestion: the first import
+    takes another field for it, or skip, as the page posts them."""
+    project, _ = _project_doc(db)
+    db.commit()
+    stored = importer.save_upload(project, "spec.xlsx", _titled_workbook(tmp_path).read_bytes())
+    client.post(f"/projects/{project.slug}/import/run", data={
+        "stored_path": str(stored), "sheet_name": "ASW", "header_row": "2", "label": "ASW",
+        "src_cols": ["parent", "id", "description"], "target_cols": ["skip", "RequirementID", "Notes"]})
+    doc = db.query(Document).filter_by(project_id=project.id, label="ASW").one()
+    first = next(r for r in doc.requirements if r.req_key == "ASW-1")
+    assert (first.notes, first.definition, first.parent_refs) == ("First.", "", "")
+    assert doc.mapping_dict() == {"parent": "skip", "id": "RequirementID", "description": "Notes"}
+
+
+@pytest.mark.parametrize("name, label, revision", [
+    ("DEMO-INST-RS-001_I2R2-Instrument_Requirements_Specification.xlsx", "DEMO-INST-RS-001", "2.2"),
+    ("DEMO_GRD_I1R1.xlsx", "DEMO_GRD", "1.1"),
+    ("DEMO-INST-RS-001_i2.0_Instrument_Requirements_Specification.xlsx", "DEMO-INST-RS-001", "2.0"),
+    ("SW Spec Iss 8.0.pdf", "SW Spec", "8.0"),
+])
+def test_an_issue_and_revision_tag_names_the_revision(name, label, revision):
+    from rm_gui.routers.documents import guess_target
+
+    row = guess_target(name, [])
+    assert (row["label"], row["revision"]) == (label, revision)
