@@ -26,7 +26,7 @@ The [training](TRAINING.md) links here where its documents run into one.
 ### Bulk import
 
 The list takes *Label* and *Revision* from the file name (`DEMO-INST-RS-001_i2.0_…`
-→ `DEMO-INST-RS-001`, `2.0`); a file whose document code or label matches a
+→ `DEMO-INST-RS-001`, `2.0`; `_I2R2` reads as `2.2`); a file whose document code or label matches a
 document of the project updates it. Check the *Target document* of each row:
 a file named differently from its document (`INS.xlsx`) shows "new document";
 pick "update …" instead. "— skip this file —" leaves it out.

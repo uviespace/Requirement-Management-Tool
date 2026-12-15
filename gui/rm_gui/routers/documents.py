@@ -494,17 +494,19 @@ router.add_api_route(
 # a column without a target, a review); the queue rides along those pages in a
 # hidden "batch" field and resumes when the file is applied or skipped.
 
-_REVISION = re.compile(r"[ _-](?:i|iss\.?\s?|issue\s?|rev\.?\s?|v)(\d+(?:\.\d+)*[a-z]?)(?=[ _.-]|$)", re.I)
+_REVISION = re.compile(
+    r"[ _-](?:i(\d+)r(\d+)|(?:i|iss\.?\s?|issue\s?|rev\.?\s?|v)(\d+(?:\.\d+)*[a-z]?))(?=[ _.-]|$)", re.I
+)
 _DOC_CODE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){2,}")
 
 
 def guess_target(filename: str, documents: list) -> dict:
-    """The list row for a file: an issue tag in the name ("_i4.2", "Iss 8.0",
-    "v1.1") is its revision, a leading document code ("DEMO-INST-RS-001")
+    """The list row for a file: an issue tag in the name ("_i4.2", "_I2R2" for
+    2.2, "Iss 8.0", "v1.1") is its revision, a leading document code ("DEMO-INST-RS-001")
     its label. A document with that code or label is updated, else one is made."""
     stem = filename.removesuffix(".csv_SEMICOLON") if filename.endswith(".csv_SEMICOLON") else Path(filename).stem
     found = _REVISION.search(stem)
-    revision = found.group(1) if found else ""
+    revision = "" if not found else f"{found[1]}.{found[2]}" if found[1] else found[3]
     code = (_DOC_CODE.match(stem) or [""])[0]
     label = code or (stem[: found.start()] + stem[found.end():] if found else stem).strip(" _-")
     existing = next((d for d in documents if (code and d.doc_code == code) or d.label == label), None)

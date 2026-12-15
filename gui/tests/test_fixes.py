@@ -1048,3 +1048,16 @@ def test_a_suggested_target_can_be_changed_on_the_first_import(client, db, tmp_p
     first = next(r for r in doc.requirements if r.req_key == "ASW-1")
     assert (first.notes, first.definition, first.parent_refs) == ("First.", "", "")
     assert doc.mapping_dict() == {"parent": "skip", "id": "RequirementID", "description": "Notes"}
+
+
+@pytest.mark.parametrize("name, label, revision", [
+    ("DEMO-INST-RS-001_I2R2-Instrument_Requirements_Specification.xlsx", "DEMO-INST-RS-001", "2.2"),
+    ("DEMO_GRD_I1R1.xlsx", "DEMO_GRD", "1.1"),
+    ("DEMO-INST-RS-001_i2.0_Instrument_Requirements_Specification.xlsx", "DEMO-INST-RS-001", "2.0"),
+    ("SW Spec Iss 8.0.pdf", "SW Spec", "8.0"),
+])
+def test_an_issue_and_revision_tag_names_the_revision(name, label, revision):
+    from rm_gui.routers.documents import guess_target
+
+    row = guess_target(name, [])
+    assert (row["label"], row["revision"]) == (label, revision)

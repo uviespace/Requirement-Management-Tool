@@ -57,9 +57,10 @@ folder, for example to follow the training without touching your projects:
 
 - **Several files at once**: **Import several files** takes a whole selection
   and lists it once. Label and revision come from the file name
-  (`DEMO-INST-RS-001_i2.0_…` → `DEMO-INST-RS-001`, `2.0`); a file
-  whose document code or label matches a document updates it. After one
-  confirmation the files import from the top level down, one after another.
+  (`DEMO-INST-RS-001_i2.0_…` → `DEMO-INST-RS-001`, `2.0`; `_I2R2` reads as
+  `2.2`); a file whose document code or label matches a document updates
+  it. After one confirmation the files import from the top level down, one
+  after another.
   A file stops only where it needs a choice (a PDF's setup, a column without
   a target, a missing ID template, the review of an update), and the queue
   goes on once it is applied or skipped. One summary lists every file.
