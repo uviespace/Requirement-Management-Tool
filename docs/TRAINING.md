@@ -24,7 +24,7 @@ Under each step, **→** is what you must see. When a page reports a problem,
 You need Python 3.10 or newer and git.
 
 ```bash
-git clone https://github.com/ChristopherGra/Requirement-Management-Tool.git
+git clone https://github.com/UVIESPACE/Requirement-Management-Tool.git
 cd Requirement-Management-Tool/gui
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
