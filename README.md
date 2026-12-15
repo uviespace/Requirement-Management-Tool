@@ -27,7 +27,7 @@ No real project data is included.
 Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/ChristopherGra/Requirement-Management-Tool.git
+git clone https://github.com/UVIESPACE/Requirement-Management-Tool.git
 cd Requirement-Management-Tool/gui
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
