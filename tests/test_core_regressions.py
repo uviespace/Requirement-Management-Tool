@@ -874,3 +874,25 @@ def test_final_a_bad_cfg_is_one_error_line_not_a_traceback(tmp_path, capsys, com
     out = capsys.readouterr()
     [line] = [l for l in (out.out + out.err).splitlines() if "Error" in l]
     assert "bad.cfg" in line and "Traceback" not in out.err
+
+
+@pytest.mark.parametrize("name", ["t.xlsx", "t.csv", "t.csv_SEMICOLON"])
+def test_a_header_below_a_title_block_is_read_from_its_row(tmp_path, name):
+    """ESA specifications put a title or a column group above the header: the
+    import reads the table from the header row the user names, counted from 1."""
+    import pandas as pd
+    from utils.base_processor import apply_id_template
+
+    path = tmp_path / name
+    if name.endswith(".xlsx"):
+        pd.DataFrame([["HIGHER LEVEL", ""], ["ID\n", "Text"], ["GEN-001", "one"]]).to_excel(
+            path, header=False, index=False)
+    else:
+        sep = ";" if name.endswith("SEMICOLON") else ","
+        path.write_text(f"HIGHER LEVEL{sep}\nID{sep}Text\nGEN-001{sep}one\n")
+    df = read_table(path, header_row=2)
+    assert df.iloc[:, 1].tolist() == ["one"]
+    # a template names a header as it reads, line breaks and spaces around it aside
+    assert apply_id_template(df, "OIRD-{ID}")["RequirementID"].tolist() == ["OIRD-GEN-001"]
+    with pytest.raises(ValueError, match="counted from 1"):
+        read_table(path, header_row=0)

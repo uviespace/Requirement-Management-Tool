@@ -1,0 +1,32 @@
+{% if error %}
+<div class="alert alert-danger py-2 mb-0">{{ error }}</div>
+{% else %}
+<p class="small mb-2">
+  {{ summary.total_rows }} row(s) read: <strong>{{ requirements }}</strong> requirement(s)
+  {%- if summary.skipped_no_id %}, {{ summary.skipped_no_id }} row(s) without an ID, not imported{% endif %}
+  {%- if summary.duplicate_keys %}, <span class="text-warning-emphasis">{{ summary.duplicate_keys|length }} ID(s) on several rows, the first row counts:
+    <span class="mono">{{ summary.duplicate_keys[:5]|join(', ') }}{% if summary.duplicate_keys|length > 5 %}, …{% endif %}</span></span>
+  {%- endif %}.
+  {% if rows|length < requirements %}The first {{ rows|length }} are shown.{% endif %}
+</p>
+{% if not requirements %}
+<div class="alert alert-warning py-2 mb-0">
+  No row yields a RequirementID — check the header row, the column mapped to RequirementID, or the ID template.
+</div>
+{% else %}
+<div class="table-responsive" style="max-height: 30rem;">
+  <table class="table table-sm table-bordered small mb-0">
+    <thead class="sticky-top"><tr>{% for col in columns %}<th class="mono">{{ col }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% for col in columns %}
+        <td{% if col == 'RequirementID' %} class="mono text-nowrap"{% elif col == 'ParentID' %} class="mono" style="min-width: 12rem;"{% endif %}>{{ row[col][:200] }}{% if row[col]|length > 200 %}…{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endif %}

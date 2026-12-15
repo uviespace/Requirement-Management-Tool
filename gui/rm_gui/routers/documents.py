@@ -106,6 +106,7 @@ async def import_inspect(
     file: UploadFile | None = File(None),
     stored_path: str = Form(""),
     sheet_name: str = Form(""),
+    header_row: int | None = Form(None),
     meta: dict = Depends(_meta_form),
     batch: str = Form(""),
 ):
@@ -125,12 +126,21 @@ async def import_inspect(
 
         if importer.detect_kind(path) == "pdf":
             return _pdf_setup_page(request, project, path, original_filename, meta, batch)
-        inspection = importer.inspect_file(path, sheet_name=sheet_name or None)
+        inspection = importer.inspect_file(path, *_layout(db, project, meta, sheet_name, header_row))
     except ValueError as exc:
         return redirect(f"/projects/{project.slug}/import", err=str(exc))
 
     return _mapping_page(request, project, inspection, original_filename, meta, batch,
                          _saved_mapping(db, project, meta, inspection))
+
+
+def _layout(db: Session, project, meta: dict, sheet_name: str = "", header_row: int | None = None) -> tuple:
+    """The sheet and header row to read a file by: as chosen on the page, else
+    for an update the ones its document was imported with (a new issue of a
+    workbook keeps its layout), else the first sheet with an ID column, row 1."""
+    document = project_row(db, Document, meta["doc_mode"], project)
+    return (sheet_name or (document.sheet_name if document else "") or None,
+            header_row or (document.header_row if document else 1) or 1)
 
 
 def _pdf_setup_page(request, project, path, original_filename, meta, batch):
@@ -171,7 +181,8 @@ def _saved_mapping(db: Session, project, meta: dict, inspection) -> dict:
     """An update starts from the mapping its document was imported with: a
     column the new file still has is offered with the earlier answer. An
     automatic column the stored mapping sends elsewhere (a re-map) moves from
-    the badges to the columns to map, so the form posts the stored target."""
+    the suggestions to the columns to map, preselected with its stored target:
+    the bulk import posts the columns to map, not the suggestions."""
     document = project_row(db, Document, meta["doc_mode"], project)
     saved = document.mapping_dict() if document else {}
     moved = {c for c, t in inspection.auto_mapping.items() if saved.get(c, t) != t}
@@ -252,6 +263,42 @@ def import_pdf_confirm(
                          _saved_mapping(db, project, meta, inspection))
 
 
+@router.post("/projects/{project_slug}/import/preview")
+def import_preview(
+    project_slug: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    stored_path: str = Form(...),
+    sheet_name: str = Form(""),
+    header_row: int = Form(1),
+    id_template: str = Form(""),
+    pdf_settings: str = Form(""),
+    src_cols: list[str] = Form([]),
+    target_cols: list[str] = Form([]),
+):
+    """The mapping page's live preview: the first requirements as the import
+    would read them with the settings on the page. Writes nothing."""
+    get_project_or_404(db, project_slug)
+    result, error = {}, None
+    try:
+        result = importer.preview(
+            importer.validate_stored_path(stored_path),
+            sheet_name=sheet_name or None,
+            header_row=header_row,
+            column_mappings={src: (target or "skip") for src, target in zip(src_cols, target_cols)} or None,
+            id_template=id_template.strip() or None,
+            pdf_settings=pdf_settings or None,
+        )
+    except InteractiveInputRequired:
+        error = ("Some columns have no target on this page — after changing the sheet or the header row, "
+                 "Re-analyze to map them.")
+    except Exception as exc:  # what the import itself would stop with
+        error = str(exc)
+    return templates.TemplateResponse(
+        request=request, name="_import_preview.html", context={**result, "error": error}
+    )
+
+
 class _RoomyRequest(Request):
     def form(self, *, max_files=1000, max_fields=100_000, max_part_size=1024 * 1024):
         return super().form(max_files=max_files, max_fields=max_fields, max_part_size=max_part_size)
@@ -286,6 +333,7 @@ def import_run(
     stored_path: str = Form(...),
     original_filename: str = Form(""),
     sheet_name: str = Form(""),
+    header_row: int = Form(1),
     doc_mode: str = Form("new"),
     label: str = Form(""),
     title: str = Form(""),
@@ -371,6 +419,7 @@ def import_run(
             document,
             path,
             sheet_name=sheet_name or None,
+            header_row=header_row,
             column_mappings=column_mappings or None,
             id_template=id_template.strip() or None,
             original_filename=original_filename,
@@ -388,7 +437,7 @@ def import_run(
         if undecided or unseen or first_look:
             resend = [
                 ("stored_path", stored_path), ("original_filename", original_filename),
-                ("sheet_name", sheet_name), ("doc_mode", doc_mode), ("label", label), ("title", title),
+                ("sheet_name", sheet_name), ("header_row", header_row), ("doc_mode", doc_mode), ("label", label), ("title", title),
                 ("doc_code", doc_code), ("revision", revision),
                 ("hierarchy_level", "" if hierarchy_level is None else hierarchy_level),
                 ("source_kind", source_kind), ("id_template", id_template),
@@ -568,7 +617,7 @@ def _run_batch(request, db, project, state: dict):
         path = importer.validate_stored_path(item["stored_path"])
         if importer.detect_kind(path) == "pdf":
             return _pdf_setup_page(request, project, path, name, meta, batch)
-        inspection = importer.inspect_file(path)
+        inspection = importer.inspect_file(path, *_layout(db, project, meta))
     except ValueError as exc:
         return _bail(request, db, project, batch, item["label"] or name, str(exc))
 
@@ -579,7 +628,8 @@ def _run_batch(request, db, project, state: dict):
         return _mapping_page(request, project, inspection, name, meta, batch, saved)
     return import_run(
         project.slug, request, db, stored_path=str(path), original_filename=name,
-        sheet_name=inspection.sheet_name or "", doc_mode=meta["doc_mode"], label=meta["label"], title="",
+        sheet_name=inspection.sheet_name or "", header_row=inspection.header_row,
+        doc_mode=meta["doc_mode"], label=meta["label"], title="",
         doc_code=meta["doc_code"], revision=meta["revision"],
         hierarchy_level=int(meta["hierarchy_level"]) if meta["hierarchy_level"].isdigit() else None,
         source_kind=meta["source_kind"], id_template=meta["id_template"],
@@ -630,6 +680,7 @@ def document_refreshed_source(
             tracing.reference_cells(db, document),
             sheet=document.sheet_name or None,
             id_template=document.id_template or None,
+            header_row=document.header_row or 1,
             # without a template, the IDs come from the column the import took them from
             id_column=None if document.id_template else importer.recipe_column(document, "RequirementID") or None,
         )
@@ -658,6 +709,7 @@ def document_remap_form(
     request: Request,
     db: Session = Depends(get_db),
     sheet_name: str = "",
+    header_row: int | None = Query(None, ge=1),
 ):
     """Re-open the column mapping for an already-imported document.
 
@@ -688,7 +740,8 @@ def document_remap_form(
                 "isn't supported yet. Re-import as a new document to change its settings.",
             )
         inspection = importer.inspect_file(
-            path, sheet_name=sheet_name or document.sheet_name or None
+            path, sheet_name=sheet_name or document.sheet_name or None,
+            header_row=header_row or document.header_row or 1,
         )
     except ValueError as exc:
         return redirect(

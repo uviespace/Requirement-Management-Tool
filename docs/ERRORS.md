@@ -50,6 +50,7 @@ its message, and the rest still run.
 | `N requirement ID(s) occurred on more than one source row — only the first row of each was imported` | The same ID twice, or ID-template columns that are not unique per row. | Fix the source or the template, re-import. Tell the document's owner. |
 | `Rows skipped (no RequirementID)` | Rows without an ID: empty lines, headings inside the table. | Usually nothing. If a requirement is missing, fix its ID in the source. |
 | `The import needs a choice the mapping screen did not provide …` | The file needs a sheet or a column the page did not offer. | Check the sheet and the mapping; nothing was changed. |
+| `Import failed: The header row is counted from 1, not N` | A header row of 0 or less. | Type the row number as Excel shows it, 1 or more. |
 | `Rows the source marks deleted …` | Title, Definition or Notes starts with `[DELETED]` or "deleted". | Nothing: they stay in the trace, struck through. |
 | `Compliance set to “-” because Applicability is N` | The [consistency rule](#the-rules-the-tool-follows). | Nothing, or correct the Applicability. |
 | `Subsystem lists flattened onto one line` | A multi-line subsystem cell was joined. | Check it on Resolve. |
@@ -78,15 +79,28 @@ A PDF opens the *Trim & extract* page first:
 
 ### Columns the tool does not know
 
-The mapping page lists known headers as badges and asks for the others: pick
-a target or leave *skip*.
+The mapping page preselects a field for each known header under *Suggested by
+the column names*; change any of them. For the others it asks: pick a target
+or leave *skip*.
 
 | You see | Do |
 |---|---|
 | `Several source columns want the same target — only one can fill it.` | Two headers mean the same field, e.g. `Compliance` and `Statement of Compliance`. Keep the one that holds the value, skip the other. |
 | A `Status` column is asked about | It maps to nothing by itself: in real documents it holds `deleted`, `TBC`, `TBD`, not compliance. Skip it, or map it where its values belong. A row whose Title, Description or Comments starts with "deleted" is marked deleted. |
 | A file without an ID column | Type a *RequirementID template* built from its columns: `R-{Cat}-{N}/{Type}{Ver}`. Leading zeros are kept; a row whose template columns are all blank is skipped. |
-| The wrong sheet | Pick it under *Sheet*, **Re-analyze with this sheet**. The tool opens the first sheet with an ID column by itself. |
+| The wrong sheet | Pick it under *Sheet*, **Re-analyze**. The tool opens the first sheet with an ID column by itself. |
+| Columns named `unnamed: 1`, `unnamed: 2`, or a title as a column name | The column names are not in row 1: a title block or a row of column groups sits above them. Type their row under *Header row*, **Re-analyze**. |
+| The file has an ID column, but the IDs need a prefix | A *RequirementID template* replaces the ID column and may use it: `OIRD-{ID}`. |
+
+The **Preview** below the mapping shows the first requirements as the import
+reads them, and updates as you change the mapping or the template:
+
+| The preview says | Do |
+|---|---|
+| `No row yields a RequirementID …` | The header row, the column mapped to RequirementID, or the ID template is wrong. |
+| `N ID(s) on several rows, the first row counts` | The ID column or template is not unique per row. Fix the template, or the source. |
+| `Some columns have no target on this page — … Re-analyze to map them.` | The sheet or header row changed on the page but its columns were not mapped yet. **Re-analyze**. |
+| `columns X, Y all map to FIELD …` | Two columns point at one field. Skip one of them. |
 | The same header in every document should map by itself | Ask the maintainer to add it as an alias (`utils/constants.py`, `COLUMN_MAPPING`). |
 
 ## The review page

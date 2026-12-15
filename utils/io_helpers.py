@@ -56,19 +56,20 @@ def csvsimple_rows(text: str, sep: str = ";", raw: bool = False) -> list:
     return rows
 
 
-def _read_csvsimple(path, nrows=None) -> pd.DataFrame:
+def _read_csvsimple(path, nrows=None, header_row=1) -> pd.DataFrame:
     raw = Path(path).read_bytes()
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("cp1252")
+    text = "".join(text.splitlines(keepends=True)[header_row - 1:])  # the lines above the header are no table
     if nrows == 0:  # the header only: its first non-empty line
         text = next((line for line in text.splitlines() if line), "")
     rows = csvsimple_rows(text)
     if not rows:
         raise ValueError(f"{Path(path).name} is empty")
     header, body = rows[0], rows[1:]
-    for line_no, row in enumerate(body, start=2):
+    for line_no, row in enumerate(body, start=header_row + 1):
         if len(row) > len(header):
             # A separator outside any brace group: guessing would shift every column after it.
             raise ValueError(
@@ -104,7 +105,7 @@ def write_xlsx(df: pd.DataFrame, path, **kwargs) -> None:
     df.apply(lambda column: column.map(escape_cell)).to_excel(path, **kwargs)
 
 
-def read_table(path, sheet_name=None, nrows=None) -> pd.DataFrame:
+def read_table(path, sheet_name=None, nrows=None, header_row=1) -> pd.DataFrame:
     """Read a CSV/TSV file or one Excel sheet with every cell as text.
 
     Only truly empty cells become "": "1001" stays "1001" (not 1001.0), and
@@ -113,15 +114,20 @@ def read_table(path, sheet_name=None, nrows=None) -> pd.DataFrame:
     characters ``write_xlsx`` escapes. CSV delimiters are
     sniffed; the encoding is UTF-8 (with or without BOM), else cp1252. A
     ``.csv_SEMICOLON`` file is read as csvsimple (see ``csvsimple_rows``).
-    ``nrows=0`` reads the header only.
+    ``nrows=0`` reads the header only. ``header_row`` is the row holding the
+    column names, counted from 1 as Excel numbers rows and an editor numbers
+    lines: the rows above it (a title block) are not read.
     """
+    if not isinstance(header_row, int) or header_row < 1:
+        raise ValueError(f"The header row is counted from 1, not {header_row!r}")
     suffix = Path(path).suffix.lower()
     if suffix in EXCEL_EXTS:
-        df = pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False, nrows=nrows)
+        df = pd.read_excel(path, sheet_name=sheet_name or 0, dtype=str, keep_default_na=False, nrows=nrows,
+                           skiprows=header_row - 1)
         return df.apply(lambda column: column.map(_unescape_cell))
     if suffix == ".csv_semicolon":
-        return _read_csvsimple(path, nrows)
-    kwargs = dict(sep=sniff_delimiter(path), dtype=str, keep_default_na=False, nrows=nrows)
+        return _read_csvsimple(path, nrows, header_row)
+    kwargs = dict(sep=sniff_delimiter(path), dtype=str, keep_default_na=False, nrows=nrows, skiprows=header_row - 1)
     try:
         return pd.read_csv(path, encoding="utf-8-sig", **kwargs)
     except UnicodeDecodeError:

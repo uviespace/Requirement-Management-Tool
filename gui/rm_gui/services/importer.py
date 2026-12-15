@@ -20,6 +20,7 @@ import hashlib
 import json
 import math
 import re
+import tempfile
 from uuid import uuid4
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -162,6 +163,7 @@ class Inspection:
     collisions: list = field(default_factory=list)  # (target, [source columns]) — only one can fill it
     samples: dict = field(default_factory=dict)  # source column -> up to two real values
     defaults: dict = field(default_factory=dict)  # colliding column -> preselected target or "skip"
+    header_row: int = 1  # the row holding the column names, counted from 1
 
 
 def _recipe(document: Document) -> dict:
@@ -175,7 +177,7 @@ def _recipe(document: Document) -> dict:
         if detect_kind(path) == "pdf":  # raw column names, as inspect_pdf names them
             columns = lib.pdf_extract.extract(path, json.loads(document.pdf_settings or "{}"))[0]
             return {c: mapping.get(c) or lib.auto_target(c) for c in columns}
-        headers = lib.read_table(path, document.sheet_name or None, nrows=0).columns
+        headers = lib.read_table(path, document.sheet_name or None, nrows=0, header_row=document.header_row or 1).columns
     except (ValueError, OSError):
         return {}
     standard = {str(h): str(h).strip().lower().replace('"', "") for h in headers}  # as inspect_file names them
@@ -238,7 +240,9 @@ def _two_values(values) -> list:
     return [v for v in (str(v).strip() for v in values) if v][:2]
 
 
-def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
+def inspect_file(path: Path, sheet_name: str | None = None, header_row: int = 1) -> Inspection:
+    """Sheet names, headers and sample values of a spreadsheet or CSV, the
+    headers read from ``header_row`` (counted from 1)."""
     import pandas as pd
 
     lib = rm()
@@ -246,6 +250,8 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
 
     if kind == "pdf":
         return Inspection(str(path), path.name, "pdf", [], None, [], {}, [], lib.COLUMNS)
+    if header_row < 1:
+        raise ValueError(f"The header row is counted from 1, not {header_row}")
 
     # The header and the first rows, enough for two sample values per column
     # (the mapping screen shows them, as it does for a PDF).
@@ -254,7 +260,8 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
             sheets = [str(s) for s in xls.sheet_names]
 
             def read(name):
-                return pd.read_excel(xls, sheet_name=name, nrows=SAMPLE_ROWS, dtype=str, keep_default_na=False)
+                return pd.read_excel(xls, sheet_name=name, nrows=SAMPLE_ROWS, dtype=str, keep_default_na=False,
+                                     skiprows=header_row - 1)
 
             if sheet_name in sheets:
                 selected, df = sheet_name, read(sheet_name)
@@ -267,7 +274,7 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
                     selected, df = sheets[0], read(sheets[0])
     else:  # csv / csv_SEMICOLON: the core's reader (delimiter, encoding, braces)
         sheets, selected = [], None
-        df = lib.read_table(path, nrows=SAMPLE_ROWS)
+        df = lib.read_table(path, nrows=SAMPLE_ROWS, header_row=header_row)
 
     # mirror RM's _standardize_columns
     columns = [str(c).strip().lower().replace('"', "") for c in df.columns]
@@ -280,6 +287,7 @@ def inspect_file(path: Path, sheet_name: str | None = None) -> Inspection:
         columns=columns,
         samples={col: _two_values(df.iloc[:, i]) for i, col in enumerate(columns)},
         targets=lib.COLUMNS,
+        header_row=header_row,
         **_split_mapping(lib, columns),
     )
 
@@ -481,6 +489,118 @@ def _mentioned_in(key: str, incoming: dict) -> str:
     return ""
 
 
+def read_rows(
+    path: Path,
+    *,
+    sheet_name: str | None = None,
+    header_row: int = 1,
+    column_mappings: dict | None = None,
+    id_template: str | None = None,
+    pdf_settings: str | None = None,
+) -> tuple:
+    """The file's rows as an import reads them, keyed by RM column: (rows, the
+    mapping applied, the RM columns the file carries). What plan_import
+    compares with the database, and what the mapping page previews."""
+    lib = rm()
+    if detect_kind(path) == "pdf":
+        # The core's PDF reader with the scheme, crop and labels chosen on
+        # screen. The chosen column mapping is applied by hand here since
+        # nothing downstream of this (normalize_dataframe etc.) runs for PDFs.
+        settings_dict = json.loads(pdf_settings) if pdf_settings else {}
+        columns, extracted = lib.pdf_extract.extract(path, settings_dict)
+
+        # Mirrors the non-pdf branch below: an explicit choice wins, otherwise
+        # fall back to RM's alias table — a caller that posts no choice for a
+        # column (the bulk import, run_import) leaves it to its suggestion,
+        # so that has to be re-derived here or it silently contributes nothing.
+        chosen = column_mappings or {}
+        applied = {c: chosen.get(c) or lib.auto_target(c) for c in columns}
+        applied = {c: t for c, t in applied.items() if t}
+        mapping = {c: t for c, t in applied.items() if t != "skip"}
+
+        _refuse_collisions(mapping)
+        rows = [
+            {target: row.get(src, "") for src, target in mapping.items()}
+            for row in extracted
+        ]
+        return rows, applied, set(mapping.values())
+
+    # RM's automatic first pass is dictated here: the cache only reaches
+    # columns RM considers unmapped, so the user's own choice for an
+    # automatic column has to go in through that pass. A "skip" goes in
+    # too: it has to win over RM's own rule.
+    overrides = {}
+    for column in inspect_file(path, sheet_name=sheet_name, header_row=header_row).columns:
+        target = (column_mappings or {}).get(column) or lib.auto_target(column)
+        if target:
+            overrides[column] = target
+    if id_template:
+        # The template's IDs are the RequirementID (its column, standardized,
+        # is "requirementid"); an ID column of the file ("ID") only feeds it.
+        overrides.update({c: "skip" for c, t in overrides.items() if t == "RequirementID" and c != "requirementid"})
+    # Left to RM, a second column for one target would be a terminal prompt.
+    _refuse_collisions(overrides)
+
+    # The choices reach RM's second pass through its FileCache, a "skip" too
+    # (see corrected_column_mapping). A throwaway one per read: a choice never
+    # outlives the request that posted it, where a kept one (a preview's, a
+    # cancelled run's) would silently answer a later read of the same file.
+    scratch = tempfile.TemporaryDirectory()
+    cache = lib.FileCache(cache_dir=scratch.name)
+    cache.save_choices(str(path), column_mappings={**(column_mappings or {}), **overrides})
+    if sheet_name:
+        cache.save_choices(str(path), sheet_name=sheet_name)
+
+    with scratch, corrected_column_mapping(overrides), non_interactive(), source_text_kept():
+        processor = lib.ExcelProcessor(cache)
+        requirements = processor.extract_requirements(
+            path, sheet_name=sheet_name, id_template=id_template or None, header_row=header_row
+        )
+        df = processor.requirements_to_dataframe(requirements)
+        df = processor.normalize_dataframe(df)
+    return df.to_dict(orient="records"), overrides, set(overrides.values()) - {"skip"}
+
+
+def _incoming(rows: list, summary: ImportSummary) -> dict:
+    """req_key -> its row, counting the rows without an ID and the duplicate
+    keys into ``summary``.
+
+    A multi-ID cell ("ID1 ID2") is several requirements, split as the CLI
+    tracer splits it (the core's requirement_ids: "ABC-A IRD 2001" is one ID)."""
+    incoming: dict[str, dict] = {}
+    for row in rows:
+        keys = rm().requirement_ids(_clean(row.get("RequirementID")))
+        if not keys:
+            summary.skipped_no_id += 1
+            continue
+        for key in keys:
+            # A key seen twice collapses into one requirement: the first row,
+            # as the CLI tracer keeps it. Synthesized ids in particular can
+            # collide when the template's columns are not unique per row, so
+            # report it instead of dropping the row silently.
+            if key in incoming and key not in summary.duplicate_keys:
+                summary.duplicate_keys.append(key)
+            incoming.setdefault(key, row)
+    return incoming
+
+
+PREVIEW_ROWS = 25  # requirements the mapping page shows
+
+
+def preview(path: Path, **options) -> dict:
+    """The first requirements of the file as the import reads them, in
+    the RM columns the file carries, with the counts that show a wrong setting
+    (a header row or ID template that yields no IDs, an ID column that is not
+    unique). ``options``: those of read_rows."""
+    rows, _applied, carried = read_rows(path, **options)
+    summary = ImportSummary(total_rows=len(rows))
+    incoming = _incoming(rows, summary)
+    columns = ["RequirementID", *(c for c in rm().COLUMNS if c in carried and c != "RequirementID")]
+    shown = [{"RequirementID": key, **{c: _clean(row.get(c)) for c in columns[1:]}}
+             for key, row in list(incoming.items())[:PREVIEW_ROWS]]
+    return {"columns": columns, "rows": shown, "requirements": len(incoming), "summary": summary}
+
+
 def plan_import(
     db: Session,
     project: Project,
@@ -488,6 +608,7 @@ def plan_import(
     path: Path,
     *,
     sheet_name: str | None = None,
+    header_row: int = 1,
     column_mappings: dict | None = None,
     id_template: str | None = None,
     original_filename: str = "",
@@ -500,65 +621,14 @@ def plan_import(
     so the old IDs vanish by that choice, not because the document lost them."""
     from .rules import applicable_compliance
 
-    kind = detect_kind(path)
     # What the recipe that produced the stored rows filled from its file; read
     # before this import replaces the recipe (see "dropped" below).
     previously_carried = {t for t in _recipe(document).values() if t and t != "skip"}
 
-    if kind == "pdf":
-        # The core's PDF reader with the scheme, crop and labels chosen on
-        # screen. The chosen column mapping is applied by hand here since
-        # nothing downstream of this (normalize_dataframe etc.) runs for PDFs.
-        lib = rm()
-        settings_dict = json.loads(pdf_settings) if pdf_settings else {}
-        columns, extracted = lib.pdf_extract.extract(path, settings_dict)
-
-        # Mirrors the non-pdf branch below: an explicit choice wins, otherwise
-        # fall back to RM's alias table — import_mapping.html only emits a
-        # src_cols/target_cols pair for columns the user actually had to
-        # choose, so an auto-mapped column (shown as a read-only badge) has to
-        # be re-derived here or it silently contributes nothing.
-        chosen = column_mappings or {}
-        applied = {c: chosen.get(c) or lib.auto_target(c) for c in columns}
-        applied = {c: t for c, t in applied.items() if t}
-        mapping = {c: t for c, t in applied.items() if t != "skip"}
-
-        _refuse_collisions(mapping)
-        rows = [
-            {target: row.get(src, "") for src, target in mapping.items()}
-            for row in extracted
-        ]
-        carried = set(mapping.values())
-    else:
-        lib = rm()
-        cache = lib.FileCache(cache_dir=str(settings.rm_cache_dir))
-        if column_mappings:
-            cache.save_choices(str(path), column_mappings=column_mappings)
-        if sheet_name:
-            cache.save_choices(str(path), sheet_name=sheet_name)
-
-        # RM's automatic first pass is dictated here: the cache only reaches
-        # columns RM considers unmapped, so the user's own choice for an
-        # automatic column has to go in through that pass. A "skip" goes in
-        # too: it has to win over RM's own rule.
-        overrides = {}
-        for column in inspect_file(path, sheet_name=sheet_name).columns:
-            target = (column_mappings or {}).get(column) or lib.auto_target(column)
-            if target:
-                overrides[column] = target
-        # Left to RM, a second column for one target would be a terminal prompt.
-        _refuse_collisions(overrides)
-
-        with corrected_column_mapping(overrides), non_interactive(), source_text_kept():
-            processor = lib.ExcelProcessor(cache)
-            requirements = processor.extract_requirements(
-                path, sheet_name=sheet_name, id_template=id_template or None
-            )
-            df = processor.requirements_to_dataframe(requirements)
-            df = processor.normalize_dataframe(df)
-        rows = df.to_dict(orient="records")
-        applied = overrides
-        carried = set(overrides.values()) - {"skip"}
+    rows, applied, carried = read_rows(
+        path, sheet_name=sheet_name, header_row=header_row, column_mappings=column_mappings,
+        id_template=id_template, pdf_settings=pdf_settings,
+    )
     # The RM columns this file actually supplies. RM hands back all eighteen
     # whatever the file held, so a column the file never had arrives as blanks —
     # and writing those over an existing requirement would erase values that
@@ -578,6 +648,7 @@ def plan_import(
         # against the stored file instead of being reconstructed from memory: the
         # mapping applied (automatic columns and skips too), not only what was posted.
         "sheet_name": sheet_name or "",
+        "header_row": header_row,
         "id_template": id_template or "",
         "column_mappings": json.dumps(applied),
     }
@@ -585,23 +656,7 @@ def plan_import(
         recipe["pdf_settings"] = pdf_settings
     plan = ImportPlan(document, recipe, ImportSummary(total_rows=len(rows)))
     summary = plan.summary
-
-    # A multi-ID cell ("ID1 ID2") is several requirements, split as the CLI
-    # tracer splits it (the core's requirement_ids: "ABC-A IRD 2001" is one ID)
-    incoming: dict[str, dict] = {}
-    for row in rows:
-        keys = lib.requirement_ids(_clean(row.get("RequirementID")))
-        if not keys:
-            summary.skipped_no_id += 1
-            continue
-        for key in keys:
-            # A key seen twice collapses into one requirement: the first row,
-            # as the CLI tracer keeps it. Synthesized ids in particular can
-            # collide when the template's columns are not unique per row, so
-            # report it instead of dropping the row silently.
-            if key in incoming and key not in summary.duplicate_keys:
-                summary.duplicate_keys.append(key)
-            incoming.setdefault(key, row)
+    incoming = _incoming(rows, summary)
 
     in_project = db.query(Requirement).filter_by(project_id=project.id).all()
     # a new document has no id yet: everything of the project is elsewhere

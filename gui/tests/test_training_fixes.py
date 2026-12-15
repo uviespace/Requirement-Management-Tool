@@ -181,8 +181,8 @@ def test_a_remap_of_an_auto_mapped_column_survives_the_next_update(client, db, r
     db.commit()
     html = client.post(f"/projects/{project.slug}/import/inspect",
                        data={"stored_path": str(update), "doc_mode": str(doc.id)}).text
-    assert "compliance status → <strong>Compliance</strong>" not in html
-    assert _form_mapping(html) == {"compliance status": "Remarks"}
+    assert _form_mapping(html) == {"requirementid": "RequirementID", "parentid": "ParentID",
+                                   "compliance status": "Remarks"}
     assert "review page" in html  # said before it happens
     response = run(project, doc, update, _form_mapping(html))
     assert (_req(db, "R-1").compliance, _req(db, "R-1").remarks) == ("", "C")

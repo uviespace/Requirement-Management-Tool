@@ -22,19 +22,19 @@ log = logging.getLogger(__name__)
 def apply_id_template(df: pd.DataFrame, template: str, source_name: str = "") -> pd.DataFrame:
     """Set RequirementID from raw columns by a template such as ``R-{Cat}-{N}/{Type}``.
 
-    A placeholder names a column, case-insensitively, and takes its stripped
+    A placeholder names a column, ignoring case and outer spaces, and takes its stripped
     cell (a blank cell gives ""). One that names no column gives "" too, and
     is reported. A row whose placeholders are all blank (a spacer row) gets no
     ID, not the template's bare punctuation ("R--"). Runs on the raw headers,
     before any aliasing: a template may name a column that is itself an alias
     (Ver -> Verification).
     """
-    columns = {str(c).lower(): c for c in df.columns}
+    columns = {str(c).strip().lower(): c for c in df.columns}  # "ID\n" is {ID}
     parts = re.split(r"\{[^}]+\}", template)
     ids = pd.Series(parts[0], index=df.index)
     filled = pd.Series(False, index=df.index)
     for part, name in zip(parts[1:], re.findall(r"\{([^}]+)\}", template)):
-        column = columns.get(name.lower())
+        column = columns.get(name.strip().lower())
         if column is None:
             log.warning(
                 "Template placeholder '{%s}' matches no column in %s; IDs will be missing that part",

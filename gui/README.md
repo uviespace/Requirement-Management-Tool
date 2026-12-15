@@ -76,7 +76,7 @@ gui/
 - **Project**: top-level scope with a unique code. Holds the output settings.
 - **Document**: a requirement source at one hierarchy level, either imported
   or created empty for internal requirements. Stores its import recipe (sheet,
-  column mapping, ID template, PDF settings) and, once replaced, the document
+  header row, column mapping, ID template, PDF settings) and, once replaced, the document
   that superseded it.
 - **Requirement**: one row per requirement ID with all 18 fields, a status
   (active / deleted), a version counter and its flowdown resolution. The ID is

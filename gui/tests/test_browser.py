@@ -381,3 +381,38 @@ def test_apply_waits_until_every_conflict_is_decided(page, server, db, tmp_path)
     db.expire_all()
     titles = {r.req_key: r.title for r in db.query(Requirement).filter_by(project_id=project.id)}
     assert titles == {"R-1": "one by hand", "R-2": "TWO", "R-3": "three"}
+
+
+# ------------------------------------------------ import: header row and live preview
+
+def test_the_mapping_page_previews_the_settings_live(page, server, db, seed_project, tmp_path):
+    """The preview answers the settings as they stand: a title block read as
+    the header yields no ID, the header row re-analyzed yields the rows, and a
+    mapping changed on the page shows at once."""
+    import pandas as pd
+
+    project, _ = seed_project(code="PRV", label="other")
+    db.commit()
+    book = tmp_path / "titled.xlsx"
+    pd.DataFrame([["ASW REQUIREMENTS", "", ""], ["PARENT", "ID", "DESCRIPTION"],
+                  ["H-1", "ASW-1", "First."]]).to_excel(book, header=False, index=False)
+    page.goto(f"{server}/projects/{project.slug}/import", wait_until="networkidle")
+    page.js_errors.clear()
+    page.set_input_files("#import-file", str(book))
+    page.locator("form[action$='/import/inspect'] button[type=submit], form[action$='/import/inspect'] button").last.click()
+    preview = page.locator("#import-preview")
+    preview.locator("text=No row yields a RequirementID").wait_for(timeout=8000)
+
+    page.fill("#mapping-header-row", "2")
+    page.click("button:has-text('Re-analyze')")
+    preview.locator("td:has-text('ASW-1')").wait_for(timeout=8000)
+    assert preview.locator("th:has-text('Definition')").count() == 1
+
+    # a suggested target is a choice like any other
+    page.select_option("select[aria-label='Target of description']", "Notes")
+    preview.locator("th:has-text('Notes')").wait_for(timeout=8000)
+    assert preview.locator("th:has-text('Definition')").count() == 0
+
+    page.fill("#mapping-id-template", "X-{ID}")
+    preview.locator("td:has-text('X-ASW-1')").wait_for(timeout=8000)
+    assert [e for e in page.js_errors if "favicon" not in e.lower()] == []
