@@ -22,7 +22,7 @@ import time
 import pytest
 import uvicorn
 
-from rm_sprint.main import app
+from rm_gui.main import app
 
 pytestmark = pytest.mark.browser
 
@@ -319,7 +319,7 @@ def test_updating_a_document_prefills_its_id_template(page, server, db, seed_pro
 
 def test_choosing_a_document_keeps_a_typed_id_template(page, server, db, seed_project):
     """The selector only prefills: a template the user typed is never overwritten."""
-    from rm_sprint.models import Document
+    from rm_gui.models import Document
 
     project, doc = seed_project(code="TP2", label="templated")
     doc.id_template = "R-{Cat}-{N}"
@@ -338,9 +338,9 @@ def test_choosing_a_document_keeps_a_typed_id_template(page, server, db, seed_pr
 def test_apply_waits_until_every_conflict_is_decided(page, server, db, tmp_path):
     """The review page before an update (Task 9): no conflict has a default,
     so Apply stays disabled until each one has a choice."""
-    from rm_sprint.models import Document, Project, Requirement
-    from rm_sprint.services import importer
-    from rm_sprint.services.changes import write_fields
+    from rm_gui.models import Document, Project, Requirement
+    from rm_gui.services import importer
+    from rm_gui.services.changes import write_fields
 
     project = Project(code="REV", name="Review")
     db.add(project)

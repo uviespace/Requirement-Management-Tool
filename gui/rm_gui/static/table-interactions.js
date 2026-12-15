@@ -15,7 +15,7 @@
 
   function storageKey(table, kind) {
     return (
-      "rm-sprint:" + kind + ":" + (table.dataset.storageKey || window.location.pathname)
+      "rm:" + kind + ":" + (table.dataset.storageKey || window.location.pathname)
     );
   }
 

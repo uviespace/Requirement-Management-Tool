@@ -4,8 +4,8 @@ from urllib.parse import unquote
 
 import pytest
 
-from rm_sprint.models import Document, Project, Requirement
-from rm_sprint.services import importer, tracing
+from rm_gui.models import Document, Project, Requirement
+from rm_gui.services import importer, tracing
 
 pytestmark = pytest.mark.rm
 

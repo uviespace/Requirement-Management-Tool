@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from rm_sprint.database import Base, SessionLocal
-from rm_sprint.models import Document, Project, Requirement
-from rm_sprint.services import importer, supersession, tracing
+from rm_gui.database import Base, SessionLocal
+from rm_gui.models import Document, Project, Requirement
+from rm_gui.services import importer, supersession, tracing
 
 pytestmark = pytest.mark.rm
 

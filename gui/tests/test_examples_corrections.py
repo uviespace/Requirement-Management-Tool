@@ -7,11 +7,11 @@ The world: the imports of test_examples_gui.STEPS, ICU superseded by DPU, a
 import pytest
 from test_examples_gui import DOCS, STEPS
 
-from rm_sprint.database import Base, SessionLocal
-from rm_sprint.models import ChangeRecord, Document, Project, Requirement
-from rm_sprint.services import importer, supersession
-from rm_sprint.services.changes import record_change, write_fields
-from rm_sprint.services.rules import enforce_applicability
+from rm_gui.database import Base, SessionLocal
+from rm_gui.models import ChangeRecord, Document, Project, Requirement
+from rm_gui.services import importer, supersession
+from rm_gui.services.changes import record_change, write_fields
+from rm_gui.services.rules import enforce_applicability
 
 pytestmark = pytest.mark.rm
 

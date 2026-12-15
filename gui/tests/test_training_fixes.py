@@ -7,8 +7,8 @@ from urllib.parse import unquote
 
 import pytest
 
-from rm_sprint.models import Document, Project
-from rm_sprint.services import importer
+from rm_gui.models import Document, Project
+from rm_gui.services import importer
 
 
 def _project_doc(db, code="P", label="D", level=0):
@@ -93,7 +93,7 @@ def mapped(client, db, run):
 
 
 def _req(db, key):
-    from rm_sprint.models import Requirement
+    from rm_gui.models import Requirement
 
     req = db.query(Requirement).filter_by(req_key=key).one()
     db.refresh(req)
@@ -108,7 +108,7 @@ def test_a_remap_empties_the_field_the_old_mapping_filled(client, db, mapped, ru
     """Re-mapping rationale Remarks -> ComplianceNotes left the rationale in
     Remarks too: the importer wrote only the columns the new mapping carries.
     Since Task 9 each such field is a conflict on the review page."""
-    from rm_sprint.models import ChangeRecord
+    from rm_gui.models import ChangeRecord
 
     project, doc, stored = mapped
     asked = run(project, doc, stored, {"rationale": "ComplianceNotes"})
@@ -127,7 +127,7 @@ def test_a_remap_empties_the_field_the_old_mapping_filled(client, db, mapped, ru
 
 @pytest.mark.rm
 def test_a_remap_keeps_a_hand_edited_field_and_lists_it(client, db, mapped, run):
-    from rm_sprint.services.changes import write_fields
+    from rm_gui.services.changes import write_fields
 
     project, doc, stored = mapped
     write_fields(db, _req(db, "R-1"), {"Remarks": "by hand"}, source="manual")

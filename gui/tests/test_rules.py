@@ -7,8 +7,8 @@ is recorded and attributable is the other half.
 """
 import pytest
 
-from rm_sprint.models import ChangeRecord
-from rm_sprint.services.rules import enforce_applicability
+from rm_gui.models import ChangeRecord
+from rm_gui.services.rules import enforce_applicability
 
 
 @pytest.fixture

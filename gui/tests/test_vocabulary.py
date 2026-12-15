@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rm_sprint.services.vocabulary import (
+from rm_gui.services.vocabulary import (
     OutputVocabulary,
     fold_applicability,
     fold_compliance,

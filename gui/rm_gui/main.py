@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from .database import init_db
 from .routers import documents, exports, glossary, projects, requirements
 
-app = FastAPI(title="RM-SPRINT Requirements Management")
+app = FastAPI(title="RM Requirements Management")
 
 init_db()
 

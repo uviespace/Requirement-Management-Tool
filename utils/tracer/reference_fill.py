@@ -15,7 +15,7 @@ CLI and GUI (``reference_cell``):
   ParentID is ``Created``), else "Untraced".
 
 The CLI fills from the tracer (cfg section ``[reference_fill]``,
-``write_reference_fill``), the GUI from its database (gui/rm_sprint).
+``write_reference_fill``), the GUI from its database (gui/rm_gui).
 """
 
 import codecs

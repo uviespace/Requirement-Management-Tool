@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from rm_sprint.models import Document, Requirement
-from rm_sprint.services import tracing
+from rm_gui.models import Document, Requirement
+from rm_gui.services import tracing
 
 pytestmark = pytest.mark.rm
 

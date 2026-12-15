@@ -11,8 +11,8 @@ from urllib.parse import unquote
 
 import pytest
 
-from rm_sprint.models import Document, Project, Requirement
-from rm_sprint.services import importer
+from rm_gui.models import Document, Project, Requirement
+from rm_gui.services import importer
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -142,7 +142,7 @@ def test_a_slash_in_the_name_keeps_the_project_reachable(client, db):
 
 
 def test_project_code_never_reaches_the_upload_path(db):
-    from rm_sprint.config import settings
+    from rm_gui.config import settings
 
     project = Project(code="..", name="evil")
     db.add(project)
@@ -162,7 +162,7 @@ def test_labels_never_land_in_inline_script(client, db, seed_project):
 
 
 def test_glossary_delete_has_no_inline_script(client, db, seed_project):
-    from rm_sprint.models import Glossary
+    from rm_gui.models import Glossary
 
     project, _ = seed_project()
     db.add(Glossary(project_id=project.id, acronym="GNC", definition="Guidance"))
@@ -175,7 +175,7 @@ def test_glossary_delete_has_no_inline_script(client, db, seed_project):
 # ------------------------------------------------ 2.5 glossary "replace" box
 
 def test_unticked_replace_keeps_the_glossary(client, db, seed_project):
-    from rm_sprint.models import Glossary
+    from rm_gui.models import Glossary
 
     project, _ = seed_project()
     db.add(Glossary(project_id=project.id, acronym="OLD", definition="kept"))
@@ -283,7 +283,7 @@ def test_overlapping_imports_leave_no_patch_behind():
     has cleaned up: the patch stays for the life of the process."""
     import threading
 
-    from rm_sprint.rm_bridge import corrected_column_mapping, rm
+    from rm_gui.rm_bridge import corrected_column_mapping, rm
 
     rm()
     import utils.constants
@@ -313,7 +313,7 @@ def test_overlapping_imports_leave_no_patch_behind():
 # --------------------------------------- 2.7 a requirement naming itself
 
 def test_a_requirement_naming_itself_stays_in_the_trace(db, seed_project, make_requirement):
-    from rm_sprint.services.tracing import build_flowdown, compute_traced_values, flowdown_resolution
+    from rm_gui.services.tracing import build_flowdown, compute_traced_values, flowdown_resolution
 
     project, doc = seed_project()
     req = make_requirement(doc, "R-1", parent_refs="R-1", compliance="NC", applicability="Y")
@@ -325,7 +325,7 @@ def test_a_requirement_naming_itself_stays_in_the_trace(db, seed_project, make_r
 
 
 def test_a_parent_cycle_keeps_both_in_the_trace(db, seed_project, make_requirement):
-    from rm_sprint.services.tracing import build_flowdown, compute_traced_values
+    from rm_gui.services.tracing import build_flowdown, compute_traced_values
 
     project, doc = seed_project()
     a = make_requirement(doc, "A-1", parent_refs="B-1", compliance="NC")
@@ -343,7 +343,7 @@ def test_a_parent_cycle_keeps_both_in_the_trace(db, seed_project, make_requireme
 def test_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf(db, seed_project, make_requirement):
     """D names A, A and B name each other: D derives from both, so only D is a
     leaf, as in the CLI (tests/test_core_regressions.py, same shape)."""
-    from rm_sprint.services.tracing import build_flowdown
+    from rm_gui.services.tracing import build_flowdown
 
     project, doc = seed_project()
     make_requirement(doc, "A-1", parent_refs="B-1")
@@ -355,7 +355,7 @@ def test_a_cycle_with_an_outside_child_has_the_child_as_its_only_leaf(db, seed_p
 # ------------------------------------- 2.8 hierarchy level change, stale flags
 
 def test_changing_a_level_rebuilds_which_references_trace(client, db, seed_project, make_requirement):
-    from rm_sprint.models import RequirementLink
+    from rm_gui.models import RequirementLink
 
     project, top = seed_project(level=0)
     low = Document(project_id=project.id, label="low", hierarchy_level=1)
@@ -379,8 +379,8 @@ def test_changing_a_level_rebuilds_which_references_trace(client, db, seed_proje
 def test_a_parent_at_a_deeper_level_is_never_a_parent(db, seed_project, make_requirement):
     """Level 3 takes parents in levels 0 to 3, never in 4: no trace edge (the
     one named stays a leaf), not unparsed text, listed in Resolve."""
-    from rm_sprint.models import RequirementLink
-    from rm_sprint.services.tracing import build_flowdown, deeper_level_refs, unparsed_parent_refs
+    from rm_gui.models import RequirementLink
+    from rm_gui.services.tracing import build_flowdown, deeper_level_refs, unparsed_parent_refs
 
     project, top = seed_project(level=0)
     mid, side, deep = (Document(project_id=project.id, label=label, hierarchy_level=level)
@@ -488,7 +488,7 @@ def test_pdf_page_outside_the_uploads_is_not_found(client, stored_pdf):
 def _queries(client, db, url):
     from sqlalchemy import event
 
-    from rm_sprint.database import engine
+    from rm_gui.database import engine
 
     db.expunge_all()  # a fresh request starts with an empty session
     count = []
@@ -532,7 +532,7 @@ def test_text_matching_does_not_score_every_text(monkeypatch):
     import difflib
     from types import SimpleNamespace
 
-    from rm_sprint.services import supersession
+    from rm_gui.services import supersession
 
     def req(n, definition):
         return SimpleNamespace(id=n, status="active", definition=definition,
@@ -588,8 +588,8 @@ def test_inspect_file_reads_a_comma_cp1252_csv(tmp_path):
 # ----------------------- 4b-3 a prefixed reference names its trailing identifier
 
 def test_prefixed_reference_resolves_or_is_one_external_parent(db, seed_project, make_requirement):
-    from rm_sprint.models import RequirementLink
-    from rm_sprint.services.tracing import unparsed_parent_refs
+    from rm_gui.models import RequirementLink
+    from rm_gui.services.tracing import unparsed_parent_refs
 
     project, doc = seed_project()
     make_requirement(doc, "INS-0003")
@@ -606,8 +606,8 @@ def test_prefixed_reference_resolves_or_is_one_external_parent(db, seed_project,
 # ------------- 4b fix 3: a digit makes an ID; a cell with prose is listed whole
 
 def test_numeric_and_digit_first_ids_are_external_parents(db, seed_project, make_requirement):
-    from rm_sprint.models import RequirementLink
-    from rm_sprint.services.tracing import unparsed_parent_refs
+    from rm_gui.models import RequirementLink
+    from rm_gui.services.tracing import unparsed_parent_refs
 
     project, doc = seed_project()
     make_requirement(doc, "R-1", parent_refs="2001 L1-SYS-001 SRD-7")
@@ -620,8 +620,8 @@ def test_numeric_and_digit_first_ids_are_external_parents(db, seed_project, make
 def test_a_cell_with_prose_is_listed_whole_and_its_ids_still_traced(db, seed_project, make_requirement):
     """The accepted cost: "5" in "see section 5" becomes an external parent, and
     the unparsed list shows the whole cell so the user sees where it came from."""
-    from rm_sprint.models import RequirementLink
-    from rm_sprint.services.tracing import unparsed_parent_refs
+    from rm_gui.models import RequirementLink
+    from rm_gui.services.tracing import unparsed_parent_refs
 
     project, doc = seed_project()
     alpha = make_requirement(doc, "ALPHA")
@@ -639,8 +639,8 @@ def test_a_cell_with_prose_is_listed_whole_and_its_ids_still_traced(db, seed_pro
 def test_a_self_reference_is_neither_a_parent_nor_prose(db, seed_project, make_requirement):
     """DPU-0008 names itself: allowed, it traces nowhere, and is not listed as
     text that is not an identifier."""
-    from rm_sprint.models import RequirementLink
-    from rm_sprint.services.tracing import deeper_level_refs, unparsed_parent_refs
+    from rm_gui.models import RequirementLink
+    from rm_gui.services.tracing import deeper_level_refs, unparsed_parent_refs
 
     project, doc = seed_project()
     make_requirement(doc, "DPU-0008", parent_refs="P-1 DPU-0008")
@@ -677,7 +677,7 @@ def test_a_control_character_in_compliance_is_kept_and_listed(db, tmp_path):
     as written, so Resolve can show it; edge whitespace is trimmed silently
     ("C\n" is C). The core keeps verdicts so; rm_bridge.source_text_kept keeps
     every other column as written."""
-    from rm_sprint.services.tracing import special_char_values
+    from rm_gui.services.tracing import special_char_values
 
     project, doc = _project_doc(db)
     src = tmp_path / "ctl.csv"
@@ -847,7 +847,7 @@ def test_a_remap_onto_colliding_columns_is_refused_and_changes_nothing(client, d
 def test_an_interactive_prompt_never_reaches_the_page(client, db, monkeypatch):
     """The library's terminal prompt means nothing in the browser and may quote
     the file's own column names: the message says what to check instead."""
-    from rm_sprint.rm_bridge import InteractiveInputRequired
+    from rm_gui.rm_bridge import InteractiveInputRequired
 
     project, doc = _project_doc(db, code="ASK")
     stored = importer.save_upload(project, "mini.csv", (FIXTURES / "mini.csv").read_bytes())
@@ -865,7 +865,7 @@ def test_an_interactive_prompt_never_reaches_the_page(client, db, monkeypatch):
 
 
 def test_a_created_requirement_is_written_and_recorded_like_an_edit(client, db):
-    from rm_sprint.models import ChangeRecord
+    from rm_gui.models import ChangeRecord
 
     project, doc = _project_doc(db, code="NEW")
     db.commit()
@@ -886,7 +886,7 @@ def test_a_multi_sheet_workbook_without_a_sheet_raises_instead_of_looping(db, tm
     """RM's sheet prompt becomes InteractiveInputRequired in the import; the
     prompt used to swallow it and ask again, so the request never returned."""
     import pandas as pd
-    from rm_sprint.rm_bridge import InteractiveInputRequired
+    from rm_gui.rm_bridge import InteractiveInputRequired
 
     project, doc = _project_doc(db, code="TWO")
     book = tmp_path / "two.xlsx"

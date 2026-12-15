@@ -7,7 +7,7 @@ bug to be hiding.
 """
 import pytest
 
-from rm_sprint.services.importer import (
+from rm_gui.services.importer import (
     _mapping_collisions,
     _split_mapping,
     clean_short_value,
@@ -16,9 +16,9 @@ from rm_sprint.services.importer import (
     is_origin_marker,
     looks_like_id,
 )
-from rm_sprint.rm_bridge import rm
-from rm_sprint.services.rules import is_not_applicable
-from rm_sprint.services.tracing import aggregate_compliance
+from rm_gui.rm_bridge import rm
+from rm_gui.services.rules import is_not_applicable
+from rm_gui.services.tracing import aggregate_compliance
 
 
 # ---------------------------------------------------------------- cleaning

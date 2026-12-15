@@ -4,7 +4,7 @@ The domain logic with the least visible failure mode: a wrong traced value looks
 like a plausible traced value. These tests use the three-level `chain` fixture,
 built so the transitive answer and the one-hop answer differ.
 """
-from rm_sprint.services.tracing import (
+from rm_gui.services.tracing import (
     build_flowdown,
     compute_orphaned,
     compute_traced_values,
